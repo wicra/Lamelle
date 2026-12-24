@@ -1,0 +1,49 @@
+# On-device slicing engine
+
+ElegooSlicer's own slicing core (`libslic3r`, version 1.5.3.5) without its desktop windows, plus the 3D view, as one
+shared library with a small C API ([`src/engine.h`](src/engine.h)). The mobile app calls it with `dart:ffi`; nothing
+runs on a server.
+
+It uses the same code, the same presets and the same translations as the desktop application, so it produces the same
+G-code: `SameAsDesktop` in the tests compares every command with the official build.
+
+Not affiliated with ELEGOO. ElegooSlicer, OrcaSlicer, Bambu Studio and PrusaSlicer are AGPL-3.0, and so is this folder.
+
+## Build and test on Linux
+
+```bash
+sudo apt-get install -y clang ninja-build cmake gettext unzip patch libegl-dev libgles-dev ccache
+W=$HOME/engine-work                       # about 3 GB with the sources
+scripts/fetch-engine.sh $W/elegooslicer   # pinned commit
+scripts/fetch-deps.sh   $W/src
+CC=clang CXX=clang++ scripts/build-deps.sh $W/src $W/build $W/prefix
+cmake -S . -B $W/engine -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+      -DELEGOO_DIR=$W/elegooslicer -DCMAKE_PREFIX_PATH=$W/prefix
+ninja -C $W/engine slicer_engine          # 10 to 15 minutes on 4 cores the first time
+scripts/pack-resources.sh $W/elegooslicer $W/resources
+
+ENGINE_LIB=$W/engine/libslicer_engine.so ENGINE_RESOURCES=$W/resources python3 test/test_engine.py
+```
+
+Set `ELEGOO_SLICER=/opt/slicer` (installed by `scripts/install-slicer.sh` at the root of the repository) to also run the
+comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to keep the pictures of the 3D view.
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `src/engine.h` | C API: `sc_call(method, json)` for everything that computes, `sc_view_*` for touch and drawing. |
+| `src/presets.cpp` | Printers, filaments, print settings, user presets, limits and linked settings. |
+| `src/model.cpp` | Plate: import, move, cut, arrange, orient, repair, undo, 3MF projects. |
+| `src/paint.cpp` | Painting supports, seam, colours and fuzzy skin with the finger. |
+| `src/slicing.cpp`, `src/preview.cpp` | Slicing, statistics, thumbnails, layer preview. |
+| `src/view/` | OpenGL ES 3 view on its own thread, camera, picking. |
+| `src/gui/` | Stands in for wxWidgets so that `ConfigManipulation.cpp` of the desktop compiles unchanged. |
+| `src/desktop_only.cpp`, `shims/` | Replace OpenCASCADE, OpenVDB, OpenSSL... Not available yet: STEP files, text embossing. |
+| `patches/` | Applied to a copy in the build folder. The upstream sources are never modified. |
+| `scripts/extract-ui.py` | Reads the pages and groups of settings out of `Tab.cpp`, so the app shows them in the same order. |
+
+## Upgrade ElegooSlicer
+
+Change the commit in `scripts/fetch-engine.sh`, compare the versions in `deps/*.cmake` with `scripts/fetch-deps.sh`,
+rebuild, and run the tests with `ELEGOO_SLICER` pointing at the same official version.

@@ -1,0 +1,196 @@
+// The 3D view: plate, models, painting and G-code preview, drawn with OpenGL ES 3 from its own thread.
+#pragma once
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "libslic3r/BuildVolume.hpp"
+#include "libslic3r/Color.hpp"
+#include "libslic3r/GCode/GCodeProcessor.hpp"
+#include "libslic3r/GCode/ThumbnailData.hpp"
+#include "libslic3r/Model.hpp"
+
+#include "camera.hpp"
+
+namespace sc {
+using namespace Slic3r;
+
+enum class PaintKind { None = -1, Support = 0, Seam = 1, Color = 2, Fuzzy = 3 };
+
+// Reference to a painting of the model, only valid while set_scene() runs.
+struct PaintSource
+{
+    uint64_t                timestamp = 0;
+    const FacetsAnnotation *facets    = nullptr;
+    const ModelVolume      *volume    = nullptr;
+};
+
+struct SceneVolume
+{
+    size_t                              object_id = 0, instance_id = 0, volume_id = 0;
+    std::shared_ptr<const TriangleMesh> mesh;
+    Transform3d                         world = Transform3d::Identity();
+    ModelVolumeType                     type  = ModelVolumeType::MODEL_PART;
+    int                                 extruder  = 1;
+    bool                                printable = true, outside = false;
+    std::array<PaintSource, 4>          paint;
+};
+
+struct Pick
+{
+    size_t object_id = 0, instance_id = 0, volume_id = 0;
+    int    facet     = -1;
+    Vec3f  mesh_hit  = Vec3f::Zero(); // in the part's own coordinates
+    Vec3d  hit       = Vec3d::Zero(), normal = Vec3d::UnitZ(); // world
+};
+
+class Renderer;
+
+class View
+{
+    struct Volume
+    {
+        SceneVolume   source;
+        BoundingBoxf3 box; // world
+    };
+    using PaintMeshes = std::vector<indexed_triangle_set>; // one mesh per state
+    struct Paint
+    {
+        uint64_t                           timestamp = 0;
+        std::shared_ptr<const PaintMeshes> meshes;
+    };
+    using PaintKey = std::pair<size_t, int>; // volume, kind
+
+public:
+    struct Shot
+    {
+        std::vector<Volume>       volumes;
+        std::map<PaintKey, Paint> paint;
+        std::vector<ColorRGBA>    palette;
+    };
+
+    View();
+    ~View();
+    // Stops the drawing thread and frees OpenGL resources.
+    void stop();
+
+    // ---- output
+    bool    attach_window(void *native_window, int width, int height);
+    void    resize(int width, int height);
+    bool    read(int width, int height, uint8_t *rgba);
+    int64_t revision();
+    // Bottom row first, as the desktop application stores it.
+    ThumbnailData thumbnail(int width, int height, const Shot *shot = nullptr);
+    // The scene as it is now, for thumbnails made later.
+    Shot capture();
+
+    // ---- content
+    void set_bed(const BuildVolume &volume, const std::string &model_file, const std::string &texture_file);
+    void set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette);
+    void set_selection(std::set<size_t> instances);
+    void set_cut_plane(bool visible, const Transform3d &placement, double size);
+    void set_theme(bool dark);
+    void set_paint(PaintKind kind, float overhang_angle_deg);
+    // Live painting of one part: triangles per state, replacing the stored ones until the next scene.
+    void set_live_paint(size_t volume_id, PaintKind kind, std::vector<indexed_triangle_set> per_state);
+    void set_wipe_tower(bool visible, const Vec3d &size, const Transform3d &placement);
+
+    void drag(const Vec3d &delta);
+
+    // ---- preview
+    void show_preview(bool on);
+    void load_preview(std::shared_ptr<const GCodeProcessorResult> gcode, std::vector<std::string> colors);
+    void clear_preview();
+    struct PreviewInfo
+    {
+        std::vector<float>   layer_z, layer_times;
+        std::vector<uint8_t> roles, options;
+        std::vector<float>   role_times;
+        float                travel_time = 0.f, total_time = 0.f;
+    };
+    PreviewInfo preview_info();
+    struct Legend
+    {
+        std::vector<std::pair<float, std::array<uint8_t, 3>>> range; // value, colour
+    };
+    Legend  set_preview_mode(int view_type);
+    void    set_preview_layers(int first, int last);
+    void    set_preview_moves(int64_t last_move); // -1: whole layer
+    struct MoveInfo
+    {
+        int64_t first = 0, last = 0, current = 0;
+        float   x = 0, y = 0, z = 0, speed = 0, flow = 0, width = 0, height = 0, fan = 0, temperature = 0, time = 0;
+        int     role = 0, type = 0;
+        uint32_t gcode_line = 0;
+    };
+    MoveInfo move_info();
+    void     toggle_preview(bool option, int id, bool visible);
+    std::array<uint8_t, 3> role_color(int role);
+
+    // ---- camera and picking
+    void gesture(int kind, double a, double b, double c);
+    void look(const std::string &direction);
+    void frame(bool selection_only);
+    bool pick(double x, double y, Pick &out);
+    bool ray(double x, double y, Vec3d &origin, Vec3d &direction);
+    bool project(const Vec3d &point, Vec2d &pixel);
+    Camera camera();
+
+private:
+    using Job = std::function<void(Renderer &)>;
+    void run();
+    // Runs on the drawing thread and waits for it.
+    void on_gl(const Job &job);
+    void post(Job job);
+    void touch();
+    BoundingBoxf3 content_box(bool selection_only);
+
+    std::thread             m_thread;
+    std::mutex              m_queue_mutex;
+    std::condition_variable m_wake;
+    std::deque<Job>         m_jobs;
+    bool                    m_quit  = false;
+    bool                    m_dirty = false;
+    std::atomic<int64_t>    m_revision{0};
+
+    // ---- everything below is protected by m_state_mutex
+    struct RayMesh;
+
+    struct Frame build_frame();
+    Camera       current_camera();
+    void         move_camera(const Camera &to);
+    ColorRGBA    filament_color(int extruder) const { return color_of(m_palette, extruder); }
+    static ColorRGBA color_of(const std::vector<ColorRGBA> &palette, int extruder);
+    Transform3d  shown_at(const Volume &volume) const;
+
+    std::mutex                            m_state_mutex;
+    Camera                                m_camera, m_camera_from;
+    std::chrono::steady_clock::time_point m_camera_since{};
+    bool                                  m_framed = false;
+    std::vector<Volume>                   m_volumes;
+    std::vector<ColorRGBA>                m_palette;
+    std::map<PaintKey, Paint>             m_paint, m_live_paint;
+    std::map<const TriangleMesh *, std::shared_ptr<RayMesh>> m_ray_meshes;
+    std::set<size_t>                      m_selection;
+    Vec3d                                 m_drag = Vec3d::Zero();
+    BoundingBoxf3                         m_bed_box;
+    bool                                  m_dark = true;
+    PaintKind                             m_paint_kind = PaintKind::None;
+    float                                 m_overhang_angle = 0.f;
+    bool                                  m_cut_visible = false, m_tower_visible = false;
+    Transform3d                           m_cut_matrix = Transform3d::Identity(), m_tower_matrix = Transform3d::Identity();
+    std::shared_ptr<indexed_triangle_set> m_unit_cube;
+    bool                                  m_preview = false, m_preview_loaded = false;
+    BoundingBoxf3                         m_preview_box;
+};
+} // namespace sc

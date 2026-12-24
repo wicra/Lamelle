@@ -1,0 +1,527 @@
+"""Tests of the engine through its C API.
+
+    ENGINE_LIB=build/libslicer_engine.so ENGINE_RESOURCES=resources python3 test/test_engine.py
+
+With ELEGOO_SLICER=/opt/slicer (made by scripts/install-slicer.sh at the root of the repository) the G-code is also
+compared with the one of the official application.
+"""
+import json
+import math
+import os
+import pathlib
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+
+from engine import Engine, EngineError
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "app" / "test" / "fixtures"
+CUBE, TSHAPE = FIXTURES / "cube-30mm.stl", FIXTURES / "tshape.stl"
+LIBRARY, RESOURCES = os.environ["ENGINE_LIB"], os.environ["ENGINE_RESOURCES"]
+OUTPUT = os.environ.get("ENGINE_TEST_OUTPUT")  # pictures are kept there when set
+
+work = tempfile.mkdtemp(prefix="engine-test-")
+engine = None
+
+
+def setUpModule():
+    global engine
+    engine = Engine(LIBRARY, RESOURCES, f"{work}/data", f"{work}/temp")
+    engine.lib.sc_view_resize(engine.handle, 900, 1200)
+
+
+def tearDownModule():
+    engine.close()
+    shutil.rmtree(work, ignore_errors=True)
+
+
+def picture(name):
+    return engine.picture(file=f"{OUTPUT}/{name}.png" if OUTPUT else None)
+
+
+def reset():
+    engine("paint.end", keep=False)
+    engine("clear")
+    for kind in ("printer", "print", "filament"):
+        engine("preset.discard", type=kind)
+    engine("printer.select", preset="Elegoo Centauri 2 0.4 nozzle")
+
+
+def write_stl(path, triangles):
+    with open(path, "wb") as file:
+        file.write(b"\0" * 80 + struct.pack("<I", len(triangles)))
+        for triangle in triangles:
+            file.write(struct.pack("<12fH", 0, 0, 0, *(c for p in triangle for c in p), 0))
+
+
+def box_triangles(x0, y0, z0, x1, y1, z1):
+    v = [(x, y, z) for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)]
+    faces = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+    return [t for a, b, c, d in faces for t in ((v[a], v[b], v[c]), (v[a], v[c], v[d]))]
+
+
+class Presets(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def test_printers(self):
+        printers = {p["name"]: p for p in engine("printers")}
+        self.assertIn("Elegoo Centauri 2", printers)
+        self.assertIn("Elegoo Neptune 4 Pro", printers)
+        self.assertEqual({v["nozzle"] for v in printers["Elegoo Centauri 2"]["variants"]}, {"0.2", "0.4", "0.6", "0.8"})
+        self.assertTrue(os.path.exists(printers["Elegoo Centauri 2"]["cover"]))
+
+    def test_every_printer_has_usable_presets(self):
+        for printer in engine("printers"):
+            for variant in printer["variants"]:
+                with self.subTest(variant["preset"]):
+                    state = engine("printer.select", preset=variant["preset"])
+                    self.assertEqual(state["printer"]["preset"], variant["preset"])
+                    self.assertTrue(state["prints"] and state["filamentPresets"])
+                    self.assertIn(state["print"]["preset"], [p["name"] for p in state["prints"]])
+                    self.assertIn(state["filaments"][0]["preset"], [p["name"] for p in state["filamentPresets"]])
+
+    def test_defaults(self):
+        state = engine("presets")
+        self.assertEqual(state["print"]["preset"], "0.20mm Standard @Elegoo C2 0.4 nozzle")
+        self.assertEqual(state["printer"]["size"], [256, 256, 256])
+
+    def test_settings(self):
+        values = engine("config", type="print")
+        self.assertEqual(values["values"]["layer_height"], "0.2")
+        self.assertIn("support_type", values["disabled"] + values["hidden"])
+        engine("config.set", type="print", values={"enable_support": True, "wall_loops": 4})
+        values = engine("config", type="print")
+        self.assertEqual(values["values"]["wall_loops"], "4")
+        self.assertIn("wall_loops", values["saved"])
+        self.assertNotIn("support_type", values["disabled"] + values["hidden"])
+        self.assertTrue(engine("presets")["print"]["dirty"])
+        with self.assertRaises(EngineError):
+            engine("config.set", type="print", values={"wall_loops": -3})
+        with self.assertRaises(EngineError):
+            engine("config.set", type="print", values={"no_such_option": 1})
+
+    def test_linked_settings_ask(self):
+        # Spiral vase needs other settings: the desktop asks, so do we.
+        reply = engine("config.set", type="print", values={"spiral_mode": True, "enable_support": True})
+        self.assertIn("question", reply)
+        self.assertEqual(engine("config", type="print")["values"]["spiral_mode"], "0")
+        reply = engine("config.set", type="print", values={"spiral_mode": True, "enable_support": True}, answers=[True])
+        self.assertIn("wall_loops", reply["changed"])
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "1")
+
+    def test_layout_covers_known_settings(self):
+        for kind in ("print", "filament", "printer"):
+            known = {d["key"] for d in engine("definitions", type=kind)}
+            shown = {k for p in engine("layout", type=kind) for g in p["groups"] for line in g["lines"] for k in line["keys"]}
+            self.assertFalse({k for k in shown if k not in known}, kind)
+
+    def test_user_preset(self):
+        engine("config.set", type="print", values={"wall_loops": 5})
+        state = engine("preset.save", type="print", name="Mes parois")
+        self.assertEqual(state["print"]["preset"], "Mes parois")
+        self.assertIn("Mes parois", [p["name"] for p in state["prints"] if p["user"]])
+        engine("print.select", preset="0.20mm Standard @Elegoo C2 0.4 nozzle")
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "2")
+        engine("print.select", preset="Mes parois")
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "5")
+        state = engine("preset.delete", type="print", name="Mes parois")
+        self.assertNotIn("Mes parois", [p["name"] for p in state["prints"]])
+        with self.assertRaises(EngineError):
+            engine("preset.delete", type="print", name="0.20mm Standard @Elegoo C2 0.4 nozzle")
+
+    def test_session(self):
+        engine("config.set", type="print", values={"wall_loops": 6})
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#112233"}, {"preset": "Elegoo PETG @EC2", "color": "#FFEEDD"}])
+        saved = json.loads(json.dumps(engine("session")))
+        reset()
+        state = engine("session.restore", **saved)
+        self.assertEqual([f["color"] for f in state["filaments"]], ["#112233", "#FFEEDD"])
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "6")
+
+    def test_french(self):
+        engine("language", code="fr")
+        try:
+            names = {d["key"]: d["label"] for d in engine("definitions", type="print")}
+            self.assertEqual(names["layer_height"], "Hauteur de couche")
+        finally:
+            engine("language", code="en")
+
+
+class Plate(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def add(self, path=CUBE):
+        result = engine("model.add", path=str(path))
+        return next(o for o in result["scene"]["objects"] if o["id"] == result["objects"][-1])
+
+    def assert_inside(self, scene):
+        for item in scene["objects"]:
+            for instance in item["instances"]:
+                self.assertEqual(instance["state"], "inside", item["name"])
+
+    def test_add_is_centered_on_the_plate(self):
+        item = self.add()
+        instance = item["instances"][0]
+        self.assertEqual(item["name"], "cube-30mm")
+        for axis, center in ((0, 128), (1, 128)):
+            self.assertAlmostEqual((instance["min"][axis] + instance["max"][axis]) / 2, center, places=2)
+        self.assertAlmostEqual(instance["min"][2], 0, places=4)
+        self.assertAlmostEqual(instance["max"][2], 30, places=3)
+
+    def test_second_object_does_not_overlap(self):
+        self.add()
+        self.add(TSHAPE)
+        scene = engine("scene")
+        self.assert_inside(scene)
+        a, b = (o["instances"][0] for o in scene["objects"])
+        self.assertTrue(any(a["max"][i] < b["min"][i] or b["max"][i] < a["min"][i] for i in (0, 1)))
+
+    def test_transformations(self):
+        instance = self.add(TSHAPE)["instances"][0]
+        size = [instance["max"][i] - instance["min"][i] for i in range(3)]
+        ids = [instance["id"]]
+        moved = engine("move", instances=ids, delta=[10, -5, 0])["objects"][0]["instances"][0]
+        self.assertAlmostEqual(moved["offset"][0] - instance["offset"][0], 10, places=4)
+        turned = engine("rotate", instances=ids, axis=[1, 0, 0], angle=90)["objects"][0]["instances"][0]
+        self.assertAlmostEqual(turned["max"][2] - turned["min"][2], size[1], places=2)
+        self.assertAlmostEqual(turned["min"][2], 0, places=3)
+        scaled = engine("scale", instances=ids, factor=[2, 2, 2])["objects"][0]["instances"][0]
+        self.assertAlmostEqual(scaled["max"][2] - scaled["min"][2], 2 * size[1], places=2)
+        engine("mirror", instances=ids, axis=0)
+        reset_scene = engine("reset", instances=ids)["objects"][0]["instances"][0]
+        self.assertAlmostEqual(reset_scene["max"][2] - reset_scene["min"][2], size[2], places=2)
+
+    def test_undo_redo(self):
+        instance = self.add()["instances"][0]
+        engine("move", instances=[instance["id"]], delta=[20, 0, 0])
+        scene = engine("undo")
+        self.assertAlmostEqual(scene["objects"][0]["instances"][0]["offset"][0], instance["offset"][0], places=4)
+        scene = engine("undo")
+        self.assertEqual(scene["objects"], [])
+        engine("redo")
+        scene = engine("redo")
+        self.assertAlmostEqual(scene["objects"][0]["instances"][0]["offset"][0], instance["offset"][0] + 20, places=4)
+        self.assertIsNone(scene["redo"])
+
+    def test_lay_on_face(self):
+        instance = self.add(TSHAPE)["instances"][0]
+        engine("rotate", instances=[instance["id"]], axis=[1, 1, 0], angle=33)
+        a = math.radians(33)
+        # The original underside points somewhere sideways: put it back on the plate.
+        k, v = (1 / math.sqrt(2), 1 / math.sqrt(2), 0), (0, 0, -1)
+        cross = (k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0])
+        dot = sum(x * y for x, y in zip(k, v))
+        normal = [v[i] * math.cos(a) + cross[i] * math.sin(a) + k[i] * dot * (1 - math.cos(a)) for i in range(3)]
+        flat = engine("layflat", instance=instance["id"], normal=normal)["objects"][0]["instances"][0]
+        self.assertAlmostEqual(flat["max"][2] - flat["min"][2], instance["max"][2] - instance["min"][2], places=2)
+
+    def test_auto_orientation(self):
+        # The T needs supports under its arms, unless it lies on its side: 10 mm thick.
+        instance = self.add(TSHAPE)["instances"][0]
+        engine("rotate", instances=[instance["id"]], axis=[0, 1, 0], angle=25)
+        done = engine("orient", instances=[instance["id"]])["objects"][0]["instances"][0]
+        self.assertAlmostEqual(done["max"][2] - done["min"][2], 10, places=2)
+
+    def test_copies_arrange_and_fill(self):
+        item = self.add()
+        scene = engine("duplicate", objects=[item["id"]], copies=5)
+        self.assertEqual(len(scene["objects"][0]["instances"]), 6)
+        self.assert_inside(scene)
+        scene = engine("fill", objects=[item["id"]], distance=5)
+        self.assertGreater(len(scene["objects"][0]["instances"]), 30)
+        self.assert_inside(scene)
+        picture("fill")
+
+    def test_too_many_objects_are_reported(self):
+        item = self.add()
+        engine("scale", instances=[item["instances"][0]["id"]], factor=[5, 5, 5])
+        self.assertIn("note", engine("duplicate", objects=[item["id"]], copies=4))
+
+    def test_cut(self):
+        item = self.add()
+        scene = engine("cut", instance=item["instances"][0]["id"], z=10)
+        heights = sorted(round(o["instances"][0]["max"][2] - o["instances"][0]["min"][2], 2) for o in scene["objects"])
+        self.assertEqual(heights, [10, 20])
+        self.assert_inside(scene)
+        scene = engine("undo")
+        scene = engine("cut", instance=scene["objects"][0]["instances"][0]["id"], z=10, asParts=True)
+        self.assertEqual([len(o["volumes"]) for o in scene["objects"]], [2])
+
+    def test_split_and_merge(self):
+        path = f"{work}/two.stl"
+        write_stl(path, box_triangles(0, 0, 0, 10, 10, 10) + box_triangles(20, 0, 0, 35, 10, 5))
+        item = self.add(path)
+        parts = engine("split.parts", object=item["id"])
+        self.assertEqual(len(parts["objects"][0]["volumes"]), 2)
+        engine("undo")
+        scene = engine("split.objects", object=engine("scene")["objects"][0]["id"])
+        self.assertEqual(len(scene["objects"]), 2)
+        merged = engine("merge", objects=[o["id"] for o in scene["objects"]])
+        self.assertEqual([len(o["volumes"]) for o in merged["objects"]], [2])
+        box = merged["objects"][0]["instances"][0]
+        self.assertAlmostEqual(box["max"][0] - box["min"][0], 35, places=2)
+        with self.assertRaises(EngineError):
+            engine("split.objects", object=self.add()["id"])
+
+    def test_shapes_modifiers_and_object_settings(self):
+        scene = engine("shape.add", shape="cylinder", size=25)
+        item = scene["objects"][0]
+        scene = engine("shape.add", shape="cube", size=10, object=item["id"], type="modifier")
+        modifier = next(v for v in scene["objects"][0]["volumes"] if v["type"] == "modifier")
+        scene = engine("object.config", volume=modifier["id"], key="sparse_infill_density", value="80%")
+        modifier = next(v for v in scene["objects"][0]["volumes"] if v["type"] == "modifier")
+        self.assertEqual(modifier["config"]["sparse_infill_density"], "80%")
+        scene = engine("object.config", object=item["id"], key="wall_loops", value=7)
+        self.assertEqual(scene["objects"][0]["config"]["wall_loops"], "7")
+        scene = engine("object.config", object=item["id"], key="wall_loops", value=None)
+        self.assertNotIn("wall_loops", scene["objects"][0]["config"])
+        picture("modifier")
+
+    def test_simplify(self):
+        item = engine("shape.add", shape="sphere", size=30)["objects"][0]
+        before = item["volumes"][0]["triangles"]
+        after = engine("simplify", objects=[item["id"]], keep=0.25)["objects"][0]["volumes"][0]["triangles"]
+        self.assertLess(after, before * 0.3)
+
+    def test_repair(self):
+        path = f"{work}/hole.stl"
+        write_stl(path, box_triangles(0, 0, 0, 20, 20, 20)[:-1])
+        item = self.add(path)
+        self.assertGreater(item["volumes"][0]["openEdges"], 0)
+        fixed = engine("repair", objects=[item["id"]])["objects"][0]["volumes"][0]
+        self.assertEqual(fixed["openEdges"], 0)
+
+    def test_inches_are_detected(self):
+        path = f"{work}/inches.stl"
+        write_stl(path, box_triangles(0, 0, 0, 1, 1, 1))
+        result = engine("model.add", path=path)
+        box = result["scene"]["objects"][0]["instances"][0]
+        self.assertAlmostEqual(box["max"][0] - box["min"][0], 25.4, places=2)
+        self.assertTrue(result["notes"])
+
+    def test_bad_files(self):
+        path = f"{work}/bad.stl"
+        pathlib.Path(path).write_bytes(b"this is not a model")
+        with self.assertRaises(EngineError):
+            engine("model.add", path=path)
+        with self.assertRaises(EngineError):
+            engine("model.add", path=f"{work}/missing.stl")
+        self.assertEqual(engine("scene")["objects"], [])
+
+    def test_project_round_trip(self):
+        item = self.add(TSHAPE)
+        engine("duplicate", objects=[item["id"]], copies=1)
+        engine("config.set", type="print", values={"wall_loops": 4})
+        engine("object.config", object=item["id"], key="brim_type", value="outer_only")
+        path = f"{work}/project.3mf"
+        engine("project.save", path=path)
+        reset()
+        result = engine("project.open", path=path)
+        self.assertTrue(result["settings"])
+        item = result["scene"]["objects"][0]
+        self.assertEqual(len(item["instances"]), 2)
+        self.assertEqual(item["config"]["brim_type"], "outer_only")
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "4")
+
+    def test_export_stl(self):
+        self.add()
+        path = f"{work}/out.stl"
+        engine("export.stl", path=path)
+        self.assertEqual(os.path.getsize(path), 84 + 50 * 12)
+
+
+class View(unittest.TestCase):
+    def setUp(self):
+        reset()
+        engine("view.look", direction="iso")
+        time.sleep(0.35)
+
+    def test_pick_and_project(self):
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
+        picture("cube")
+        x, y = engine.project(128, 128, 30)
+        hit = engine.pick(x, y)
+        self.assertEqual(hit["object"], item["id"])
+        self.assertAlmostEqual(hit["hit"][2], 30, places=2)
+        self.assertAlmostEqual(hit["normal"][2], 1, places=3)
+        self.assertIsNone(engine.pick(5, 5))
+        px, py = engine.unproject(*engine.project(40, 60, 0))
+        self.assertAlmostEqual(px, 40, places=2)
+        self.assertAlmostEqual(py, 60, places=2)
+
+    def test_the_model_is_drawn(self):
+        empty = picture("plate")
+        engine("model.add", path=str(CUBE))
+        with_cube = engine.picture()
+        self.assertNotEqual(empty, with_cube)
+        revision = engine.lib.sc_view_revision(engine.handle)
+        instance = engine("scene")["objects"][0]["instances"][0]["id"]
+        engine("view.select", instances=[instance])
+        self.assertGreater(engine.lib.sc_view_revision(engine.handle), revision)
+        engine.drag(40, 0)
+        self.assertNotEqual(with_cube, picture("drag"))
+        x, y = engine.project(168, 128, 30)
+        self.assertIsNotNone(engine.pick(x, y))
+
+    def test_cut_plane(self):
+        instance = engine("model.add", path=str(CUBE))["scene"]["objects"][0]["instances"][0]
+        engine("view.cut", instance=instance["id"], z=12, tiltX=10)
+        picture("cut-plane")
+        engine("view.cut")
+
+
+class Slicing(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def test_cube(self):
+        engine("model.add", path=str(CUBE))
+        result = engine("slice")
+        self.assertEqual(result["layers"], 150)
+        self.assertGreater(result["time"], 300)
+        self.assertGreater(result["grams"], 5)
+        self.assertTrue(result["name"].endswith(".gcode"))
+        self.assertEqual(engine.progress()[0], -1)
+        engine("preview.show", on=True)
+        info = engine("preview.info")
+        self.assertEqual(len(info["layers"]), 150)
+        self.assertIn("Outer wall", [r["name"] for r in info["roles"]])
+        picture("preview")
+        engine.layers(0, 40)
+        legend = engine("preview.mode", type=next(m["id"] for m in info["modes"] if m["name"] == "Speed"))
+        self.assertGreater(len(legend), 2)
+        picture("preview-speed")
+        engine.moves(engine("preview.move")["first"] + 200)
+        move = engine("preview.move")
+        lines = engine("preview.gcode", line=move["line"], count=3)["lines"]
+        self.assertRegex(lines[0], r"^G[0-3] ")
+        engine("preview.show", on=False)
+        path = f"{work}/{result['name']}"
+        engine("gcode.save", path=path)
+        text = pathlib.Path(path).read_text()
+        self.assertIn("; filament used [g]", text)
+        self.assertIn("thumbnail begin", text)
+
+    def test_nothing_to_slice(self):
+        with self.assertRaises(EngineError):
+            engine("slice")
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
+        engine("move", instances=[item["instances"][0]["id"]], delta=[120, 0, 0])
+        with self.assertRaisesRegex(EngineError, "boundary"):
+            engine("slice")
+
+    def test_cancel(self):
+        item = engine("shape.add", shape="sphere", size=120)["objects"][0]
+        engine("object.config", object=item["id"], key="layer_height", value=0.08)
+        errors = []
+
+        def run():
+            try:
+                engine("slice")
+            except EngineError as error:
+                errors.append(str(error))
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        while engine.progress()[0] < 5 and thread.is_alive():
+            time.sleep(0.02)
+        self.assertEqual(len(engine("scene")["objects"]), 1)  # the engine answers while slicing
+        start = time.time()
+        engine.cancel()
+        thread.join(20)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, ["canceled"])
+        self.assertLess(time.time() - start, 10)
+
+    def test_painted_supports(self):
+        engine("model.add", path=str(TSHAPE))
+        engine("config.set", type="print", values={"enable_support": True, "support_type": "normal(manual)"})
+        without = engine("slice")
+        self.assertEqual(without["filaments"][0]["support"], 0)
+        engine("paint.begin", kind="support", overhangAngle=40)
+        engine("paint.overhangs", angle=45, state=1)
+        engine("view.look", direction="bottom")
+        time.sleep(0.35)
+        picture("painted")
+        scene = engine("paint.end")
+        self.assertTrue(scene["objects"][0]["volumes"][0]["supportPainted"])
+        self.assertGreater(engine("slice")["filaments"][0]["support"], 0.1)
+
+    def test_two_colors_by_finger(self):
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#E53935"}, {"preset": "Elegoo PLA @EC2", "color": "#FFFFFF"}])
+        engine("model.add", path=str(CUBE))
+        engine("view.look", direction="top")
+        time.sleep(0.35)
+        engine.picture()
+        engine("paint.begin", kind="color")
+        engine("paint.tool", tool="sphere", radius=5, state=2)
+        start, end = engine.project(120, 128, 30), engine.project(136, 128, 30)
+        self.assertTrue(engine.paint(0, *start))
+        for i in range(1, 11):
+            engine.paint(1, *(a + (b - a) * i / 10 for a, b in zip(start, end)))
+        engine.paint(2, *end)
+        self.assertFalse(engine.paint(0, 3, 3))  # beside the model: moves the camera
+        self.assertTrue(engine("paint.undo")["redo"])
+        engine("paint.redo")
+        picture("two-colors")
+        self.assertTrue(engine("paint.end")["objects"][0]["volumes"][0]["colorPainted"])
+        result = engine("slice")
+        self.assertEqual(len(result["filaments"]), 2)
+        self.assertGreater(result["filamentChanges"], 0)
+
+
+def normalized(gcode):
+    """G-code without what legitimately differs: dates, identifiers and thumbnails."""
+    text = re.sub(r"; THUMBNAIL_BLOCK_START.*?; THUMBNAIL_BLOCK_END\n", "", gcode, flags=re.S)
+    text = re.sub(r"; thumbnail\w* begin.*?; thumbnail\w* end\n", "", text, flags=re.S)
+    return [line for line in text.splitlines() if not re.match(r"; (generated by|model printing time|total estimated)", line)]
+
+
+@unittest.skipUnless(os.environ.get("ELEGOO_SLICER"), "ELEGOO_SLICER is not set")
+class SameAsDesktop(unittest.TestCase):
+    """The moves must be the ones of the official ElegooSlicer, for the same model at the same place."""
+
+    def compare(self, model, **settings):
+        reset()
+        home = os.environ["ELEGOO_SLICER"]
+        engine("model.add", path=str(model))
+        for key, value in settings.items():
+            engine("config.set", type="print", values={key: value})
+        project, output = f"{work}/same.3mf", f"{work}/official"
+        engine("project.save", path=project)
+        engine("slice")
+        shutil.rmtree(output, ignore_errors=True)
+        os.makedirs(output)
+        env = dict(os.environ, LD_LIBRARY_PATH=f"{home}/bin:{home}/lib:{home}/usr/lib")
+        done = subprocess.run(["xvfb-run", "-a", f"{home}/bin/elegoo-slicer", "--slice", "0", "--outputdir", output, project],
+                              env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
+        path = f"{work}/ours.gcode"
+        engine("gcode.save", path=path)
+        ours, official = normalized(pathlib.Path(path).read_text()), normalized(pathlib.Path(f"{output}/plate_1.gcode").read_text())
+        if OUTPUT:
+            pathlib.Path(f"{OUTPUT}/ours-{pathlib.Path(model).stem}.gcode").write_text("\n".join(ours))
+            pathlib.Path(f"{OUTPUT}/official-{pathlib.Path(model).stem}.gcode").write_text("\n".join(official))
+        moves = lambda lines: [line.split(";")[0].strip() for line in lines if re.match(r"[GMT]\d", line)]
+        a, b = moves(ours), moves(official)
+        self.assertGreater(len(a), 1000)
+        different = sum(x != y for x, y in zip(a, b)) + abs(len(a) - len(b))
+        self.assertEqual(different, 0, f"{different} of {len(b)} commands differ")
+
+    def test_cube(self):
+        self.compare(CUBE)
+
+    def test_tshape_with_supports(self):
+        self.compare(TSHAPE, enable_support=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

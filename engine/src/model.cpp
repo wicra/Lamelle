@@ -1,0 +1,930 @@
+// The plate: loading, placing and editing models.
+#include "util.hpp"
+
+#include <fstream>
+
+#include <boost/algorithm/string.hpp>
+#include <boost/filesystem.hpp>
+
+#include "libslic3r/ClipperUtils.hpp"
+#include "libslic3r/CutUtils.hpp"
+#include "libslic3r/Format/STL.hpp"
+#include "libslic3r/Format/bbs_3mf.hpp"
+#include "libslic3r/GCode/WipeTower.hpp"
+#include "libslic3r/MeshBoolean.hpp"
+#include "libslic3r/ModelArrange.hpp"
+#include "libslic3r/Orient.hpp"
+#include "libslic3r/QuadricEdgeCollapse.hpp"
+#include "libslic3r/Slicing.hpp"
+
+namespace fs = boost::filesystem;
+
+namespace sc {
+namespace {
+constexpr size_t MAX_UNDO = 30;
+
+const char *volume_type(ModelVolumeType type)
+{
+    switch (type) {
+    case ModelVolumeType::NEGATIVE_VOLUME: return "negative";
+    case ModelVolumeType::PARAMETER_MODIFIER: return "modifier";
+    case ModelVolumeType::SUPPORT_BLOCKER: return "blocker";
+    case ModelVolumeType::SUPPORT_ENFORCER: return "enforcer";
+    default: return "part";
+    }
+}
+
+ModelVolumeType volume_type(const std::string &name)
+{
+    if (name == "part") return ModelVolumeType::MODEL_PART;
+    if (name == "negative") return ModelVolumeType::NEGATIVE_VOLUME;
+    if (name == "modifier") return ModelVolumeType::PARAMETER_MODIFIER;
+    if (name == "blocker") return ModelVolumeType::SUPPORT_BLOCKER;
+    if (name == "enforcer") return ModelVolumeType::SUPPORT_ENFORCER;
+    throw UserError("Unknown part type: " + name);
+}
+
+const char *instance_state(ModelInstanceEPrintVolumeState state)
+{
+    switch (state) {
+    case ModelInstancePVS_Inside: return "inside";
+    case ModelInstancePVS_Fully_Outside: return "outside";
+    default: return "partly";
+    }
+}
+
+TriangleMesh primitive(const std::string &shape, double size)
+{
+    if (shape == "cube") return make_cube(size, size, size);
+    if (shape == "cylinder") return make_cylinder(size / 2, size);
+    if (shape == "cone") return make_cone(size / 2, size);
+    if (shape == "sphere") return make_sphere(size / 2, PI / 60);
+    if (shape == "pyramid") return make_pyramid(float(size), float(size));
+    if (shape == "torus") return make_torus(size / 2, size / 6);
+    throw UserError("Unknown shape: " + shape);
+}
+} // namespace
+
+// ---- Lookups -----------------------------------------------------------------------------------
+
+ModelObject *Engine::object_by_id(size_t id)
+{
+    for (ModelObject *object : m_model.objects)
+        if (object->id().id == id) return object;
+    throw UserError("Object not found: " + std::to_string(id));
+}
+
+ModelInstance *Engine::instance_by_id(size_t id)
+{
+    for (ModelObject *object : m_model.objects)
+        for (ModelInstance *instance : object->instances)
+            if (instance->id().id == id) return instance;
+    throw UserError("Instance not found: " + std::to_string(id));
+}
+
+ModelVolume *Engine::volume_by_id(size_t id)
+{
+    for (ModelObject *object : m_model.objects)
+        for (ModelVolume *volume : object->volumes)
+            if (volume->id().id == id) return volume;
+    throw UserError("Part not found: " + std::to_string(id));
+}
+
+// {"instances": [ids]}; every instance when absent.
+std::vector<ModelInstance *> Engine::instances_of(const json &args)
+{
+    std::vector<ModelInstance *> list;
+    if (args.contains("instances"))
+        for (const json &id : args["instances"]) list.push_back(instance_by_id(id.get<size_t>()));
+    else
+        for (ModelObject *object : m_model.objects) list.insert(list.end(), object->instances.begin(), object->instances.end());
+    return list;
+}
+
+std::vector<ModelObject *> Engine::objects_of(const json &args)
+{
+    std::vector<ModelObject *> list;
+    if (args.contains("objects"))
+        for (const json &id : args["objects"]) list.push_back(object_by_id(id.get<size_t>()));
+    else
+        for (ModelInstance *instance : instances_of(args))
+            if (std::find(list.begin(), list.end(), instance->get_object()) == list.end()) list.push_back(instance->get_object());
+    return list;
+}
+
+// ---- State -------------------------------------------------------------------------------------
+
+void Engine::update_volume_states()
+{
+    if (m_volume.valid()) m_model.update_print_volume_state(m_volume);
+}
+
+json Engine::object_config_state(ModelConfig &config)
+{
+    json values = json::object();
+    for (const std::string &key : config.keys())
+        if (const ConfigOption *option = config.option(key)) values[key] = option_value(*option);
+    return values;
+}
+
+json Engine::scene()
+{
+    update_volume_states();
+    place_tower_inside();
+    json objects = json::array();
+    for (ModelObject *object : m_model.objects) {
+        json volumes = json::array();
+        for (ModelVolume *volume : object->volumes) {
+            const auto &stats = volume->mesh().stats();
+            volumes.push_back({{"id", volume->id().id},
+                               {"name", volume->name},
+                               {"type", volume_type(volume->type())},
+                               {"extruder", volume->extruder_id()},
+                               {"triangles", volume->mesh().facets_count()},
+                               {"openEdges", stats.open_edges},
+                               {"supportPainted", volume->is_fdm_support_painted()},
+                               {"seamPainted", volume->is_seam_painted()},
+                               {"colorPainted", volume->is_mm_painted()},
+                               {"fuzzyPainted", volume->is_fuzzy_skin_painted()},
+                               {"config", object_config_state(volume->config)}});
+        }
+        json instances = json::array();
+        for (size_t i = 0; i < object->instances.size(); ++i) {
+            const ModelInstance *instance = object->instances[i];
+            const BoundingBoxf3  box      = object->instance_bounding_box(i);
+            const Vec3d          rotation = instance->get_rotation();
+            instances.push_back({{"id", instance->id().id},
+                                 {"offset", to_json(instance->get_offset())},
+                                 {"rotation", {degrees(rotation.x()), degrees(rotation.y()), degrees(rotation.z())}},
+                                 {"scale", to_json(instance->get_scaling_factor())},
+                                 {"mirror", to_json(instance->get_mirror())},
+                                 {"min", to_json(box.min)},
+                                 {"max", to_json(box.max)},
+                                 {"printable", instance->printable},
+                                 {"state", instance_state(instance->print_volume_state)}});
+        }
+        const auto *extruder = object->config.option("extruder");
+        objects.push_back({{"id", object->id().id},
+                           {"name", object->name},
+                           {"extruder", extruder == nullptr ? 1 : std::max(1, extruder->getInt())},
+                           {"variableLayers", !object->layer_height_profile.empty()},
+                           {"volumes", volumes},
+                           {"instances", instances},
+                           {"config", object_config_state(object->config)}});
+    }
+    const Tower tower = prime_tower();
+    json        tower_state;
+    if (tower.visible)
+        tower_state = {{"x", tower.x}, {"y", tower.y}, {"width", tower.width}, {"depth", tower.depth}, {"rotation", tower.rotation}};
+    return {{"objects", objects},
+            {"tower", tower_state},
+            {"undo", m_undo.empty() ? json(nullptr) : json(m_undo.back().name)},
+            {"redo", m_redo.empty() ? json(nullptr) : json(m_redo.back().name)}};
+}
+
+void Engine::sync_view()
+{
+    std::vector<ColorRGBA> palette;
+    for (const std::string &text : m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values) {
+        ColorRGBA color;
+        decode_color(text, color);
+        palette.push_back(color);
+    }
+    std::vector<SceneVolume> volumes;
+    for (const ModelObject *object : m_model.objects)
+        for (const ModelInstance *instance : object->instances)
+            for (const ModelVolume *volume : object->volumes) {
+                SceneVolume item;
+                item.object_id   = object->id().id;
+                item.instance_id = instance->id().id;
+                item.volume_id   = volume->id().id;
+                item.mesh        = volume->mesh_ptr();
+                item.world       = instance->get_matrix() * volume->get_matrix();
+                item.type        = volume->type();
+                item.extruder    = std::max(1, volume->extruder_id());
+                item.printable   = instance->printable;
+                item.outside     = instance->print_volume_state != ModelInstancePVS_Inside;
+                if (volume->is_model_part()) {
+                    item.paint[0] = {volume->supported_facets.timestamp(), &volume->supported_facets, volume};
+                    item.paint[1] = {volume->seam_facets.timestamp(), &volume->seam_facets, volume};
+                    item.paint[2] = {volume->mmu_segmentation_facets.timestamp(), &volume->mmu_segmentation_facets, volume};
+                    item.paint[3] = {volume->fuzzy_skin_facets.timestamp(), &volume->fuzzy_skin_facets, volume};
+                }
+                volumes.push_back(std::move(item));
+            }
+    view.set_scene(std::move(volumes), std::move(palette));
+
+    place_tower_inside();
+    const Tower tower = prime_tower();
+    view.set_wipe_tower(tower.visible, Vec3d(tower.width, tower.depth, std::max(0.2, tower.height)),
+                        Geometry::translation_transform(Vec3d(tower.x, tower.y, 0.)) * Geometry::rotation_transform(radians(tower.rotation) * Vec3d::UnitZ()));
+}
+
+void Engine::take_snapshot(const std::string &name)
+{
+    m_undo.push_back({name, m_model});
+    if (m_undo.size() > MAX_UNDO) m_undo.erase(m_undo.begin());
+    m_redo.clear();
+}
+
+void Engine::restore(const Snapshot &snapshot)
+{
+    m_model = snapshot.model;
+    sync_view();
+}
+
+// ---- Loading and placing -----------------------------------------------------------------------
+
+// Free place for new objects: centre when the plate is empty, otherwise next to the others.
+void Engine::place_new(const std::vector<ModelObject *> &added)
+{
+    const Vec2d center = m_volume.bed_center();
+    bool        moved  = false;
+    for (ModelObject *object : added) {
+        if (!object->instances.empty()) continue;
+        object->center_around_origin();
+        ModelInstance *instance = object->add_instance();
+        instance->set_offset(Vec3d(center.x(), center.y(), -object->origin_translation.z()));
+        object->ensure_on_bed();
+        moved = true;
+    }
+    if (!moved || m_model.objects.size() <= 1) return;
+
+    const DynamicPrintConfig     config = full_config();
+    arrangement::ArrangePolygons items, fixed;
+    std::vector<ModelInstance *> targets;
+    for (ModelObject *object : m_model.objects) {
+        const bool is_new = std::find(added.begin(), added.end(), object) != added.end();
+        for (ModelInstance *instance : object->instances) {
+            auto item = get_instance_arrange_poly(instance, config);
+            if (is_new) {
+                item.itemid = int(targets.size());
+                targets.push_back(instance);
+                items.push_back(std::move(item));
+            } else {
+                item.bed_idx = 0;
+                fixed.push_back(std::move(item));
+            }
+        }
+    }
+    arrangement::ArrangeParams params;
+    params.min_obj_distance = scaled(5.);
+    params.printable_height = float(m_volume.printable_height());
+    params.progressind      = [](unsigned, std::string) {};
+    arrangement::update_arrange_params(params, &config, items);
+    arrangement::update_selected_items_inflation(items, &config, params);
+    arrangement::update_unselected_items_inflation(fixed, &config, params);
+    arrangement::arrange(items, fixed, arrangement::get_shrink_bedpts(&config, params), params);
+    for (const auto &item : items)
+        if (item.bed_idx == 0) targets[item.itemid]->apply_arrange_result(item.translation.cast<double>(), item.rotation);
+}
+
+// The usual reader tells binary STL files from text ones by looking for bytes above 127 near the start: small models
+// with round coordinates have none. The size of the file leaves no doubt.
+static bool read_small_binary_stl(const std::string &path, Model &model)
+{
+    std::ifstream file(path, std::ios::binary);
+    std::vector<char>       data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    uint32_t                count = 0;
+    if (data.size() < 84) return false;
+    std::memcpy(&count, data.data() + 80, 4);
+    if (count == 0 || data.size() != 84 + size_t(count) * 50) return false;
+    indexed_triangle_set mesh;
+    for (uint32_t i = 0; i < count; ++i) {
+        float corners[9];
+        std::memcpy(corners, data.data() + 84 + size_t(i) * 50 + 12, sizeof(corners));
+        const int first = int(mesh.vertices.size());
+        for (int c = 0; c < 3; ++c) mesh.vertices.emplace_back(corners[3 * c], corners[3 * c + 1], corners[3 * c + 2]);
+        mesh.indices.emplace_back(first, first + 1, first + 2);
+    }
+    its_merge_vertices(mesh);
+    its_remove_degenerate_faces(mesh);
+    if (mesh.indices.empty()) return false;
+    model.add_object("", path.c_str(), TriangleMesh(std::move(mesh)));
+    return true;
+}
+
+json Engine::add_file(const std::string &path, const std::string &given_name, bool use_settings)
+{
+    json                      notes = json::array();
+    DynamicPrintConfig        config;
+    ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::EnableSilent);
+    PlateDataPtrs             plates;
+    std::vector<Preset *>     project_presets;
+    bool                      is_project = false;
+    Semver                    version;
+    const bool                is_3mf = boost::iends_with(path, ".3mf");
+    Model                     loaded;
+    try {
+        loaded = Model::read_from_file(path, &config, &substitutions, LoadStrategy::LoadModel | LoadStrategy::LoadConfig, &plates, &project_presets, &is_project, &version);
+    } catch (const std::exception &e) {
+        if (!boost::iends_with(path, ".stl") || !read_small_binary_stl(path, loaded))
+            throw UserError(tr("Loading of a model file failed.") + (tr("Loading of a model file failed.") == e.what() ? "" : std::string("\n") + e.what()));
+    }
+    if (loaded.objects.empty()) throw UserError(tr("The supplied file couldn't be read because it's empty"));
+
+    // A file written by a slicer also carries its settings. Only usable if we know the printer.
+    bool settings_loaded = false;
+    if (is_3mf && use_settings && !config.empty() && config.has("printer_model")) {
+        const std::string printer = config.opt_string("printer_model");
+        const std::string variant = config.has("printer_variant") ? config.opt_string("printer_variant") : std::string("0.4");
+        if (m_presets->printers.find_system_preset_by_model_and_variant(printer, variant) != nullptr) {
+            Preset::normalize(config);
+            m_presets->load_project_embedded_presets(project_presets, ForwardCompatibilitySubstitutionRule::EnableSilent);
+            m_presets->load_config_model(fs::path(path).filename().string(), config, version);
+            after_printer_change();
+            settings_loaded = true;
+        } else
+            notes.push_back(tr("The 3mf file's printer is not available here, only the models were loaded.") + " (" + printer + ")");
+    }
+    for (Preset *preset : project_presets) delete preset;
+    release_PlateData_list(plates);
+
+    if (loaded.looks_like_saved_in_meters()) {
+        loaded.convert_from_meters(true);
+        notes.push_back(tr("The model looked like it was in meters, it was converted."));
+    } else if (loaded.looks_like_imperial_units()) {
+        loaded.convert_from_imperial_units(true);
+        notes.push_back(tr("The model looked like it was in inches, it was converted."));
+    }
+
+    std::string name = given_name.empty() ? fs::path(path).filename().string() : given_name;
+    std::vector<ModelObject *> added;
+    for (ModelObject *source : loaded.objects) {
+        ModelObject *object = m_model.add_object(*source);
+        object->sort_volumes(true);
+        if (!is_3mf || object->name.empty()) object->name = fs::path(name).stem().string() + (loaded.objects.size() > 1 ? " " + std::to_string(added.size() + 1) : "");
+        if (!is_3mf)
+            for (ModelVolume *volume : object->volumes)
+                if (object->volumes.size() == 1) volume->name = object->name;
+        for (ModelVolume *volume : object->volumes)
+            if (volume->extruder_id() > int(m_presets->filament_presets.size())) volume->config.set("extruder", 1);
+        added.push_back(object);
+    }
+    place_new(added);
+
+    json ids = json::array();
+    for (ModelObject *object : added) {
+        const Vec3d size = object->instance_bounding_box(0).size(), bed = m_volume.bounding_volume().size();
+        if (size.x() > bed.x() || size.y() > bed.y() || size.z() > bed.z()) notes.push_back("too-large");
+        ids.push_back(object->id().id);
+    }
+    // Positions from another printer's plate may fall outside ours.
+    update_volume_states();
+    if (!settings_loaded && is_3mf)
+        for (ModelObject *object : added)
+            for (ModelInstance *instance : object->instances)
+                if (instance->print_volume_state != ModelInstancePVS_Inside) {
+                    arrange(false, 5.);
+                    goto placed;
+                }
+placed:
+    return {{"objects", ids}, {"notes", notes}, {"settings", settings_loaded}};
+}
+
+void Engine::arrange(bool rotate, double distance)
+{
+    const DynamicPrintConfig config = full_config();
+    std::vector<ModelInstance *> targets;
+    arrangement::ArrangePolygons items, excluded;
+    for (ModelInstance *instance : instances_of(json::object())) {
+        if (!instance->printable) continue;
+        auto item   = get_instance_arrange_poly(instance, config);
+        item.itemid = int(targets.size());
+        if (rotate) item.allowed_rotations = {0., PI / 4, PI / 2, 3 * PI / 4};
+        targets.push_back(instance);
+        items.push_back(std::move(item));
+    }
+    if (items.empty()) return;
+
+    arrangement::ArrangeParams params;
+    params.allow_rotations         = rotate;
+    params.min_obj_distance        = scaled(distance);
+    params.printable_height        = float(config.opt_float("printable_height"));
+    params.is_seq_print            = config.opt_enum<PrintSequence>("print_sequence") == PrintSequence::ByObject;
+    params.clearance_height_to_rod = float(config.opt_float("extruder_clearance_height_to_rod"));
+    params.clearance_height_to_lid = float(config.opt_float("extruder_clearance_height_to_lid"));
+    params.clearance_radius        = float(config.opt_float("extruder_clearance_radius"));
+    params.nozzle_height           = float(config.opt_float("nozzle_height"));
+    params.align_center            = config.option<ConfigOptionPoint>("best_object_pos")->value;
+    if (params.is_seq_print) params.bed_shrink_x = params.bed_shrink_y = BED_SHRINK_SEQ_PRINT;
+    params.progressind = [](unsigned, std::string) {};
+
+    arrangement::update_arrange_params(params, &config, items);
+    arrangement::update_selected_items_inflation(items, &config, params);
+    arrangement::update_selected_items_axis_align(items, &config, params);
+
+    // Parts of the bed the printer keeps for itself.
+    const auto &area = config.option<ConfigOptionPoints>("bed_exclude_area")->values;
+    if (area.size() >= 4) {
+        arrangement::ArrangePolygon zone;
+        for (const Vec2d &p : area) zone.poly.contour.points.push_back(scaled(p));
+        zone.bed_idx = 0;
+        zone.is_virt_object = true;
+        if (std::abs(zone.poly.contour.area()) > 0) excluded.push_back(std::move(zone));
+    }
+    if (const Tower tower = prime_tower(); tower.visible) {
+        arrangement::ArrangePolygon zone;
+        zone.poly.contour.points = {Point(0, 0), scaled(Vec2d(tower.width, 0.)), scaled(Vec2d(tower.width, tower.depth)), scaled(Vec2d(0., tower.depth))};
+        zone.poly                = offset_ex(zone.poly, scaled(tower.brim)).front();
+        zone.translation         = scaled(Vec2d(tower.x, tower.y));
+        zone.rotation            = radians(tower.rotation);
+        zone.bed_idx             = 0;
+        zone.is_wipe_tower       = true;
+        zone.name                = "WipeTower";
+        excluded.push_back(std::move(zone));
+    }
+    arrangement::arrange(items, excluded, arrangement::get_shrink_bedpts(&config, params), params);
+
+    bool  all    = true;
+    double aside = m_volume.bounding_volume().max.x() + 20.;
+    for (const auto &item : items) {
+        ModelInstance *instance = targets[item.itemid];
+        if (item.bed_idx == 0)
+            instance->apply_arrange_result(item.translation.cast<double>(), item.rotation);
+        else {
+            // No room left: put it beside the plate, it will not be printed.
+            all = false;
+            const BoundingBoxf3 box = instance->get_object()->instance_bounding_box(*instance);
+            Vec3d               offset = instance->get_offset();
+            offset.x() += aside - box.min.x();
+            aside += box.size().x() + 5.;
+            instance->set_offset(offset);
+        }
+        instance->get_object()->invalidate_bounding_box();
+    }
+    if (!all) m_note = tr("Arranging is done but there are unpacked items. Reduce spacing and try again.");
+}
+
+ModelConfig &Engine::config_target(const json &args)
+{
+    if (args.contains("volume")) return volume_by_id(args["volume"].get<size_t>())->config;
+    return object_by_id(args.at("object").get<size_t>())->config;
+}
+
+void Engine::save_project(const std::string &path)
+{
+    DynamicPrintConfig config = m_presets->full_config_secure();
+    PlateData          plate;
+    plate.plate_index = 0;
+    for (size_t o = 0; o < m_model.objects.size(); ++o)
+        for (size_t i = 0; i < m_model.objects[o]->instances.size(); ++i) plate.objects_and_instances.emplace_back(int(o), int(i));
+    ThumbnailData thumbnail = view.thumbnail(512, 512);
+
+    StoreParams params;
+    params.path            = path.c_str();
+    params.model           = &m_model;
+    params.config          = &config;
+    params.plate_data_list = {&plate};
+    params.project_presets = m_presets->get_current_project_embedded_presets();
+    params.thumbnail_data  = {&thumbnail};
+    params.strategy        = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::SkipAuxiliary;
+    if (!store_bbs_3mf(params)) throw UserError(tr("Failed to save the project."));
+}
+
+void Engine::register_model()
+{
+    // Runs an edit, records it for undo, refreshes the view and returns the new scene.
+    auto edit = [this](const char *name, std::function<void(const json &)> action) {
+        return [this, name, action](const json &args) {
+            const Snapshot before{name, m_model};
+            m_note.clear();
+            try {
+                action(args);
+            } catch (...) {
+                m_model = before.model;
+                throw;
+            }
+            m_undo.push_back(before);
+            if (m_undo.size() > MAX_UNDO) m_undo.erase(m_undo.begin());
+            m_redo.clear();
+            json result = scene();
+            if (!m_note.empty()) result["note"] = m_note;
+            sync_view();
+            return result;
+        };
+    };
+    auto settle = [](ModelInstance *instance) {
+        instance->get_object()->invalidate_bounding_box();
+        if (instance->auto_drop) instance->get_object()->ensure_on_bed();
+    };
+
+    m_methods["scene"] = [this](const json &) { return scene(); };
+    m_methods["model.add"] = [this](const json &args) {
+        const Snapshot before{"Import", m_model};
+        json           result;
+        try {
+            result = add_file(args.at("path"), args.value("name", std::string()), args.value("settings", true));
+        } catch (...) {
+            m_model = before.model;
+            throw;
+        }
+        m_undo.push_back(before);
+        m_redo.clear();
+        result["scene"] = scene();
+        sync_view();
+        return result;
+    };
+    m_methods["shape.add"] = edit("Add shape", [this](const json &a) {
+        const std::string shape = a.at("shape");
+        const double      size  = a.value("size", 20.);
+        if (a.contains("object")) { // a part, modifier, support blocker... inside an object
+            ModelObject  *object = object_by_id(a["object"].get<size_t>());
+            const auto    box    = object->raw_mesh_bounding_box();
+            TriangleMesh  mesh   = primitive(shape, size);
+            mesh.translate(-mesh.bounding_box().center().cast<float>());
+            ModelVolume *volume = object->add_volume(std::move(mesh), volume_type(a.value("type", std::string("modifier"))));
+            volume->name        = a.value("name", shape);
+            volume->set_offset(box.center());
+            if (volume->is_model_part()) volume->config.set("extruder", 0);
+            object->sort_volumes(true);
+            object->invalidate_bounding_box();
+        } else {
+            ModelObject *object = m_model.add_object();
+            object->name        = a.value("name", shape);
+            object->add_volume(primitive(shape, size))->name = object->name;
+            object->config.set("extruder", 1);
+            place_new({object});
+        }
+    });
+    m_methods["delete"] = edit("Delete", [this](const json &a) {
+        if (a.contains("volume")) {
+            ModelVolume *volume = volume_by_id(a["volume"].get<size_t>());
+            ModelObject *object = volume->get_object();
+            if (object->volumes.size() == 1) throw UserError(tr("Deleting the last solid part is not allowed."));
+            object->delete_volume(size_t(std::find(object->volumes.begin(), object->volumes.end(), volume) - object->volumes.begin()));
+            object->invalidate_bounding_box();
+            return;
+        }
+        for (ModelInstance *instance : instances_of(a)) {
+            ModelObject *object = instance->get_object();
+            if (object->instances.size() > 1)
+                object->delete_instance(size_t(std::find(object->instances.begin(), object->instances.end(), instance) - object->instances.begin()));
+            else
+                m_model.delete_object(object);
+        }
+    });
+    m_methods["clear"] = edit("Delete all", [this](const json &) { m_model.clear_objects(); });
+    m_methods["rename"] = edit("Rename", [this](const json &a) {
+        if (a.contains("volume")) volume_by_id(a["volume"].get<size_t>())->name = a.at("name").get<std::string>();
+        else object_by_id(a.at("object").get<size_t>())->name = a.at("name").get<std::string>();
+    });
+
+    m_methods["move"] = edit("Move", [this, settle](const json &a) {
+        const Vec3d delta = to_vec3(a.at("delta"));
+        for (ModelInstance *instance : instances_of(a)) {
+            instance->set_offset(instance->get_offset() + delta);
+            settle(instance);
+        }
+    });
+    m_methods["rotate"] = edit("Rotate", [this, settle](const json &a) {
+        // Around the object's own centre, along the plate's axes.
+        const Vec3d       axis  = to_vec3(a.at("axis")).normalized();
+        const Transform3d turn(Eigen::AngleAxisd(radians(a.at("angle").get<double>()), axis));
+        for (ModelInstance *instance : instances_of(a)) {
+            const auto &trafo = instance->get_transformation();
+            instance->set_transformation(Geometry::Transformation(trafo.get_offset_matrix() * turn * trafo.get_matrix_no_offset()));
+            settle(instance);
+        }
+    });
+    m_methods["scale"] = edit("Scale", [this, settle](const json &a) {
+        const Vec3d factor = to_vec3(a.at("factor"));
+        if (factor.minCoeff() <= 1e-6) throw UserError(tr("Invalid value"));
+        for (ModelInstance *instance : instances_of(a)) {
+            instance->set_scaling_factor(factor);
+            settle(instance);
+        }
+    });
+    m_methods["mirror"] = edit("Mirror", [this, settle](const json &a) {
+        const int axis = a.at("axis").get<int>();
+        if (axis < 0 || axis > 2) throw UserError("axis: 0, 1 or 2");
+        for (ModelInstance *instance : instances_of(a)) {
+            instance->set_mirror(Axis(axis), -instance->get_mirror(Axis(axis)));
+            settle(instance);
+        }
+    });
+    m_methods["reset"] = edit("Reset", [this, settle](const json &a) {
+        for (ModelInstance *instance : instances_of(a)) {
+            Geometry::Transformation trafo;
+            trafo.set_offset(instance->get_offset());
+            instance->set_transformation(trafo);
+            settle(instance);
+        }
+    });
+    m_methods["fit"] = edit("Scale to fit", [this, settle](const json &a) {
+        const Vec3d bed = m_volume.bounding_volume().size() - Vec3d(2., 2., 0.1);
+        for (ModelInstance *instance : instances_of(a)) {
+            const Vec3d  size  = instance->get_object()->instance_bounding_box(*instance).size();
+            const double ratio = bed.cwiseQuotient(size).minCoeff();
+            instance->set_scaling_factor(instance->get_scaling_factor() * ratio);
+            settle(instance);
+            const Vec3d center = instance->get_object()->instance_bounding_box(*instance).center();
+            Vec3d       offset = instance->get_offset();
+            offset.x() += m_volume.bed_center().x() - center.x();
+            offset.y() += m_volume.bed_center().y() - center.y();
+            instance->set_offset(offset);
+            settle(instance);
+        }
+    });
+    // Puts a face, given by its outward normal in world coordinates, on the plate.
+    m_methods["layflat"] = edit("Lay on face", [this, settle](const json &a) {
+        ModelInstance    *instance = instance_by_id(a.at("instance").get<size_t>());
+        const Vec3d       normal   = to_vec3(a.at("normal")).normalized();
+        const Transform3d turn(Eigen::Quaterniond().setFromTwoVectors(normal, -Vec3d::UnitZ()));
+        const auto       &trafo    = instance->get_transformation();
+        instance->set_transformation(Geometry::Transformation(trafo.get_offset_matrix() * turn * trafo.get_matrix_no_offset()));
+        settle(instance);
+    });
+    m_methods["drop"] = edit("Drop", [this](const json &a) {
+        const bool drop = a.value("auto", true);
+        for (ModelInstance *instance : instances_of(a)) {
+            instance->auto_drop = drop;
+            if (drop) instance->get_object()->ensure_on_bed();
+        }
+    });
+    m_methods["orient"] = edit("Auto orientation", [this](const json &a) {
+        const DynamicPrintConfig  config = full_config();
+        orientation::OrientMeshs  meshes, fixed;
+        for (ModelInstance *instance : instances_of(a)) {
+            orientation::OrientMesh item;
+            const ModelObject      *object = instance->get_object();
+            item.name                      = object->name;
+            item.mesh                      = object->mesh();
+            const auto *angle              = object->config.option("support_threshold_angle");
+            item.overhang_angle            = angle == nullptr ? config.opt_int("support_threshold_angle") : angle->getInt();
+            item.setter                    = [instance](const orientation::OrientMesh &result) {
+                instance->rotate(result.rotation_matrix);
+                instance->get_object()->invalidate_bounding_box();
+                instance->get_object()->ensure_on_bed();
+            };
+            meshes.push_back(std::move(item));
+        }
+        orientation::OrientParams params;
+        if (a.value("minimizeArea", false)) {
+            orientation::OrientParamsArea area;
+            static_assert(sizeof(params) == sizeof(area));
+            std::memcpy(static_cast<void *>(&params), &area, offsetof(orientation::OrientParams, progressind));
+            params.min_volume = false;
+        } else
+            params.min_volume = true;
+        params.progressind = [](unsigned, std::string) {};
+        orientation::orient(meshes, fixed, params);
+        for (auto &item : meshes) item.apply();
+    });
+    m_methods["arrange"] = edit("Arrange", [this](const json &a) { arrange(a.value("rotate", false), a.value("distance", 0.)); });
+
+    m_methods["duplicate"] = edit("Duplicate", [this](const json &a) {
+        const int copies = std::clamp(a.value("copies", 1), 1, 200);
+        for (ModelObject *object : objects_of(a)) {
+            const ModelInstance *source = object->instances.back();
+            for (int i = 0; i < copies; ++i) {
+                if (a.value("linked", true)) {
+                    ModelInstance *instance = object->add_instance(*source);
+                    instance->set_offset(source->get_offset() + Vec3d(5. * (i + 1), 5. * (i + 1), 0.));
+                } else {
+                    ModelObject *copy = m_model.add_object(*object);
+                    while (copy->instances.size() > 1) copy->delete_last_instance();
+                }
+            }
+        }
+        arrange(false, 0.);
+    });
+    m_methods["fill"] = edit("Fill plate", [this](const json &a) {
+        ModelObject *object = objects_of(a).at(0);
+        // Add copies until the arrangement does not fit, then remove the extra ones.
+        const BoundingBoxf3 box  = object->instance_bounding_box(0);
+        const double        gap  = std::max(1., a.value("distance", 5.));
+        const Vec3d         bed  = m_volume.bounding_volume().size();
+        const int           most = std::min(200, int(bed.x() * bed.y() / ((box.size().x() + gap) * (box.size().y() + gap)) * 1.2) + 1);
+        while (int(object->instances.size()) < most) object->add_instance(*object->instances.front());
+        arrange(false, gap);
+        m_note.clear();
+        update_volume_states();
+        for (size_t i = object->instances.size(); i-- > 1;)
+            if (object->instances[i]->print_volume_state != ModelInstancePVS_Inside) object->delete_instance(i);
+    });
+    m_methods["split.objects"] = edit("Split to objects", [this](const json &a) {
+        ModelObject    *object = object_by_id(a.at("object").get<size_t>());
+        Model           copy   = m_model;
+        ModelObject    *source = copy.objects[size_t(std::find(m_model.objects.begin(), m_model.objects.end(), object) - m_model.objects.begin())];
+        ModelObjectPtrs pieces;
+        source->split(&pieces, true);
+        if (pieces.size() <= 1) throw UserError(tr("The selected object couldn't be split."));
+        m_model.delete_object(object);
+        for (ModelObject *piece : pieces) {
+            ModelObject *added = m_model.add_object(*piece);
+            added->sort_volumes(true);
+            added->ensure_on_bed();
+        }
+    });
+    m_methods["split.parts"] = edit("Split to parts", [this](const json &a) {
+        ModelObject *object = object_by_id(a.at("object").get<size_t>());
+        size_t       count  = 0;
+        for (size_t i = object->volumes.size(); i-- > 0;)
+            if (object->volumes[i]->is_model_part() && object->volumes[i]->is_splittable())
+                count += object->volumes[i]->split(unsigned(m_presets->filament_presets.size()), true);
+        if (count == 0) throw UserError(tr("The target object contains only one part and can not be split."));
+        object->invalidate_bounding_box();
+    });
+    m_methods["merge"] = edit("Assemble", [this](const json &a) {
+        const std::vector<ModelObject *> sources = objects_of(a);
+        if (sources.size() < 2) throw UserError(tr("Select two or more objects to assemble."));
+        ModelObject *result = m_model.add_object();
+        result->name        = sources.front()->name;
+        result->config.assign_config(sources.front()->config);
+        for (ModelObject *source : sources) {
+            const Transform3d placed = source->instances.front()->get_matrix();
+            for (ModelVolume *volume : source->volumes) {
+                ModelVolume *added = result->add_volume(*volume);
+                added->set_transformation(placed * volume->get_matrix());
+                if (added->config.option("extruder") == nullptr || added->extruder_id() == 0)
+                    added->config.set("extruder", std::max(1, volume->extruder_id()));
+            }
+        }
+        result->add_instance();
+        const Vec3d shift = result->instance_bounding_box(0).center();
+        for (ModelVolume *volume : result->volumes) volume->set_offset(volume->get_offset() - shift);
+        result->instances.front()->set_offset(shift);
+        result->invalidate_bounding_box();
+        for (ModelObject *source : sources) m_model.delete_object(source);
+        result->ensure_on_bed();
+    });
+    // {instance, z, tiltX, tiltY, keepUpper, keepLower, flipUpper, asParts}
+    m_methods["cut"] = edit("Cut", [this](const json &a) {
+        ModelInstance *instance = instance_by_id(a.at("instance").get<size_t>());
+        ModelObject   *object   = instance->get_object();
+        const int      index    = int(std::find(object->instances.begin(), object->instances.end(), instance) - object->instances.begin());
+        const auto     box      = object->instance_bounding_box(size_t(index));
+        Vec3d          center   = box.center();
+        center.z()              = a.at("z").get<double>();
+        const Transform3d matrix = Geometry::translation_transform(center - instance->get_offset()) *
+                                   Geometry::rotation_transform(Vec3d(radians(a.value("tiltX", 0.)), radians(a.value("tiltY", 0.)), 0.));
+        ModelObjectCutAttributes what;
+        if (a.value("keepUpper", true)) what = what | ModelObjectCutAttribute::KeepUpper;
+        if (a.value("keepLower", true)) what = what | ModelObjectCutAttribute::KeepLower;
+        if (a.value("asParts", false)) what = what | ModelObjectCutAttribute::KeepAsParts;
+        else {
+            if (a.value("flipUpper", false)) what = what | ModelObjectCutAttribute::FlipUpper;
+            if (a.value("flipLower", false)) what = what | ModelObjectCutAttribute::FlipLower;
+            if (a.value("placeUpper", false)) what = what | ModelObjectCutAttribute::PlaceOnCutUpper;
+        }
+        Cut                         cut(object, index, matrix, what);
+        std::vector<ModelObject *>  added;
+        for (const ModelObject *piece : cut.perform_with_plane()) {
+            if (piece->volumes.empty()) continue;
+            ModelObject *copy = m_model.add_object(*piece);
+            copy->invalidate_cut();
+            copy->sort_volumes(true);
+            copy->ensure_on_bed();
+            added.push_back(copy);
+        }
+        if (added.empty()) throw UserError(tr("Invalid cut plane"));
+        m_model.delete_object(object);
+        if (added.size() > 1) arrange(false, 0.);
+    });
+    m_methods["simplify"] = edit("Simplify", [this](const json &a) {
+        const double keep = std::clamp(a.value("keep", 0.5), 0.01, 1.);
+        for (ModelObject *object : objects_of(a))
+            for (ModelVolume *volume : object->volumes) {
+                indexed_triangle_set mesh = volume->mesh().its;
+                its_quadric_edge_collapse(mesh, uint32_t(double(mesh.indices.size()) * keep));
+                const auto painting = volume->save_painting();
+                volume->set_mesh(std::move(mesh));
+                volume->calculate_convex_hull();
+                volume->invalidate_convex_hull_2d();
+                volume->set_new_unique_id();
+                volume->restore_painting(painting);
+            }
+    });
+    m_methods["repair"] = edit("Repair", [this](const json &a) {
+        for (ModelObject *object : objects_of(a))
+            for (ModelVolume *volume : object->volumes) {
+                if (volume->mesh().stats().open_edges == 0) continue;
+                TriangleMesh mesh = volume->mesh();
+                std::string  error;
+                if (!MeshBoolean::cgal::repair(mesh, nullptr, &error)) throw UserError(tr("Repair failed.") + " " + error);
+                volume->set_mesh(std::move(mesh));
+                volume->calculate_convex_hull();
+                volume->invalidate_convex_hull_2d();
+                volume->set_new_unique_id();
+                volume->reset_extra_facets();
+            }
+    });
+
+    m_methods["extruder"] = edit("Filament", [this](const json &a) {
+        const int extruder = a.at("extruder").get<int>();
+        if (extruder < 1 || extruder > int(m_presets->filament_presets.size())) throw UserError(tr("Invalid value"));
+        if (a.contains("volume")) {
+            volume_by_id(a["volume"].get<size_t>())->config.set("extruder", extruder);
+            return;
+        }
+        for (ModelObject *object : objects_of(a)) {
+            object->config.set("extruder", extruder);
+            for (ModelVolume *volume : object->volumes) volume->config.erase("extruder");
+        }
+    });
+    m_methods["printable"] = edit("Printable", [this](const json &a) {
+        for (ModelInstance *instance : instances_of(a)) instance->printable = a.at("value").get<bool>();
+    });
+    m_methods["volume.type"] = edit("Part type", [this](const json &a) {
+        ModelVolume *volume = volume_by_id(a.at("volume").get<size_t>());
+        const auto   type   = volume_type(a.at("type").get<std::string>());
+        if (volume->is_model_part() && type != ModelVolumeType::MODEL_PART && volume->get_object()->parts_count() == 1)
+            throw UserError(tr("The type of the last solid object part is not to be changed."));
+        volume->set_type(type);
+        volume->get_object()->sort_volumes(true);
+        volume->get_object()->invalidate_bounding_box();
+    });
+    // {volume, move?: [x,y,z], scale?: [x,y,z]}: parts and modifiers inside an object
+    m_methods["volume.transform"] = edit("Part position", [this](const json &a) {
+        ModelVolume *volume = volume_by_id(a.at("volume").get<size_t>());
+        if (a.contains("move")) volume->set_offset(volume->get_offset() + to_vec3(a["move"]));
+        if (a.contains("scale")) volume->set_scaling_factor(to_vec3(a["scale"]));
+        volume->get_object()->invalidate_bounding_box();
+    });
+
+    // Settings of one object or part. {object|volume, key, value (null: back to the plate's)}
+    m_methods["object.config"] = edit("Object settings", [this](const json &a) {
+        ModelConfig      &target = config_target(a);
+        const std::string key    = a.at("key");
+        if (a.at("value").is_null()) {
+            target.erase(key);
+            return;
+        }
+        DynamicPrintConfig config = target.get();
+        if (!config.has(key)) {
+            const ConfigOption *global = m_presets->prints.get_edited_preset().config.option(key);
+            if (global == nullptr) throw UserError("Unknown option: " + key);
+            config.set_key_value(key, global->clone());
+        }
+        assign_option(config, key, a["value"]);
+        target.assign_config(std::move(config));
+    });
+    m_methods["layers.adaptive"] = edit("Variable layer height", [this](const json &a) {
+        ModelObject *object = object_by_id(a.at("object").get<size_t>());
+        if (a.value("off", false)) {
+            object->layer_height_profile.clear();
+            return;
+        }
+        const DynamicPrintConfig config = full_config();
+        const auto               params = PrintObject::slicing_parameters(config, *object, 0.f, Vec3d(1., 1., 1.));
+        std::vector<double>      profile = layer_height_profile_adaptive(params, *object, float(a.value("quality", 0.5)));
+        const int                smooth  = a.value("smooth", 5);
+        if (smooth > 0) profile = smooth_height_profile(profile, params, HeightProfileSmoothingParams(unsigned(smooth), false));
+        object->layer_height_profile.set(std::move(profile));
+    });
+
+    m_methods["tower.move"] = [this](const json &a) {
+        m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front() = a.at("x").get<double>();
+        m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front() = a.at("y").get<double>();
+        sync_view();
+        return scene();
+    };
+
+    m_methods["undo"] = [this](const json &) {
+        if (!m_undo.empty()) {
+            Snapshot last = std::move(m_undo.back());
+            m_undo.pop_back();
+            m_redo.push_back({last.name, m_model});
+            restore(last);
+        }
+        return scene();
+    };
+    m_methods["redo"] = [this](const json &) {
+        if (!m_redo.empty()) {
+            Snapshot next = std::move(m_redo.back());
+            m_redo.pop_back();
+            m_undo.push_back({next.name, m_model});
+            restore(next);
+        }
+        return scene();
+    };
+
+    m_methods["project.save"] = [this](const json &a) {
+        save_project(a.at("path"));
+        return json(true);
+    };
+    m_methods["project.open"] = [this](const json &a) {
+        const Model before = m_model;
+        m_model.clear_objects();
+        json result;
+        try {
+            result = add_file(a.at("path"), a.value("name", std::string()), true);
+        } catch (...) {
+            m_model = before;
+            throw;
+        }
+        m_undo.clear();
+        m_redo.clear();
+        result["scene"] = scene();
+        sync_view();
+        return result;
+    };
+    m_methods["export.stl"] = [this](const json &a) {
+        TriangleMesh mesh;
+        for (ModelObject *object : objects_of(a)) mesh.merge(object->mesh());
+        if (mesh.empty() || !store_stl(a.at("path").get<std::string>().c_str(), &mesh, true)) throw UserError(tr("Export failed."));
+        return json(true);
+    };
+}
+} // namespace sc

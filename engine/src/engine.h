@@ -1,0 +1,75 @@
+/* C API of the on-device slicing engine. Loaded from Dart with dart:ffi.
+ *
+ * Threading: sc_call() is serialised by the engine and may take long, so call it from a background
+ * isolate. "slice" releases the engine while it computes. sc_progress(), sc_cancel() and every
+ * sc_view_*() function are cheap and safe from any thread. */
+#ifndef SC_ENGINE_H
+#define SC_ENGINE_H
+#include <stdint.h>
+
+#if defined(__GNUC__)
+#define SC_API __attribute__((visibility("default"), used))
+#else
+#define SC_API
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct sc_engine sc_engine;
+
+/* resources: extracted "resources" folder (profiles/, flush/, info/, i18n/). data: writable folder
+ * for user presets. temp: writable cache folder. */
+SC_API sc_engine *sc_create(const char *resources, const char *data, const char *temp);
+SC_API void       sc_destroy(sc_engine *engine);
+/* Why sc_create() returned NULL. */
+SC_API const char *sc_startup_error(void);
+
+/* Runs a method. Arguments and result are UTF-8 JSON; the result is {"ok": ...} or
+ * {"error": "message for the user"}. Release it with sc_free(). */
+SC_API char *sc_call(sc_engine *engine, const char *method, const char *arguments);
+SC_API void  sc_free(void *memory);
+
+/* Slicing progress in percent, or -1 when idle. text receives the translated step name. */
+SC_API int  sc_progress(sc_engine *engine, char *text, int capacity);
+SC_API void sc_cancel(sc_engine *engine);
+
+/* ---- 3D view ------------------------------------------------------------------------------- */
+/* Attaches an ANativeWindow (Android). The view draws there from its own thread. NULL detaches. */
+SC_API int  sc_view_window(sc_engine *engine, void *native_window, int width, int height);
+SC_API void sc_view_resize(sc_engine *engine, int width, int height);
+/* Draws the view and copies it as RGBA, first row on top. For platforms without a native window. */
+SC_API int sc_view_read(sc_engine *engine, int width, int height, uint8_t *rgba);
+/* Increases each time something visible changed. */
+SC_API int64_t sc_view_revision(sc_engine *engine);
+
+enum sc_gesture {
+    SC_ORBIT = 0, /* a, b: finger move in pixels */
+    SC_PAN = 1,   /* a, b: finger move in pixels */
+    SC_ZOOM = 2   /* a: factor (>1 closer), b, c: focal point in pixels */
+};
+SC_API void sc_view_gesture(sc_engine *engine, int kind, double a, double b, double c);
+
+/* What is under a pixel. Returns 1 and fills out[] = {object id, instance id, volume id, facet,
+ * hit x, y, z (world, mm), normal x, y, z (world)} or 0. */
+SC_API int sc_view_pick(sc_engine *engine, double x, double y, double *out);
+/* Where the ray through a pixel meets the horizontal plane at height z. */
+SC_API int sc_view_unproject(sc_engine *engine, double x, double y, double z, double *out_xy);
+/* World point to pixel. */
+SC_API int sc_view_project(sc_engine *engine, double x, double y, double z, double *out_xy);
+
+/* Moves the selected instances on screen only (mm); commit with the "move" method. */
+SC_API void sc_view_drag(sc_engine *engine, double dx, double dy, double dz);
+
+/* Painting with the finger, between "paint.begin" and "paint.end". phase: 0 down, 1 move, 2 up. */
+SC_API int sc_view_paint(sc_engine *engine, int phase, double x, double y);
+
+/* Preview: layers and move ranges are shown without going through sc_call(). */
+SC_API void sc_view_layers(sc_engine *engine, int first, int last);
+SC_API void sc_view_moves(sc_engine *engine, int64_t last_move);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

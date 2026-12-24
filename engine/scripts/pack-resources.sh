@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Gathers the files the engine reads at run time: Elegoo profiles, the shared filament library, purge data and
+# translations (needs gettext). The rest of ElegooSlicer's resources (other vendors, icons, web pages) is left out.
+#   scripts/pack-resources.sh <elegooslicer sources> <output folder> [languages...]
+set -euo pipefail
+elegoo="$1"
+src="$elegoo/resources"
+out="$2"
+shift 2
+languages=("$@")
+[ ${#languages[@]} -gt 0 ] || languages=(fr de es it nl pt_BR pl)
+
+rm -rf "$out"
+mkdir -p "$out/profiles" "$out/i18n"
+for vendor in Elegoo OrcaFilamentLibrary; do
+    cp "$src/profiles/$vendor.json" "$out/profiles/"
+    cp -r "$src/profiles/$vendor" "$out/profiles/"
+done
+cp -r "$src/info" "$src/flush" "$out/"
+for language in "${languages[@]}"; do
+    mkdir -p "$out/i18n/$language"
+    msgfmt -o "$out/i18n/$language/ElegooSlicer.mo" "$elegoo/localization/i18n/$language/"ElegooSlicer*.po
+done
+python3 -I "$(dirname "$0")/extract-ui.py" "$elegoo" "$out/layout.json"
+cp "$elegoo/LICENSE.txt" "$out/LICENSE-ElegooSlicer.txt"
+# JSON files are read once at start: smaller is faster on a phone.
+python3 -I - "$out/profiles" <<'PY'
+import json, pathlib, sys
+for path in pathlib.Path(sys.argv[1]).rglob("*.json"):
+    path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+PY
+du -sh "$out" | cut -f1

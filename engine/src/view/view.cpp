@@ -1,0 +1,794 @@
+#include "view.hpp"
+
+#include <future>
+
+#include <boost/log/trivial.hpp>
+
+#include "libslic3r/AABBTreeIndirect.hpp"
+#include "libslic3r/Geometry.hpp"
+#include "renderer.hpp"
+#include "slic3r/GUI/LibVGCode/LibVGCodeWrapper.hpp"
+
+namespace sc {
+namespace {
+constexpr double ANIMATION_SECONDS = 0.28;
+const ColorRGBA  ENFORCER(0.30f, 0.52f, 1.0f, 1.f), BLOCKER(1.0f, 0.36f, 0.33f, 1.f), FUZZY(0.62f, 0.45f, 0.95f, 1.f);
+} // namespace
+
+struct View::RayMesh
+{
+    std::shared_ptr<const TriangleMesh> mesh;
+    AABBTreeIndirect::Tree3f            tree;
+};
+
+View::View()
+{
+    m_unit_cube = std::make_shared<indexed_triangle_set>(its_make_cube(1., 1., 1.));
+    m_thread    = std::thread([this] { run(); });
+}
+
+View::~View() { stop(); }
+
+void View::stop()
+{
+    {
+        std::lock_guard<std::mutex> lock(m_queue_mutex);
+        m_quit = true;
+    }
+    m_wake.notify_all();
+    if (m_thread.joinable()) m_thread.join();
+}
+
+// ---- Drawing thread ----------------------------------------------------------------------------
+
+void View::run()
+{
+    std::unique_ptr<Renderer> renderer;
+    std::string               error;
+    try {
+        renderer = std::make_unique<Renderer>();
+    } catch (const std::exception &e) {
+        error = e.what();
+        BOOST_LOG_TRIVIAL(error) << "View: " << error;
+    }
+    std::unique_lock<std::mutex> lock(m_queue_mutex);
+    while (true) {
+        m_wake.wait(lock, [&] { return m_quit || !m_jobs.empty() || (m_dirty && renderer && renderer->has_window()); });
+        while (!m_jobs.empty()) {
+            Job job = std::move(m_jobs.front());
+            m_jobs.pop_front();
+            lock.unlock();
+            if (renderer) job(*renderer);
+            else {
+                // A job that never runs breaks its promise and on_gl() reports it.
+                job = nullptr;
+            }
+            lock.lock();
+        }
+        if (m_quit) break;
+        if (m_dirty && renderer && renderer->has_window()) {
+            m_dirty = false;
+            lock.unlock();
+            const Frame frame = build_frame();
+            renderer->free_unused_meshes(frame);
+            renderer->draw_window(frame);
+            bool animating;
+            {
+                std::lock_guard<std::mutex> state(m_state_mutex);
+                animating = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_camera_since).count() < ANIMATION_SECONDS;
+            }
+            lock.lock();
+            if (animating) m_dirty = true;
+        }
+    }
+}
+
+void View::post(Job job)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_queue_mutex);
+        m_jobs.push_back(std::move(job));
+    }
+    m_wake.notify_all();
+}
+
+void View::on_gl(const Job &job)
+{
+    auto              done   = std::make_shared<std::promise<void>>();
+    std::future<void> future = done->get_future();
+    post([done, &job](Renderer &renderer) {
+        try {
+            job(renderer);
+            done->set_value();
+        } catch (...) {
+            done->set_exception(std::current_exception());
+        }
+    });
+    done.reset();
+    future.get();
+}
+
+void View::touch()
+{
+    ++m_revision;
+    {
+        std::lock_guard<std::mutex> lock(m_queue_mutex);
+        m_dirty = true;
+    }
+    m_wake.notify_all();
+}
+
+int64_t View::revision()
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    if (std::chrono::duration<double>(std::chrono::steady_clock::now() - m_camera_since).count() < ANIMATION_SECONDS + 0.05) ++m_revision;
+    return m_revision;
+}
+
+// ---- Output ------------------------------------------------------------------------------------
+
+bool View::attach_window(void *native_window, int width, int height)
+{
+    bool ok = false;
+    try {
+        on_gl([&](Renderer &renderer) {
+            if (native_window == nullptr) {
+                renderer.detach();
+                ok = true;
+            } else
+                ok = renderer.attach(native_window);
+        });
+    } catch (const std::exception &) {
+        return false;
+    }
+    if (ok && native_window != nullptr) resize(width, height);
+    return ok;
+}
+
+void View::resize(int width, int height)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        const bool first = m_camera.width <= 1;
+        m_camera.width = m_camera_from.width = std::max(1, width);
+        m_camera.height = m_camera_from.height = std::max(1, height);
+        if (first && m_bed_box.defined) m_camera.frame(m_bed_box, 1.05);
+    }
+    touch();
+}
+
+bool View::read(int width, int height, uint8_t *rgba)
+{
+    if (width <= 0 || height <= 0) return false;
+    Camera size;
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        size = m_camera;
+    }
+    if (size.width != width || size.height != height) resize(width, height);
+    try {
+        on_gl([&](Renderer &renderer) {
+            const Frame frame = build_frame();
+            if (!renderer.has_window()) renderer.free_unused_meshes(frame);
+            const std::vector<uint8_t> pixels = renderer.draw_offscreen(frame, width, height);
+            const size_t               row    = size_t(width) * 4;
+            for (int y = 0; y < height; ++y) std::copy_n(pixels.data() + size_t(height - 1 - y) * row, row, rgba + size_t(y) * row);
+        });
+    } catch (const std::exception &) {
+        return false;
+    }
+    return true;
+}
+
+View::Shot View::capture()
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    return {m_volumes, m_paint, m_palette};
+}
+
+// Same angle and framing as the desktop: seen from the front right corner, on a transparent background.
+ThumbnailData View::thumbnail(int width, int height, const Shot *given)
+{
+    const Shot shot = given == nullptr ? capture() : *given;
+
+    Frame frame;
+    frame.thumbnail        = true;
+    frame.bed              = false;
+    frame.camera.width     = width;
+    frame.camera.height    = height;
+    frame.camera.azimuth   = -45.;
+    frame.camera.elevation = 35.;
+    BoundingBoxf3 box;
+    for (const Volume &volume : shot.volumes) {
+        const SceneVolume &source = volume.source;
+        if (source.type != ModelVolumeType::MODEL_PART || !source.printable || source.outside) continue;
+        box.merge(volume.box);
+        Frame::Item item;
+        item.model       = source.world.matrix().cast<float>();
+        const auto paint = shot.paint.find({source.volume_id, int(PaintKind::Color)});
+        if (paint == shot.paint.end()) {
+            item.key   = source.mesh;
+            item.mesh  = &source.mesh->its;
+            item.color = color_of(shot.palette, source.extruder);
+            frame.opaque.push_back(item);
+            continue;
+        }
+        for (size_t state = 0; state < paint->second.meshes->size(); ++state) {
+            item.key   = paint->second.meshes;
+            item.mesh  = &(*paint->second.meshes)[state];
+            item.color = color_of(shot.palette, state == 0 ? source.extruder : int(state));
+            frame.opaque.push_back(item);
+        }
+    }
+    ThumbnailData data;
+    if (!box.defined) return data;
+    frame.camera.frame(box, 1.08);
+    frame.camera.reach = std::max(10., box.size().norm() * 2.);
+    try {
+        on_gl([&](Renderer &renderer) {
+            const std::vector<uint8_t> pixels = renderer.draw_offscreen(frame, width, height);
+            data.set(unsigned(width), unsigned(height));
+            data.pixels.assign(pixels.begin(), pixels.end());
+        });
+    } catch (const std::exception &) {
+        data.reset();
+    }
+    return data;
+}
+
+// ---- Content -----------------------------------------------------------------------------------
+
+void View::set_bed(const BuildVolume &volume, const std::string &model_file, const std::string &texture_file)
+{
+    BedData bed;
+    for (const Vec2d &p : volume.printable_area()) bed.outline.push_back(p.cast<float>());
+    const BoundingBoxf3 box = volume.bounding_volume();
+    bed.min          = Vec2f(float(box.min.x()), float(box.min.y()));
+    bed.max          = Vec2f(float(box.max.x()), float(box.max.y()));
+    bed.height       = float(volume.printable_height());
+    bed.model_file   = model_file;
+    bed.texture_file = texture_file;
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        BoundingBoxf3 plate(Vec3d(box.min.x(), box.min.y(), 0.), Vec3d(box.max.x(), box.max.y(), 0.));
+        const bool    changed = !m_bed_box.defined || !m_bed_box.min.isApprox(plate.min) || !m_bed_box.max.isApprox(plate.max);
+        m_bed_box = plate;
+        m_bed_box.defined = true;
+        if (changed) m_camera.frame(m_bed_box, 1.05);
+    }
+    post([bed](Renderer &renderer) { renderer.set_bed(bed); });
+    touch();
+}
+
+void View::set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette)
+{
+    std::map<PaintKey, Paint>                                old_paint;
+    std::vector<Volume>                                      old_volumes;
+    std::map<const TriangleMesh *, std::shared_ptr<RayMesh>> old_rays;
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        old_paint   = m_paint;
+        old_volumes = m_volumes;
+        old_rays    = m_ray_meshes;
+    }
+    // Only what changed is recomputed, without blocking the drawing thread.
+    std::map<std::pair<size_t, size_t>, const Volume *> known;
+    for (const Volume &volume : old_volumes) known[{volume.source.instance_id, volume.source.volume_id}] = &volume;
+
+    std::vector<Volume>                                      list;
+    std::map<PaintKey, Paint>                                paint;
+    std::map<const TriangleMesh *, std::shared_ptr<RayMesh>> rays;
+    for (SceneVolume &source : volumes) {
+        Volume     item;
+        const auto before = known.find({source.instance_id, source.volume_id});
+        if (before != known.end() && before->second->source.mesh == source.mesh && before->second->source.world.isApprox(source.world, 1e-12))
+            item.box = before->second->box;
+        else
+            item.box = source.mesh->transformed_bounding_box(source.world);
+
+        for (int kind = 0; kind < 4; ++kind) {
+            const PaintSource &from = source.paint[kind];
+            const PaintKey     key{source.volume_id, kind};
+            if (from.facets == nullptr || from.facets->empty() || paint.count(key) != 0) continue;
+            const auto cached = old_paint.find(key);
+            if (cached != old_paint.end() && cached->second.timestamp == from.timestamp)
+                paint[key] = cached->second;
+            else {
+                auto meshes = std::make_shared<PaintMeshes>();
+                from.facets->get_facets(*from.volume, *meshes);
+                paint[key] = {from.timestamp, meshes};
+            }
+        }
+        source.paint = {}; // points into the model, must not outlive this call
+
+        auto &ray = rays[source.mesh.get()];
+        if (!ray) {
+            const auto cached = old_rays.find(source.mesh.get());
+            if (cached != old_rays.end()) ray = cached->second;
+            else {
+                ray       = std::make_shared<RayMesh>();
+                ray->mesh = source.mesh;
+                ray->tree = AABBTreeIndirect::build_aabb_tree_over_indexed_triangle_set(source.mesh->its.vertices, source.mesh->its.indices);
+            }
+        }
+        item.source = std::move(source);
+        list.push_back(std::move(item));
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_volumes    = std::move(list);
+        m_paint      = std::move(paint);
+        m_ray_meshes = std::move(rays);
+        m_palette    = std::move(palette);
+        m_live_paint.clear();
+        m_drag = Vec3d::Zero();
+        for (auto it = m_selection.begin(); it != m_selection.end();)
+            if (std::none_of(m_volumes.begin(), m_volumes.end(), [&](const Volume &v) { return v.source.instance_id == *it; })) it = m_selection.erase(it);
+            else ++it;
+    }
+    touch();
+}
+
+void View::set_selection(std::set<size_t> instances)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_selection = std::move(instances);
+        m_drag      = Vec3d::Zero();
+    }
+    touch();
+}
+
+void View::set_cut_plane(bool visible, const Transform3d &placement, double size)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_cut_visible = visible;
+        m_cut_matrix  = placement * Geometry::scale_transform(Vec3d(size / 2., size / 2., 1.));
+    }
+    touch();
+}
+
+void View::set_theme(bool dark)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_dark = dark;
+    }
+    touch();
+}
+
+void View::set_paint(PaintKind kind, float overhang_angle_deg)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_paint_kind     = kind;
+        m_overhang_angle = overhang_angle_deg;
+        if (kind == PaintKind::None) m_live_paint.clear();
+    }
+    touch();
+}
+
+void View::set_live_paint(size_t volume_id, PaintKind kind, std::vector<indexed_triangle_set> per_state)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_live_paint[{volume_id, int(kind)}] = {0, std::make_shared<PaintMeshes>(std::move(per_state))};
+    }
+    touch();
+}
+
+void View::set_wipe_tower(bool visible, const Vec3d &size, const Transform3d &placement)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_tower_visible = visible;
+        m_tower_matrix  = placement * Geometry::scale_transform(size);
+    }
+    touch();
+}
+
+void View::drag(const Vec3d &delta)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_drag = delta;
+    }
+    touch();
+}
+
+ColorRGBA View::color_of(const std::vector<ColorRGBA> &palette, int extruder)
+{
+    if (palette.empty()) return ColorRGBA(0.95f, 0.55f, 0.15f, 1.f);
+    return palette[size_t(std::clamp(extruder - 1, 0, int(palette.size()) - 1))];
+}
+
+Transform3d View::shown_at(const Volume &volume) const
+{
+    if (m_selection.count(volume.source.instance_id) == 0) return volume.source.world;
+    return Geometry::translation_transform(m_drag) * volume.source.world;
+}
+
+Frame View::build_frame()
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    Frame frame;
+    frame.camera = current_camera();
+    frame.dark   = m_dark;
+
+    BoundingBoxf3 all = m_bed_box;
+    for (const Volume &volume : m_volumes) all.merge(volume.box);
+    if (all.defined) frame.camera.reach = all.size().norm() + (frame.camera.target - all.center()).norm() + 50.;
+
+    if (m_preview) {
+        frame.gcode = m_preview_loaded;
+        return frame;
+    }
+
+    frame.overhang_cos = m_paint_kind == PaintKind::Support && m_overhang_angle > 0.f ? float(std::cos(Geometry::deg2rad(double(m_overhang_angle)))) : 0.f;
+    std::map<size_t, BoundingBoxf3> boxes;
+    for (const Volume &volume : m_volumes) {
+        const SceneVolume &source   = volume.source;
+        const bool         selected = m_selection.count(source.instance_id) != 0;
+        const Transform3d  world    = shown_at(volume);
+        if (selected) {
+            BoundingBoxf3 box = volume.box;
+            box.translate(m_drag);
+            boxes[source.instance_id].merge(box);
+        }
+        Frame::Item item;
+        item.model    = world.matrix().cast<float>();
+        item.selected = selected && m_paint_kind == PaintKind::None;
+        item.outside  = source.outside && source.printable;
+        item.flipped  = world.linear().determinant() < 0.;
+
+        if (source.type != ModelVolumeType::MODEL_PART) {
+            item.key  = source.mesh;
+            item.mesh = &source.mesh->its;
+            switch (source.type) {
+            case ModelVolumeType::NEGATIVE_VOLUME: item.color = ColorRGBA(0.5f, 0.5f, 0.5f, 0.45f); break;
+            case ModelVolumeType::SUPPORT_BLOCKER: item.color = ColorRGBA(BLOCKER.r(), BLOCKER.g(), BLOCKER.b(), 0.4f); break;
+            case ModelVolumeType::SUPPORT_ENFORCER: item.color = ColorRGBA(ENFORCER.r(), ENFORCER.g(), ENFORCER.b(), 0.4f); break;
+            default: item.color = ColorRGBA(0.95f, 0.85f, 0.2f, 0.35f);
+            }
+            item.outside = false;
+            frame.transparent.push_back(std::move(item));
+            continue;
+        }
+
+        const PaintKind kind = m_paint_kind == PaintKind::None ? PaintKind::Color : m_paint_kind;
+        const Paint    *paint = nullptr;
+        const PaintKey  key{source.volume_id, int(kind)};
+        if (const auto live = m_live_paint.find(key); live != m_live_paint.end()) paint = &live->second;
+        else if (const auto stored = m_paint.find(key); stored != m_paint.end()) paint = &stored->second;
+
+        const ColorRGBA base = filament_color(source.extruder);
+        item.overhangs       = frame.overhang_cos > 0.f;
+        auto add = [&](const std::shared_ptr<const void> &owner, const indexed_triangle_set &mesh, ColorRGBA color, bool overhangs) {
+            if (mesh.indices.empty()) return;
+            Frame::Item part = item;
+            part.key         = owner;
+            part.mesh        = &mesh;
+            part.overhangs   = overhangs && item.overhangs;
+            if (!source.printable) {
+                part.color = ColorRGBA(color.r(), color.g(), color.b(), 0.25f);
+                frame.transparent.push_back(std::move(part));
+            } else {
+                part.color = ColorRGBA(color.r(), color.g(), color.b(), 1.f);
+                frame.opaque.push_back(std::move(part));
+            }
+        };
+        if (paint == nullptr) {
+            add(source.mesh, source.mesh->its, base, true);
+            continue;
+        }
+        for (size_t state = 0; state < paint->meshes->size(); ++state) {
+            ColorRGBA color = base;
+            if (state > 0) color = kind == PaintKind::Color ? filament_color(int(state)) : kind == PaintKind::Fuzzy ? FUZZY : state == 1 ? ENFORCER : BLOCKER;
+            add(paint->meshes, (*paint->meshes)[state], color, state == 0);
+        }
+    }
+    if (m_paint_kind == PaintKind::None)
+        for (const auto &[id, box] : boxes) frame.selection_boxes.push_back(box);
+    if (m_tower_visible) {
+        Frame::Item tower;
+        tower.key   = m_unit_cube;
+        tower.mesh  = m_unit_cube.get();
+        tower.model = m_tower_matrix.matrix().cast<float>();
+        tower.color = ColorRGBA(0.55f, 0.75f, 0.45f, 0.55f);
+        frame.transparent.push_back(std::move(tower));
+    }
+    frame.cut_plane  = m_cut_visible;
+    frame.cut_matrix = m_cut_matrix.matrix().cast<float>();
+    return frame;
+}
+
+// ---- G-code preview ----------------------------------------------------------------------------
+
+void View::show_preview(bool on)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_preview = on;
+    }
+    touch();
+}
+
+void View::load_preview(std::shared_ptr<const GCodeProcessorResult> gcode, std::vector<std::string> colors)
+{
+    on_gl([&](Renderer &renderer) {
+        libvgcode::Viewer        &viewer = renderer.viewer();
+        libvgcode::GCodeInputData data   = libvgcode::convert(*gcode, colors, {}, viewer);
+        viewer.reset();
+        const libvgcode::Palette tools = data.tools_colors;
+        viewer.load(std::move(data));
+        viewer.set_tool_colors(tools);
+        viewer.set_color_print_colors(tools);
+        viewer.set_view_type(libvgcode::EViewType::FeatureType);
+        if (viewer.get_layers_count() > 0) viewer.set_layers_view_range(0, uint32_t(viewer.get_layers_count() - 1));
+        const auto box = viewer.get_extrusion_bounding_box();
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_preview_box    = BoundingBoxf3(Vec3d(box[0][0], box[0][1], box[0][2]), Vec3d(box[1][0], box[1][1], box[1][2]));
+        m_preview_loaded = true;
+    });
+    touch();
+}
+
+void View::clear_preview()
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_preview_loaded = false;
+        m_preview        = false;
+    }
+    post([](Renderer &renderer) { renderer.viewer().reset(); });
+    touch();
+}
+
+View::PreviewInfo View::preview_info()
+{
+    PreviewInfo info;
+    on_gl([&](Renderer &renderer) {
+        const libvgcode::Viewer &viewer = renderer.viewer();
+        info.layer_z     = viewer.get_layers_zs();
+        info.layer_times = viewer.get_layers_estimated_times();
+        for (const auto role : viewer.get_extrusion_roles()) {
+            info.roles.push_back(uint8_t(role));
+            info.role_times.push_back(viewer.get_extrusion_role_estimated_time(role));
+        }
+        for (const auto option : viewer.get_options()) info.options.push_back(uint8_t(option));
+        info.travel_time = viewer.get_travels_estimated_time();
+        info.total_time  = viewer.get_estimated_time();
+    });
+    return info;
+}
+
+View::Legend View::set_preview_mode(int view_type)
+{
+    Legend legend;
+    if (view_type < 0 || view_type >= int(libvgcode::EViewType::COUNT)) return legend;
+    on_gl([&](Renderer &renderer) {
+        const auto type = static_cast<libvgcode::EViewType>(view_type);
+        renderer.viewer().set_view_type(type);
+        const Frame frame = build_frame(); // colour ranges are computed when drawing
+        renderer.draw_offscreen(frame, 8, 8);
+        switch (type) {
+        case libvgcode::EViewType::Summary:
+        case libvgcode::EViewType::FeatureType:
+        case libvgcode::EViewType::ColorPrint:
+        case libvgcode::EViewType::Tool: return;
+        default: break;
+        }
+        const libvgcode::ColorRange &range = renderer.viewer().get_color_range(type);
+        for (const float value : range.get_values()) legend.range.push_back({value, range.get_color_at(value)});
+    });
+    touch();
+    return legend;
+}
+
+void View::set_preview_layers(int first, int last)
+{
+    post([this, first, last](Renderer &renderer) {
+        libvgcode::Viewer &viewer = renderer.viewer();
+        const int          count  = int(viewer.get_layers_count());
+        if (count == 0) return;
+        const int high = std::clamp(last, 0, count - 1), low = std::clamp(first, 0, high);
+        viewer.set_layers_view_range(uint32_t(low), uint32_t(high));
+        touch();
+    });
+}
+
+void View::set_preview_moves(int64_t last_move)
+{
+    post([this, last_move](Renderer &renderer) {
+        libvgcode::Viewer &viewer = renderer.viewer();
+        if (viewer.get_layers_count() == 0) return;
+        const auto range = viewer.get_view_enabled_range();
+        const auto last  = last_move < 0 ? range[1] : uint32_t(std::clamp<int64_t>(last_move, range[0], range[1]));
+        viewer.set_view_visible_range(viewer.get_view_visible_range()[0], last);
+        touch();
+    });
+}
+
+View::MoveInfo View::move_info()
+{
+    MoveInfo info;
+    on_gl([&](Renderer &renderer) {
+        const libvgcode::Viewer &viewer = renderer.viewer();
+        if (viewer.get_vertices_count() == 0) return;
+        const auto enabled = viewer.get_view_enabled_range();
+        info.first         = enabled[0];
+        info.last          = enabled[1];
+        const size_t id    = viewer.get_current_vertex_id();
+        const auto  &v     = viewer.get_current_vertex();
+        info.current       = int64_t(id);
+        info.x             = v.position[0];
+        info.y             = v.position[1];
+        info.z             = v.position[2];
+        info.speed         = v.feedrate;
+        info.flow          = v.volumetric_rate();
+        info.width         = v.width;
+        info.height        = v.height;
+        info.fan           = v.fan_speed;
+        info.temperature   = v.temperature;
+        info.role          = int(v.role);
+        info.type          = int(v.type);
+        info.gcode_line    = v.gcode_id;
+        info.time          = viewer.get_estimated_time_at(id);
+    });
+    return info;
+}
+
+void View::toggle_preview(bool option, int id, bool visible)
+{
+    post([this, option, id, visible](Renderer &renderer) {
+        libvgcode::Viewer &viewer = renderer.viewer();
+        if (option) {
+            const auto type = static_cast<libvgcode::EOptionType>(id);
+            if (type < libvgcode::EOptionType::COUNT && viewer.is_option_visible(type) != visible) viewer.toggle_option_visibility(type);
+        } else {
+            const auto role = static_cast<libvgcode::EGCodeExtrusionRole>(id);
+            if (role < libvgcode::EGCodeExtrusionRole::COUNT && viewer.is_extrusion_role_visible(role) != visible) viewer.toggle_extrusion_role_visibility(role);
+        }
+        touch();
+    });
+}
+
+std::array<uint8_t, 3> View::role_color(int role)
+{
+    std::array<uint8_t, 3> color{};
+    on_gl([&](Renderer &renderer) { color = renderer.viewer().get_extrusion_role_color(static_cast<libvgcode::EGCodeExtrusionRole>(role)); });
+    return color;
+}
+
+// ---- Camera ------------------------------------------------------------------------------------
+
+Camera View::current_camera()
+{
+    const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_camera_since).count() / ANIMATION_SECONDS;
+    if (t >= 1.) return m_camera;
+    const double k = 1. - std::pow(1. - std::clamp(t, 0., 1.), 3.);
+    Camera       c = m_camera;
+    double       turn = std::fmod(m_camera.azimuth - m_camera_from.azimuth, 360.);
+    if (turn > 180.) turn -= 360.;
+    if (turn < -180.) turn += 360.;
+    c.azimuth   = m_camera_from.azimuth + turn * k;
+    c.elevation = m_camera_from.elevation + (m_camera.elevation - m_camera_from.elevation) * k;
+    c.distance  = m_camera_from.distance + (m_camera.distance - m_camera_from.distance) * k;
+    c.target    = m_camera_from.target + (m_camera.target - m_camera_from.target) * k;
+    return c;
+}
+
+void View::move_camera(const Camera &to)
+{
+    m_camera_from  = current_camera();
+    m_camera       = to;
+    m_camera_since = std::chrono::steady_clock::now();
+}
+
+Camera View::camera()
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    return current_camera();
+}
+
+void View::gesture(int kind, double a, double b, double c)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_camera       = current_camera();
+        m_camera_since = {};
+        if (kind == 0) m_camera.orbit(a, b);
+        else if (kind == 1) m_camera.pan(a, b);
+        else if (kind == 2) m_camera.zoom(a, b, c);
+    }
+    touch();
+}
+
+BoundingBoxf3 View::content_box(bool selection_only)
+{
+    BoundingBoxf3 box;
+    if (m_preview && m_preview_loaded && !selection_only) return m_preview_box;
+    for (const Volume &volume : m_volumes)
+        if (!selection_only || m_selection.count(volume.source.instance_id) != 0) box.merge(volume.box);
+    return box;
+}
+
+void View::look(const std::string &direction)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        Camera to = current_camera();
+        struct { const char *name; double azimuth, elevation; } const views[] = {
+            {"iso", -35., 40.}, {"top", 0., 89.}, {"bottom", 0., -89.}, {"front", 0., 0.}, {"back", 180., 0.}, {"left", -90., 0.}, {"right", 90., 0.}};
+        for (const auto &view : views)
+            if (direction == view.name) {
+                to.azimuth   = view.azimuth;
+                to.elevation = view.elevation;
+            }
+        BoundingBoxf3 box = content_box(false);
+        box.merge(m_bed_box);
+        to.frame(box, 1.05);
+        move_camera(to);
+    }
+    touch();
+}
+
+void View::frame(bool selection_only)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        Camera        to  = current_camera();
+        BoundingBoxf3 box = content_box(selection_only);
+        if (!box.defined) box = m_bed_box;
+        to.frame(box, 1.25);
+        move_camera(to);
+    }
+    touch();
+}
+
+bool View::ray(double x, double y, Vec3d &origin, Vec3d &direction)
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    current_camera().ray(x, y, origin, direction);
+    return true;
+}
+
+bool View::project(const Vec3d &point, Vec2d &pixel)
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    return current_camera().project(point, pixel);
+}
+
+bool View::pick(double x, double y, Pick &out)
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    Vec3d origin, direction;
+    current_camera().ray(x, y, origin, direction);
+    double best = std::numeric_limits<double>::max();
+    for (const Volume &volume : m_volumes) {
+        const auto found = m_ray_meshes.find(volume.source.mesh.get());
+        if (found == m_ray_meshes.end()) continue;
+        if (m_paint_kind != PaintKind::None && volume.source.type != ModelVolumeType::MODEL_PART) continue;
+        const Transform3d world = shown_at(volume), local = world.inverse();
+        const Vec3d       from = local * origin, along = local.linear() * direction;
+        igl::Hit<float>   hit;
+        const auto       &its = found->second->mesh->its;
+        if (!AABBTreeIndirect::intersect_ray_first_hit(its.vertices, its.indices, found->second->tree, from, along, hit)) continue;
+        const Vec3d  local_hit = from + along * double(hit.t);
+        const Vec3d  point     = world * local_hit;
+        const double distance  = (point - origin).norm();
+        if (distance >= best) continue;
+        best            = distance;
+        out.object_id   = volume.source.object_id;
+        out.instance_id = volume.source.instance_id;
+        out.volume_id   = volume.source.volume_id;
+        out.facet       = hit.id;
+        out.mesh_hit    = local_hit.cast<float>();
+        out.hit         = point;
+        const Vec3d normal = its_face_normal(its, hit.id).cast<double>();
+        out.normal         = (world.linear().inverse().transpose() * normal).normalized();
+    }
+    return best < std::numeric_limits<double>::max();
+}
+} // namespace sc
