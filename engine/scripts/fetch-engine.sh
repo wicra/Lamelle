@@ -11,6 +11,7 @@ git -C "$OUT" init -q
 # Only the needed folders: the whole repository is several hundred megabytes.
 git -C "$OUT" config core.sparseCheckout true
 git -C "$OUT" sparse-checkout set --no-cone '/*' '!/doc' '!/SoftFever_doc' '!/tests' '!/sandboxes' '!/resources/*' \
-    '/resources/profiles/Elegoo*' '/resources/profiles/OrcaFilamentLibrary*' '/resources/info' '/resources/flush' '!/resources/web' '!/resources/images'
+    '/resources/profiles/Elegoo*' '/resources/profiles/OrcaFilamentLibrary*' '/resources/info' '/resources/flush' '/resources/calib' \
+    '/resources/fonts/Sarabun-SemiBold.ttf' '/resources/fonts/OFL.txt' '!/resources/web' '!/resources/images'
 git -C "$OUT" fetch -q --depth 1 https://github.com/ELEGOO-3D/elegooslicer "$COMMIT"
 git -C "$OUT" checkout -q FETCH_HEAD
