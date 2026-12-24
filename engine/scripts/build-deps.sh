@@ -30,7 +30,8 @@ build eigen -DBUILD_TESTING=OFF -DEIGEN_BUILD_DOC=OFF -DEIGEN_BUILD_BLAS=OFF -DE
 build cereal -DJUST_INSTALL_CEREAL=ON
 build nlopt -DNLOPT_PYTHON=OFF -DNLOPT_OCTAVE=OFF -DNLOPT_MATLAB=OFF -DNLOPT_GUILE=OFF -DNLOPT_SWIG=OFF -DNLOPT_TESTS=OFF
 build libnoise
-build tbb -DTBB_TEST=OFF -DTBB_STRICT=OFF
+# TBB cuts "-Werror" out of the NDK's "-Werror=format-security": do not let the NDK add it.
+build tbb -DTBB_TEST=OFF -DTBB_STRICT=OFF -DANDROID_DISABLE_FORMAT_STRING_CHECKS=ON
 build boost '-DBOOST_EXCLUDE_LIBRARIES=contract;fiber;numpy;python;mpi;graph_parallel;stacktrace;wave;test;cobalt;json;url;type_erasure' \
   -DBOOST_LOCALE_ENABLE_ICU=OFF -DBUILD_TESTING=OFF -DBOOST_IOSTREAMS_ENABLE_BZIP2=OFF -DBOOST_IOSTREAMS_ENABLE_ZSTD=OFF -DBOOST_IOSTREAMS_ENABLE_LZMA=OFF
 # CGAL is header-only; GMP/MPFR are not needed because Boost.Multiprecision takes over.
