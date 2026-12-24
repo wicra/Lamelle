@@ -158,7 +158,8 @@ json Engine::presets_state()
     for (const Vec2d &p : m_volume.printable_area()) area.push_back({p.x(), p.y()});
     const std::string plate = m_presets->project_config.option("curr_bed_type")->serialize();
     json              plates = json::array();
-    if (const ConfigOptionDef *def = print_config_def.get("curr_bed_type"))
+    const ConfigOptionDef *def = print_config_def.get("curr_bed_type");
+    if (def != nullptr && m_presets->printers.get_edited_preset().config.opt_bool("support_multi_bed_types"))
         for (size_t i = 0; i < def->enum_values.size(); ++i)
             plates.push_back({{"value", def->enum_values[i]}, {"label", tr(def->enum_labels[i])}});
 
@@ -186,7 +187,7 @@ json Engine::option_definitions(const std::string &type)
     for (const std::string &key : collection(type).default_preset().config.keys()) {
         const ConfigOptionDef *def = print_config_def.get(key);
         if (def == nullptr) continue;
-        json item = {{"key", key}, {"type", type_name(def->type)}, {"label", tr(def->label)}, {"help", tr(def->tooltip)}};
+        json item = {{"key", key}, {"type", type_name(def->type)}, {"label", tr(def->label)}, {"help", boost::replace_all_copy(tr(def->tooltip), "%%", "%")}};
         if (!def->full_label.empty() && def->full_label != def->label) item["fullLabel"] = tr(def->full_label);
         if (!def->sidetext.empty()) item["unit"] = tr(def->sidetext);
         if (!def->category.empty()) item["category"] = tr(def->category);
@@ -308,6 +309,7 @@ void Engine::select_printer(const std::string &name)
 {
     const Preset *preset = m_presets->printers.find_preset(name);
     if (preset == nullptr) throw UserError("Unknown printer: " + name);
+    const std::string previous_model = m_printer_chosen ? m_presets->printers.get_edited_preset().config.opt_string("printer_model") : "";
     if (preset->is_system) {
         // Also picks the printer's default print settings and filament.
         PresetBundle::PresetPreferences preferred;
@@ -324,6 +326,11 @@ void Engine::select_printer(const std::string &name)
         const Preset *filament = m_presets->filaments.find_preset(slot, false);
         if (filament == nullptr || !filament->is_compatible) slot = m_presets->filaments.get_selected_preset_name();
     }
+    // The plate decides the bed temperature: start with the one sold with the printer, as the desktop does.
+    Preset &printer = m_presets->printers.get_edited_preset();
+    if (printer.config.opt_string("printer_model") != previous_model || !printer.config.opt_bool("support_multi_bed_types"))
+        m_presets->project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(printer.get_default_bed_type(m_presets.get())));
+    m_printer_chosen = true;
     after_printer_change();
 }
 

@@ -91,6 +91,8 @@ class Presets(unittest.TestCase):
         state = engine("presets")
         self.assertEqual(state["print"]["preset"], "0.20mm Standard @Elegoo C2 0.4 nozzle")
         self.assertEqual(state["printer"]["size"], [256, 256, 256])
+        # The plate decides the bed temperature: a wrong one ruins the first layer.
+        self.assertEqual(state["plate"], "Textured PEI Plate")
 
     def test_settings(self):
         values = engine("config", type="print")
@@ -418,6 +420,15 @@ class Slicing(unittest.TestCase):
         with self.assertRaisesRegex(EngineError, "boundary"):
             engine("slice")
 
+    def test_collisions_are_reported(self):
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
+        engine("duplicate", objects=[item["id"]], copies=1)
+        copies = engine("scene")["objects"][0]["instances"]
+        delta = [copies[0]["offset"][i] - copies[1]["offset"][i] + (20 if i == 0 else 0) for i in range(3)]
+        engine("move", instances=[copies[1]["id"]], delta=delta)
+        result = engine("slice")
+        self.assertTrue(any("onflict" in w["text"] for w in result["warnings"]), result["warnings"])
+
     def test_cancel(self):
         item = engine("shape.add", shape="sphere", size=120)["objects"][0]
         engine("object.config", object=item["id"], key="layer_height", value=0.08)
@@ -489,12 +500,19 @@ def normalized(gcode):
 class SameAsDesktop(unittest.TestCase):
     """The moves must be the ones of the official ElegooSlicer, for the same model at the same place."""
 
-    def compare(self, model, **settings):
+    def compare(self, name, model, printer=None, slots=None, prepare=None, **settings):
         reset()
         home = os.environ["ELEGOO_SLICER"]
-        engine("model.add", path=str(model))
+        if printer:
+            engine("printer.select", preset=printer)
+        if slots:
+            engine("filaments.set", slots=slots)
+        item = engine("model.add", path=str(model))["scene"]["objects"][0]
         for key, value in settings.items():
-            engine("config.set", type="print", values={key: value})
+            reply = engine("config.set", type="print", values={key: value}, answers=[True] * 3)
+            self.assertNotIn("question", reply)
+        if prepare:
+            prepare(item)
         project, output = f"{work}/same.3mf", f"{work}/official"
         engine("project.save", path=project)
         engine("slice")
@@ -508,8 +526,8 @@ class SameAsDesktop(unittest.TestCase):
         engine("gcode.save", path=path)
         ours, official = normalized(pathlib.Path(path).read_text()), normalized(pathlib.Path(f"{output}/plate_1.gcode").read_text())
         if OUTPUT:
-            pathlib.Path(f"{OUTPUT}/ours-{pathlib.Path(model).stem}.gcode").write_text("\n".join(ours))
-            pathlib.Path(f"{OUTPUT}/official-{pathlib.Path(model).stem}.gcode").write_text("\n".join(official))
+            pathlib.Path(f"{OUTPUT}/ours-{name}.gcode").write_text("\n".join(ours))
+            pathlib.Path(f"{OUTPUT}/official-{name}.gcode").write_text("\n".join(official))
         moves = lambda lines: [line.split(";")[0].strip() for line in lines if re.match(r"[GMT]\d", line)]
         a, b = moves(ours), moves(official)
         self.assertGreater(len(a), 1000)
@@ -517,10 +535,48 @@ class SameAsDesktop(unittest.TestCase):
         self.assertEqual(different, 0, f"{different} of {len(b)} commands differ")
 
     def test_cube(self):
-        self.compare(CUBE)
+        self.compare("cube", CUBE)
 
-    def test_tshape_with_supports(self):
-        self.compare(TSHAPE, enable_support=True)
+    def test_automatic_supports(self):
+        self.compare("supports", TSHAPE, enable_support=True)
+
+    def test_tree_supports(self):
+        self.compare("tree", TSHAPE, enable_support=True, support_type="tree(auto)")
+
+    # Not fuzzy skin: it is random, so two official runs differ as well.
+    def test_surface_settings(self):
+        self.compare("surface", CUBE, layer_height=0.12, wall_generator="classic", ironing_type="top", sparse_infill_pattern="gyroid",
+                     sparse_infill_density="25%", brim_type="outer_only", seam_position="back")
+
+    def test_spiral_vase(self):
+        self.compare("vase", CUBE, spiral_mode=True)
+
+    def test_other_printer_and_filament(self):
+        self.compare("neptune", TSHAPE, printer="Elegoo Neptune 4 Pro 0.4 nozzle")
+
+    def test_several_objects(self):
+        def prepare(item):
+            engine("model.add", path=str(TSHAPE))
+            engine("duplicate", objects=[item["id"]], copies=2)
+            engine("rotate", instances=[item["instances"][0]["id"]], axis=[0, 0, 1], angle=30)
+            engine("arrange", distance=8)
+            engine("object.config", object=item["id"], key="wall_loops", value=4)
+            engine("layers.adaptive", object=item["id"], quality=0.5)
+        self.compare("several", CUBE, prepare=prepare)
+
+    def test_two_colors(self):
+        def prepare(item):
+            engine("view.look", direction="top")
+            time.sleep(0.35)
+            engine.picture()
+            engine("paint.begin", kind="color")
+            engine("paint.tool", tool="sphere", radius=6, state=2)
+            x, y = engine.project(128, 128, 30)
+            self.assertTrue(engine.paint(0, x, y))
+            engine.paint(2, x, y)
+            engine("paint.end")
+        self.compare("two-colors", CUBE, slots=[{"preset": "Elegoo PLA @EC2", "color": "#E53935"}, {"preset": "Elegoo PLA Matte @EC2", "color": "#FFFFFF"}],
+                     prepare=prepare)
 
 
 if __name__ == "__main__":

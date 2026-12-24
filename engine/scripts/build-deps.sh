@@ -20,7 +20,8 @@ build() { # name [cmake args…]
 }
 COMMON=("$@")
 
-build zlib
+# lld refuses the version script of zlib's shared flavour, which is built even though it is not used.
+case "$*" in *android*) build zlib -DCMAKE_SHARED_LINKER_FLAGS=-Wl,--undefined-version ;; *) build zlib ;; esac
 # zlib always builds its shared flavour too; keep only the static one.
 rm -f "$PFX"/lib/libz.so* 
 build png -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_ARM_NEON=off -DZLIB_ROOT="$PFX"

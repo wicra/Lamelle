@@ -124,6 +124,7 @@ private:
     AppConfig                     m_app_config;
     std::unique_ptr<PresetBundle> m_presets;
     Model                         m_model;
+    bool m_printer_chosen = false;
     BuildVolume                   m_volume;
     std::vector<Snapshot>         m_undo, m_redo;
     std::string                   m_note; // something to tell the user after a successful edit
