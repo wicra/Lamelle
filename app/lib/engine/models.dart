@@ -1,0 +1,309 @@
+import 'dart:math' as math;
+import 'dart:ui';
+
+import 'engine.dart';
+
+List<T> _list<T>(dynamic json, T Function(Json) make) => [for (final item in json as List? ?? const []) make(item as Json)];
+List<double> _doubles(dynamic json) => [for (final v in json as List) (v as num).toDouble()];
+double _double(dynamic json) => (json as num? ?? 0).toDouble();
+
+Color parseColor(String hex) => Color(0xFF000000 | (int.tryParse(hex.replaceFirst('#', '').padRight(6, '0').substring(0, 6), radix: 16) ?? 0x36A8E1));
+String formatColor(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+// ---- Printers and presets
+
+class PrinterModel {
+  PrinterModel(Json j)
+    : name = j['name'] as String,
+      cover = j['cover'] as String? ?? '',
+      variants = [for (final v in j['variants'] as List) (nozzle: v['nozzle'] as String, preset: v['preset'] as String)]
+        ..sort((a, b) => a.nozzle.compareTo(b.nozzle));
+
+  final String name, cover;
+  final List<({String nozzle, String preset})> variants;
+}
+
+class PresetItem {
+  PresetItem(Json j)
+    : name = j['name'] as String,
+      label = j['label'] as String,
+      user = j['user'] == true,
+      type = j['type'] as String? ?? '',
+      vendor = j['vendor'] as String? ?? '',
+      layerHeight = _double(j['layerHeight']);
+
+  final String name, label, type, vendor;
+  final bool user;
+  final double layerHeight;
+}
+
+class FilamentSlot {
+  FilamentSlot(Json j)
+    : preset = j['preset'] as String,
+      label = j['label'] as String,
+      type = j['type'] as String? ?? '',
+      dirty = j['dirty'] == true,
+      color = parseColor(j['color'] as String);
+  const FilamentSlot.of({required this.preset, required this.color, this.label = '', this.type = '', this.dirty = false});
+
+  final String preset, label, type;
+  final bool dirty;
+  final Color color;
+
+  FilamentSlot copyWith({String? preset, Color? color}) =>
+      FilamentSlot.of(preset: preset ?? this.preset, color: color ?? this.color, label: label, type: type, dirty: dirty);
+  Json toJson() => {'preset': preset, 'color': formatColor(color)};
+}
+
+class Presets {
+  Presets(Json j)
+    : printer = (j['printer'] as Json)['preset'] as String,
+      printerModel = (j['printer'] as Json)['model'] as String,
+      nozzle = (j['printer'] as Json)['nozzle'] as String,
+      printerDirty = (j['printer'] as Json)['dirty'] == true,
+      size = _doubles((j['printer'] as Json)['size']),
+      print = (j['print'] as Json)['preset'] as String,
+      printLabel = (j['print'] as Json)['label'] as String,
+      printDirty = (j['print'] as Json)['dirty'] == true,
+      plate = j['plate'] as String,
+      plates = [for (final p in j['plates'] as List) (value: p['value'] as String, label: p['label'] as String)],
+      prints = _list(j['prints'], PresetItem.new),
+      filamentPresets = _list(j['filamentPresets'], PresetItem.new),
+      filaments = _list(j['filaments'], FilamentSlot.new);
+
+  final String printer, printerModel, nozzle, print, printLabel, plate;
+  final bool printerDirty, printDirty;
+  final List<double> size;
+  final List<({String value, String label})> plates;
+  final List<PresetItem> prints, filamentPresets;
+  final List<FilamentSlot> filaments;
+
+  String get plateLabel => plates.where((p) => p.value == plate).map((p) => p.label).firstOrNull ?? '';
+  String get shortPrinter => printerModel.replaceFirst('Elegoo ', '');
+}
+
+/// 0 for everyone, 1 advanced, 2 expert.
+class OptionDefinition {
+  OptionDefinition(Json j)
+    : key = j['key'] as String,
+      label = j['label'] as String? ?? '',
+      help = j['help'] as String? ?? '',
+      type = j['type'] as String,
+      unit = j['unit'] as String? ?? '',
+      level = math.min(j['level'] as int? ?? 0, 2),
+      multiline = j['multiline'] == true || j['code'] == true,
+      choices = [for (final c in j['choices'] as List? ?? const []) (value: c[0] as String, label: c[1] as String)];
+
+  final String key, label, help, type, unit;
+  final int level;
+  final bool multiline;
+  final List<({String value, String label})> choices;
+}
+
+class OptionLine {
+  OptionLine(Json j) : label = j['label'] as String? ?? '', help = j['help'] as String? ?? '', keys = (j['keys'] as List).cast();
+  final String label, help;
+  final List<String> keys;
+}
+
+class OptionGroup {
+  OptionGroup(Json j) : title = j['title'] as String, lines = _list(j['lines'], OptionLine.new);
+  final String title;
+  final List<OptionLine> lines;
+}
+
+class OptionPage {
+  OptionPage(Json j) : title = j['title'] as String, groups = _list(j['groups'], OptionGroup.new);
+  final String title;
+  final List<OptionGroup> groups;
+}
+
+class ConfigValues {
+  ConfigValues(Json j)
+    : values = j['values'] as Json,
+      saved = j['saved'] as Json,
+      overridden = {...(j['overridden'] as List).cast<String>()},
+      disabled = {...(j['disabled'] as List).cast<String>()},
+      hidden = {...(j['hidden'] as List).cast<String>()},
+      preset = j['preset'] as String,
+      system = j['system'] == true;
+
+  /// Text, or a list of texts for settings that exist once per extruder.
+  final Json values;
+
+  /// Value in the saved preset of what was modified since.
+  final Json saved;
+  final Set<String> overridden, disabled, hidden;
+  final String preset;
+  final bool system;
+
+  String text(String key) {
+    final value = values[key];
+    return value is List ? (value.isEmpty ? '' : '${value.first}') : '${value ?? ''}';
+  }
+}
+
+// ---- Plate
+
+class SceneInstance {
+  SceneInstance(Json j)
+    : id = j['id'] as int,
+      min = _doubles(j['min']),
+      max = _doubles(j['max']),
+      offset = _doubles(j['offset']),
+      rotation = _doubles(j['rotation']),
+      scale = _doubles(j['scale']),
+      printable = j['printable'] == true,
+      inside = j['state'] == 'inside';
+
+  final int id;
+  final List<double> min, max, offset, rotation, scale;
+  final bool printable, inside;
+
+  List<double> get size => [for (var i = 0; i < 3; i++) max[i] - min[i]];
+  List<double> get center => [for (var i = 0; i < 3; i++) (max[i] + min[i]) / 2];
+}
+
+class SceneVolume {
+  SceneVolume(Json j)
+    : id = j['id'] as int,
+      name = j['name'] as String,
+      type = j['type'] as String,
+      extruder = j['extruder'] as int? ?? 1,
+      triangles = j['triangles'] as int,
+      openEdges = j['openEdges'] as int? ?? 0,
+      config = (j['config'] as Json).cast(),
+      painted = {
+        for (final kind in ['support', 'seam', 'color', 'fuzzy'])
+          if (j['${kind}Painted'] == true) kind,
+      };
+
+  final int id, extruder, triangles, openEdges;
+  final String name, type;
+  final Map<String, String> config;
+  final Set<String> painted;
+}
+
+class SceneObject {
+  SceneObject(Json j)
+    : id = j['id'] as int,
+      name = j['name'] as String,
+      extruder = j['extruder'] as int? ?? 1,
+      variableLayers = j['variableLayers'] == true,
+      config = (j['config'] as Json).cast(),
+      volumes = _list(j['volumes'], SceneVolume.new),
+      instances = _list(j['instances'], SceneInstance.new);
+
+  final int id, extruder;
+  final String name;
+  final bool variableLayers;
+  final Map<String, String> config;
+  final List<SceneVolume> volumes;
+  final List<SceneInstance> instances;
+
+  int get triangles => volumes.fold(0, (sum, v) => sum + v.triangles);
+  int get openEdges => volumes.fold(0, (sum, v) => sum + v.openEdges);
+}
+
+class Scene {
+  Scene(Json j) : objects = _list(j['objects'], SceneObject.new), undo = j['undo'] as String?, redo = j['redo'] as String?, tower = j['tower'] != null;
+  const Scene.empty() : objects = const [], undo = null, redo = null, tower = false;
+
+  final List<SceneObject> objects;
+  final String? undo, redo;
+  final bool tower;
+
+  bool get isEmpty => objects.isEmpty;
+  Iterable<SceneInstance> get instances => objects.expand((o) => o.instances);
+  SceneObject? objectOf(int instance) => objects.where((o) => o.instances.any((i) => i.id == instance)).firstOrNull;
+  SceneInstance? instance(int id) => instances.where((i) => i.id == id).firstOrNull;
+}
+
+// ---- Result
+
+class FilamentUse {
+  FilamentUse(Json j)
+    : slot = j['slot'] as int,
+      grams = _double(j['grams']),
+      meters = _double(j['meters']),
+      cost = _double(j['cost']),
+      model = _double(j['model']),
+      support = _double(j['support']),
+      wasted = _double(j['tower']) + _double(j['flushed']);
+  final int slot;
+  final double grams, meters, cost, model, support, wasted;
+}
+
+class SliceResult {
+  SliceResult(Json j)
+    : time = Duration(seconds: _double(j['time']).round()),
+      prepareTime = Duration(seconds: _double(j['prepareTime']).round()),
+      grams = _double(j['grams']),
+      meters = _double(j['meters']),
+      cost = _double(j['cost']),
+      layers = j['layers'] as int,
+      filamentChanges = j['filamentChanges'] as int,
+      bytes = j['bytes'] as int,
+      name = j['name'] as String,
+      path = j['path'] as String,
+      filaments = _list(j['filaments'], FilamentUse.new),
+      warnings = [for (final w in j['warnings'] as List) (level: w['level'] as int, text: w['text'] as String)];
+
+  final Duration time, prepareTime;
+  final double grams, meters, cost;
+  final int layers, filamentChanges, bytes;
+  final String name, path;
+  final List<FilamentUse> filaments;
+  final List<({int level, String text})> warnings;
+}
+
+class PreviewRole {
+  PreviewRole(Json j)
+    : id = j['id'] as int,
+      name = j['name'] as String,
+      color = parseColor(j['color'] as String),
+      time = Duration(milliseconds: (_double(j['time']) * 1000).round()),
+      grams = _double(j['grams']);
+  final int id;
+  final String name;
+  final Color color;
+  final Duration time;
+  final double grams;
+}
+
+class PreviewInfo {
+  PreviewInfo(Json j)
+    : layers = _doubles(j['layers']),
+      layerTimes = _doubles(j['layerTimes']),
+      modes = [for (final m in j['modes'] as List) (id: m['id'] as int, name: m['name'] as String)],
+      options = [for (final o in j['options'] as List) (id: o['id'] as int, name: o['name'] as String)],
+      roles = _list(j['roles'], PreviewRole.new),
+      colors = [for (final c in j['colors'] as List) parseColor(c as String)],
+      time = _double(j['time']);
+
+  final List<double> layers, layerTimes;
+  final List<({int id, String name})> modes, options;
+  final List<PreviewRole> roles;
+  final List<Color> colors;
+  final double time;
+}
+
+class MoveDetails {
+  MoveDetails(Json j)
+    : first = j['first'] as int,
+      last = j['last'] as int,
+      current = j['current'] as int,
+      line = j['line'] as int,
+      role = j['role'] as String? ?? '',
+      speed = _double(j['speed']),
+      flow = _double(j['flow']),
+      width = _double(j['width']),
+      height = _double(j['height']),
+      fan = _double(j['fan']),
+      temperature = _double(j['temperature']),
+      position = [_double(j['x']), _double(j['y']), _double(j['z'])];
+  final int first, last, current, line;
+  final String role;
+  final double speed, flow, width, height, fan, temperature;
+  final List<double> position;
+}

@@ -741,6 +741,12 @@ void View::frame(bool selection_only)
         Camera        to  = current_camera();
         BoundingBoxf3 box = content_box(selection_only);
         if (!box.defined) box = m_bed_box;
+        // Something small keeps some of the plate around it.
+        for (int axis = 0; axis < 2; ++axis)
+            if (const double missing = 60. - box.size()[axis]; missing > 0.) {
+                box.min[axis] -= missing / 2.;
+                box.max[axis] += missing / 2.;
+            }
         to.frame(box, 1.25);
         move_camera(to);
     }

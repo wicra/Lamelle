@@ -1,0 +1,264 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../engine/engine.dart';
+import '../state/studio.dart';
+
+/// The 3D view with its gestures.
+///
+/// One finger turns around, or moves what is selected, or paints. Two fingers slide and zoom.
+/// A tap selects, a long press adds to the selection, a double tap frames.
+class PlateView extends StatefulWidget {
+  const PlateView({super.key, required this.studio});
+
+  final Studio studio;
+
+  @override
+  State<PlateView> createState() => _PlateViewState();
+}
+
+enum _Action { waiting, orbit, drag, paint, camera, done }
+
+class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMixin {
+  Studio get studio => widget.studio;
+  EngineView get view => studio.view;
+
+  // ---- Picture
+
+  Size _size = Size.zero;
+  int _width = 0, _height = 0;
+  double _scale = 1;
+  int? _texture;
+  bool _asked = false;
+  Ticker? _ticker;
+  ui.Image? _image;
+  int _shown = -1;
+  bool _decoding = false;
+
+  /// Big screens gain nothing visible beyond this, and the GPU keeps cool.
+  static const _maxSide = 2200.0;
+
+  void _resize(Size size, double ratio) {
+    if (size.isEmpty) return;
+    final scale = math.min(ratio, _maxSide / size.longestSide);
+    final width = (size.width * scale).round(), height = (size.height * scale).round();
+    _size = size;
+    _scale = scale;
+    if (width == _width && height == _height) return;
+    _width = width;
+    _height = height;
+    view.resize(width, height);
+    if (!_asked) {
+      _asked = true;
+      studio.device.createTexture(view.address, width, height).then((id) {
+        if (!mounted) return;
+        setState(() => _texture = id);
+        if (id == null) _ticker = createTicker(_readBack)..start();
+      });
+    } else if (_texture != null) {
+      unawaited(studio.device.resizeTexture(width, height));
+    }
+  }
+
+  void _readBack(Duration _) {
+    if (_decoding || view.revision == _shown) return;
+    final revision = view.revision;
+    final width = _width, height = _height;
+    final pixels = view.read(width, height);
+    if (pixels == null) return;
+    _decoding = true;
+    ui.decodeImageFromPixels(pixels, width, height, ui.PixelFormat.rgba8888, (image) {
+      _decoding = false;
+      _shown = revision;
+      if (!mounted) return image.dispose();
+      setState(() {
+        _image?.dispose();
+        _image = image;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.dispose();
+    _hold?.cancel();
+    _image?.dispose();
+    if (_texture != null) unawaited(studio.device.releaseTexture());
+    super.dispose();
+  }
+
+  // ---- Fingers
+
+  final _fingers = <int, Offset>{};
+  _Action _action = _Action.done;
+  Offset _start = Offset.zero, _last = Offset.zero;
+  Timer? _hold;
+  Hit? _hit;
+  (double, double)? _dragFrom;
+  (double, double) _dragBy = (0, 0);
+  DateTime _lastTap = DateTime(0);
+  Offset _lastTapAt = Offset.zero;
+  double _spread = 0;
+  Offset _middle = Offset.zero;
+
+  bool get _editable => studio.stage == Stage.prepare && !studio.slicing;
+
+  void _down(PointerDownEvent event) {
+    _fingers[event.pointer] = event.localPosition;
+    if (_fingers.length == 1) {
+      _start = _last = event.localPosition;
+      _action = _Action.waiting;
+      _hit = _editable ? view.pick(_start.dx * _scale, _start.dy * _scale) : null;
+      _hold?.cancel();
+      _hold = Timer(const Duration(milliseconds: 450), _held);
+    } else {
+      _hold?.cancel();
+      _finish();
+      _action = _Action.camera;
+      _measure();
+    }
+  }
+
+  void _measure() {
+    final points = _fingers.values.take(2).toList();
+    _middle = (points[0] + points[1]) / 2;
+    _spread = (points[0] - points[1]).distance;
+  }
+
+  void _move(PointerMoveEvent event) {
+    if (!_fingers.containsKey(event.pointer)) return;
+    _fingers[event.pointer] = event.localPosition;
+    if (_action == _Action.camera) {
+      if (_fingers.length < 2) return;
+      final middle = _middle, spread = _spread;
+      _measure();
+      final by = (_middle - middle) * _scale;
+      view.gesture(Gesture.pan, by.dx, by.dy);
+      if (spread > 1 && _spread > 1) view.gesture(Gesture.zoom, _spread / spread, _middle.dx * _scale, _middle.dy * _scale);
+      return;
+    }
+    final at = event.localPosition;
+    if (_action == _Action.waiting) {
+      if ((at - _start).distance < (event.kind == PointerDeviceKind.mouse ? 3 : 9)) return;
+      _hold?.cancel();
+      _begin();
+    }
+    switch (_action) {
+      case _Action.orbit:
+        final by = (at - _last) * _scale;
+        // The same movement of the finger turns as much on every screen.
+        view.gesture(Gesture.orbit, by.dx / _scale, by.dy / _scale);
+      case _Action.drag:
+        final to = view.onPlane(at.dx * _scale, at.dy * _scale, _hit!.point[2]);
+        if (to != null) {
+          _dragBy = (to.$1 - _dragFrom!.$1, to.$2 - _dragFrom!.$2);
+          view.drag(_dragBy.$1, _dragBy.$2);
+        }
+      case _Action.paint:
+        view.paint(1, at.dx * _scale, at.dy * _scale);
+      case _:
+    }
+    _last = at;
+  }
+
+  void _begin() {
+    final x = _start.dx * _scale, y = _start.dy * _scale;
+    final hit = _hit;
+    if (studio.painting != null) {
+      _action = hit != null && view.paint(0, x, y) ? _Action.paint : _Action.orbit;
+    } else if (hit != null && studio.selection.contains(hit.instance) && (studio.tool == Tool.none || studio.tool == Tool.move)) {
+      _dragFrom = view.onPlane(x, y, hit.point[2]);
+      _dragBy = (0, 0);
+      _action = _dragFrom == null ? _Action.orbit : _Action.drag;
+    } else {
+      _action = _Action.orbit;
+    }
+  }
+
+  void _up(PointerEvent event) {
+    if (_fingers.remove(event.pointer) == null) return;
+    _hold?.cancel();
+    if (_action == _Action.waiting && event is PointerUpEvent) {
+      _tapped(event.localPosition);
+      _action = _Action.done;
+    }
+    if (_fingers.isEmpty) {
+      _finish();
+      _action = _Action.done;
+    }
+  }
+
+  void _finish() {
+    if (_action == _Action.drag && _dragBy != (0.0, 0.0)) {
+      unawaited(studio.moveSelection(_dragBy.$1, _dragBy.$2));
+    } else if (_action == _Action.paint) {
+      view.paint(2, _last.dx * _scale, _last.dy * _scale);
+      unawaited(studio.strokeDone());
+    }
+    _dragBy = (0, 0);
+  }
+
+  void _tapped(Offset at) {
+    final now = DateTime.now();
+    final twice = now.difference(_lastTap) < const Duration(milliseconds: 300) && (at - _lastTapAt).distance < 30;
+    _lastTap = twice ? DateTime(0) : now;
+    _lastTapAt = at;
+    final hit = _hit;
+    if (studio.painting != null) {
+      if (hit == null || !view.paint(0, at.dx * _scale, at.dy * _scale)) return;
+      view.paint(2, at.dx * _scale, at.dy * _scale);
+      unawaited(studio.strokeDone());
+    } else if (twice) {
+      unawaited(studio.engine.call('view.frame', {'selection': _editable && hit != null}));
+    } else if (!_editable) {
+      return;
+    } else if (studio.tool == Tool.flat && hit != null) {
+      unawaited(studio.edit('layflat', {'instance': hit.instance, 'normal': hit.normal}));
+    } else if (hit == null) {
+      unawaited(studio.select({}));
+    } else if (!studio.selection.contains(hit.instance)) {
+      unawaited(studio.select({hit.instance}));
+    }
+  }
+
+  void _held() {
+    final hit = _hit;
+    if (_action != _Action.waiting || hit == null || studio.painting != null) return;
+    _action = _Action.done;
+    unawaited(HapticFeedback.mediumImpact());
+    final next = {...studio.selection};
+    if (!next.remove(hit.instance)) next.add(hit.instance);
+    unawaited(studio.select(next));
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      _resize(constraints.biggest, MediaQuery.devicePixelRatioOf(context));
+      return Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: _down,
+        onPointerMove: _move,
+        onPointerUp: _up,
+        onPointerCancel: _up,
+        onPointerSignal: (event) {
+          if (event is! PointerScrollEvent) return;
+          final at = event.localPosition * _scale;
+          view.gesture(Gesture.zoom, math.exp(-event.scrollDelta.dy / 400), at.dx, at.dy);
+        },
+        child: SizedBox.fromSize(
+          size: _size,
+          child: _texture != null
+              ? Texture(textureId: _texture!, filterQuality: FilterQuality.low)
+              : RawImage(image: _image, fit: BoxFit.fill, filterQuality: FilterQuality.low),
+        ),
+      );
+    },
+  );
+}

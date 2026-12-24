@@ -1,0 +1,50 @@
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../brand.dart';
+import 'widgets.dart';
+
+class AboutPage extends StatelessWidget {
+  const AboutPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final studio = context.studio;
+    return Scaffold(
+      appBar: AppBar(title: const Text('À propos')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(appName, style: context.texts.headlineSmall),
+            const SizedBox(height: 4),
+            const Text('Découpe vos modèles directement sur le téléphone : rien n’est envoyé sur Internet.'),
+            const SizedBox(height: 20),
+            FutureBuilder(
+              future: studio.engine.call('version'),
+              builder: (context, reply) {
+                final v = reply.data as Map<String, dynamic>? ?? const {};
+                return Text('Moteur : ${v.isEmpty ? '…' : '${v['name'] ?? 'ElegooSlicer'} ${v['version'] ?? ''}'}');
+              },
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Le moteur est celui d’ElegooSlicer, logiciel libre issu d’OrcaSlicer, Bambu Studio, PrusaSlicer et Slic3r, sous licence AGPL-3.0. '
+              'Cette application est publiée sous la même licence : son code source est disponible pour qui la reçoit.',
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Application indépendante : elle n’est ni éditée ni approuvée par Elegoo. Les noms des imprimantes et des filaments appartiennent à leurs propriétaires.',
+            ),
+            const SizedBox(height: 20),
+            OutlinedButton(
+              onPressed: () => showLicensePage(context: context, applicationName: appName),
+              child: const Text('Licences des composants'),
+            ),
+            if (kDebugMode) Padding(padding: const EdgeInsets.only(top: 20), child: Text('Données : ${studio.folders.data}')),
+          ],
+        ),
+      ),
+    );
+  }
+}

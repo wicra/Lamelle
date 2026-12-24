@@ -909,7 +909,7 @@ void Engine::register_model()
         m_model.clear_objects();
         json result;
         try {
-            result = add_file(a.at("path"), a.value("name", std::string()), true);
+            result = add_file(a.at("path"), a.value("name", std::string()), a.value("settings", true));
         } catch (...) {
             m_model = before;
             throw;

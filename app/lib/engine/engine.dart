@@ -1,0 +1,231 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+
+import 'native.dart';
+
+typedef Json = Map<String, dynamic>;
+
+/// A message meant for the user, already translated by the engine.
+class EngineException implements Exception {
+  const EngineException(this.message, {this.canceled = false, this.internal = false});
+
+  final String message;
+  final bool canceled, internal;
+
+  @override
+  String toString() => message;
+}
+
+/// What a finger touches on the plate.
+class Hit {
+  const Hit(this.object, this.instance, this.volume, this.point, this.normal);
+
+  final int object, instance, volume;
+  final List<double> point, normal;
+}
+
+enum Gesture { orbit, pan, zoom }
+
+/// Port of the slicing engine: computations go through [call], touch goes through [view].
+abstract interface class SlicerEngine {
+  Future<dynamic> call(String method, [Json arguments = const {}]);
+
+  /// Percent of the running slicing with the name of its step, or -1.
+  ({int percent, String step}) progress();
+  void cancel();
+  EngineView get view;
+  Future<void> dispose();
+}
+
+/// The 3D view. Every function returns at once.
+abstract interface class EngineView {
+  /// Address of the native engine, for the platform code that owns the texture.
+  int get address;
+  int get revision;
+  void resize(int width, int height);
+  Uint8List? read(int width, int height);
+  void gesture(Gesture kind, double a, double b, [double c = 0]);
+  Hit? pick(double x, double y);
+
+  /// Point of the horizontal plane at height [z] under a pixel.
+  (double, double)? onPlane(double x, double y, [double z = 0]);
+  (double, double)? project(double x, double y, double z);
+  void drag(double dx, double dy, [double dz = 0]);
+  bool paint(int phase, double x, double y);
+  void showLayers(int first, int last);
+  void showMoves(int last);
+}
+
+/// The engine compiled from `engine/`, driven from a background isolate.
+class NativeEngine implements SlicerEngine {
+  NativeEngine._(this._isolate, this._requests, this._replies, String library, int address) : view = _NativeView(EngineLibrary(library), address);
+
+  static Future<NativeEngine> start({required String library, required String resources, required String data, required String temp, String? unpack}) async {
+    final replies = ReceivePort();
+    final isolate = await Isolate.spawn(_serve, (replies.sendPort, library, resources, data, temp, unpack), debugName: 'engine');
+    final stream = replies.asBroadcastStream();
+    final first = await stream.first;
+    if (first is String) {
+      replies.close();
+      isolate.kill();
+      throw EngineException(first, internal: true);
+    }
+    final (SendPort port, int address) = first as (SendPort, int);
+    return NativeEngine._(isolate, port, replies, library, address).._listen(stream);
+  }
+
+  static void _serve((SendPort, String, String, String, String, String?) setup) {
+    final (replies, path, resources, data, temp, archive) = setup;
+    final EngineLibrary lib;
+    final Handle handle;
+    try {
+      lib = EngineLibrary(path);
+      handle = using((arena) {
+        Pointer<Utf8> c(String s) => s.toNativeUtf8(allocator: arena);
+        if (archive != null && lib.unpack(c(archive), c(resources)) == 0) throw StateError('Could not unpack the printer profiles');
+        final created = lib.create(c(resources), c(data), c(temp));
+        if (created == nullptr) throw StateError(lib.startupError().toDartString());
+        return created;
+      });
+    } catch (e) {
+      replies.send('$e');
+      return;
+    }
+    final requests = ReceivePort();
+    requests.listen((message) {
+      if (message == null) {
+        lib.destroy(handle);
+        replies.send(null);
+        requests.close();
+        return;
+      }
+      final (int id, String method, String arguments) = message as (int, String, String);
+      Object? reply;
+      try {
+        reply = using((arena) {
+          final memory = lib.call(handle, method.toNativeUtf8(allocator: arena), arguments.toNativeUtf8(allocator: arena));
+          final text = memory.toDartString();
+          lib.free(memory);
+          return jsonDecode(text);
+        });
+      } catch (e) {
+        reply = {'error': '$e', 'internal': true};
+      }
+      replies.send((id, reply));
+    });
+    replies.send((requests.sendPort, handle.address));
+  }
+
+  final Isolate _isolate;
+  final SendPort _requests;
+  final ReceivePort _replies;
+  final _pending = <int, Completer<dynamic>>{};
+  final _stopped = Completer<void>();
+  int _next = 0;
+
+  @override
+  final EngineView view;
+
+  void _listen(Stream<dynamic> stream) => stream.listen((message) {
+    if (message == null) {
+      _stopped.complete();
+      return;
+    }
+    final (int id, dynamic reply) = message as (int, dynamic);
+    final completer = _pending.remove(id)!;
+    if (reply is Map && reply.containsKey('error')) {
+      completer.completeError(EngineException(reply['error'] as String, canceled: reply['canceled'] == true, internal: reply['internal'] == true));
+    } else {
+      completer.complete((reply as Map)['ok']);
+    }
+  });
+
+  @override
+  Future<dynamic> call(String method, [Json arguments = const {}]) {
+    final id = _next++;
+    final completer = _pending[id] = Completer<dynamic>();
+    _requests.send((id, method, jsonEncode(arguments)));
+    return completer.future;
+  }
+
+  @override
+  ({int percent, String step}) progress() => (view as _NativeView).progress();
+
+  @override
+  void cancel() => (view as _NativeView).cancel();
+
+  @override
+  Future<void> dispose() async {
+    _requests.send(null);
+    await _stopped.future;
+    _replies.close();
+    _isolate.kill();
+  }
+}
+
+class _NativeView implements EngineView {
+  _NativeView(this._lib, this.address) : _handle = Pointer.fromAddress(address);
+
+  final EngineLibrary _lib;
+  final Handle _handle;
+  final Pointer<Double> _out = calloc<Double>(10);
+  final Pointer<Uint8> _text = calloc<Uint8>(256);
+
+  @override
+  final int address;
+
+  ({int percent, String step}) progress() {
+    final percent = _lib.progress(_handle, _text.cast(), 256);
+    return (percent: percent, step: _text.cast<Utf8>().toDartString());
+  }
+
+  void cancel() => _lib.cancel(_handle);
+
+  @override
+  int get revision => _lib.revision(_handle);
+
+  @override
+  void resize(int width, int height) => _lib.resize(_handle, width, height);
+
+  @override
+  Uint8List? read(int width, int height) {
+    final pixels = malloc<Uint8>(width * height * 4);
+    try {
+      return _lib.read(_handle, width, height, pixels) == 0 ? null : Uint8List.fromList(pixels.asTypedList(width * height * 4));
+    } finally {
+      malloc.free(pixels);
+    }
+  }
+
+  @override
+  void gesture(Gesture kind, double a, double b, [double c = 0]) => _lib.gesture(_handle, kind.index, a, b, c);
+
+  @override
+  Hit? pick(double x, double y) {
+    if (_lib.pick(_handle, x, y, _out) == 0) return null;
+    return Hit(_out[0].toInt(), _out[1].toInt(), _out[2].toInt(), [_out[4], _out[5], _out[6]], [_out[7], _out[8], _out[9]]);
+  }
+
+  @override
+  (double, double)? onPlane(double x, double y, [double z = 0]) => _lib.unproject(_handle, x, y, z, _out) == 0 ? null : (_out[0], _out[1]);
+
+  @override
+  (double, double)? project(double x, double y, double z) => _lib.project(_handle, x, y, z, _out) == 0 ? null : (_out[0], _out[1]);
+
+  @override
+  void drag(double dx, double dy, [double dz = 0]) => _lib.drag(_handle, dx, dy, dz);
+
+  @override
+  bool paint(int phase, double x, double y) => _lib.paint(_handle, phase, x, y) != 0;
+
+  @override
+  void showLayers(int first, int last) => _lib.layers(_handle, first, last);
+
+  @override
+  void showMoves(int last) => _lib.moves(_handle, last);
+}

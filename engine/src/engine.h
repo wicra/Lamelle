@@ -23,6 +23,8 @@ typedef struct sc_engine sc_engine;
  * for user presets. temp: writable cache folder. */
 SC_API sc_engine *sc_create(const char *resources, const char *data, const char *temp);
 SC_API void       sc_destroy(sc_engine *engine);
+/* Extracts the zip of resources shipped with the app. Returns 0 when it failed. */
+SC_API int sc_unpack(const char *zip, const char *folder);
 /* Why sc_create() returned NULL. */
 SC_API const char *sc_startup_error(void);
 

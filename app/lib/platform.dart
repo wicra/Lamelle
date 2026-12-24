@@ -1,0 +1,131 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+/// Where the app keeps its things.
+class Folders {
+  const Folders({required this.library, required this.data, required this.cache});
+
+  /// Path of the engine library, folder that lasts, folder that may be emptied.
+  final String library, data, cache;
+}
+
+typedef PickedFile = ({String path, String name});
+
+/// Port for what the phone provides: files, texture, background work.
+abstract interface class Device {
+  Future<Folders> folders();
+
+  /// Files opened with the app from elsewhere (downloads, messages, a web browser).
+  Stream<PickedFile> get opened;
+  Future<List<PickedFile>> pickModels();
+
+  /// Lets the user choose where a copy goes. False when they changed their mind.
+  Future<bool> saveCopy(String path, String name);
+  Future<void> share(String path, String name);
+
+  /// Creates the texture the engine draws into, or null where the frames must be read back.
+  Future<int?> createTexture(int engine, int width, int height);
+  Future<void> resizeTexture(int width, int height);
+  Future<void> releaseTexture();
+
+  /// Keeps the app alive with a notification while a long job runs. [percent] null ends it.
+  Future<void> working(String title, int? percent);
+}
+
+class AndroidDevice implements Device {
+  AndroidDevice() {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'opened') _opened.add(_file(call.arguments));
+    });
+  }
+
+  static const _channel = MethodChannel('slicer/device');
+  final _opened = StreamController<PickedFile>();
+
+  static PickedFile _file(dynamic map) => (path: map['path'] as String, name: map['name'] as String);
+
+  @override
+  Stream<PickedFile> get opened => _opened.stream;
+
+  @override
+  Future<Folders> folders() async {
+    final map = (await _channel.invokeMapMethod<String, String>('folders'))!;
+    return Folders(library: 'libslicer_engine.so', data: map['data']!, cache: map['cache']!);
+  }
+
+  @override
+  Future<List<PickedFile>> pickModels() async => [for (final file in await _channel.invokeListMethod<dynamic>('pick') ?? const []) _file(file)];
+
+  @override
+  Future<bool> saveCopy(String path, String name) async => await _channel.invokeMethod<bool>('save', {'path': path, 'name': name}) ?? false;
+
+  @override
+  Future<void> share(String path, String name) => _channel.invokeMethod('share', {'path': path, 'name': name});
+
+  @override
+  Future<int?> createTexture(int engine, int width, int height) =>
+      _channel.invokeMethod<int>('texture.create', {'engine': engine, 'width': width, 'height': height});
+
+  @override
+  Future<void> resizeTexture(int width, int height) => _channel.invokeMethod('texture.resize', {'width': width, 'height': height});
+
+  @override
+  Future<void> releaseTexture() => _channel.invokeMethod('texture.release');
+
+  @override
+  Future<void> working(String title, int? percent) => _channel.invokeMethod('working', {'title': title, 'percent': percent});
+}
+
+/// Linux, for development: `SLICER_ENGINE_LIB` gives the library, frames are read back, `zenity` picks files.
+class DesktopDevice implements Device {
+  DesktopDevice({this.root});
+
+  final String? root;
+
+  @override
+  Stream<PickedFile> get opened => const Stream.empty();
+
+  @override
+  Future<Folders> folders() async {
+    final base = root ?? '${Platform.environment['XDG_DATA_HOME'] ?? '${Platform.environment['HOME']}/.local/share'}/slicer_mobile';
+    for (final name in ['data', 'cache']) {
+      Directory('$base/$name').createSync(recursive: true);
+    }
+    return Folders(library: Platform.environment['SLICER_ENGINE_LIB'] ?? 'libslicer_engine.so', data: '$base/data', cache: '$base/cache');
+  }
+
+  @override
+  Future<List<PickedFile>> pickModels() async {
+    final reply = await Process.run('zenity', ['--file-selection', '--multiple', '--separator=\n']);
+    return [
+      for (final path in (reply.stdout as String).trim().split('\n'))
+        if (path.isNotEmpty) (path: path, name: path.split('/').last),
+    ];
+  }
+
+  @override
+  Future<bool> saveCopy(String path, String name) async {
+    final reply = await Process.run('zenity', ['--file-selection', '--save', '--filename=$name']);
+    final target = (reply.stdout as String).trim();
+    if (target.isEmpty) return false;
+    await File(path).copy(target);
+    return true;
+  }
+
+  @override
+  Future<void> share(String path, String name) => saveCopy(path, name);
+
+  @override
+  Future<int?> createTexture(int engine, int width, int height) async => null;
+
+  @override
+  Future<void> resizeTexture(int width, int height) async {}
+
+  @override
+  Future<void> releaseTexture() async {}
+
+  @override
+  Future<void> working(String title, int? percent) async {}
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gathers the files the engine reads at run time: Elegoo profiles, the shared filament library, purge data and
-# translations (needs gettext). The rest of ElegooSlicer's resources (other vendors, icons, web pages) is left out.
+# translations (needs gettext and zip). The rest of ElegooSlicer's resources (other vendors, icons, web pages) is left out.
 #   scripts/pack-resources.sh <elegooslicer sources> <output folder> [languages...]
 set -euo pipefail
 elegoo="$1"
@@ -29,4 +29,6 @@ import json, pathlib, sys
 for path in pathlib.Path(sys.argv[1]).rglob("*.json"):
     path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 PY
-du -sh "$out" | cut -f1
+# The app ships one archive and unpacks it at its first start.
+(cd "$out" && rm -f ../resources.zip && find . -type f | LC_ALL=C sort | TZ=UTC zip -q -X -@ ../resources.zip)
+du -sh "$out" "$(dirname "$out")/resources.zip"

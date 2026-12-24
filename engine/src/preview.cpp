@@ -4,6 +4,7 @@
 #include <boost/nowide/fstream.hpp>
 
 #include "libslic3r/ExtrusionEntity.hpp"
+#include "libslic3r/miniz_extension.hpp"
 #include "slic3r/GUI/LibVGCode/LibVGCodeWrapper.hpp"
 
 namespace sc {
@@ -104,6 +105,16 @@ void Engine::register_preview()
     };
 
     // ---- camera and display
+    // PNG of the plate: {path, width, height}
+    m_methods["view.snapshot"] = [this](const json &a) {
+        const ThumbnailData image = view.thumbnail(a.at("width"), a.at("height"));
+        size_t              size  = 0;
+        void               *png   = image.is_valid() ? tdefl_write_image_to_png_file_in_memory_ex(image.pixels.data(), int(image.width), int(image.height), 4, &size, MZ_DEFAULT_LEVEL, 1) : nullptr;
+        if (png == nullptr) return json(false);
+        std::ofstream(a.at("path").get<std::string>(), std::ios::binary).write(static_cast<const char *>(png), std::streamsize(size));
+        mz_free(png);
+        return json(true);
+    };
     m_methods["view.look"] = [this](const json &a) {
         view.look(a.at("direction"));
         return json(true);

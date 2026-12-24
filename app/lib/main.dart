@@ -1,209 +1,129 @@
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'engine.dart';
-import 'mesh.dart';
-import 'viewer.dart';
+import 'brand.dart';
+import 'engine/engine.dart';
+import 'platform.dart';
+import 'state/studio.dart';
+import 'ui/home.dart';
+import 'ui/theme.dart';
+import 'ui/welcome.dart';
+import 'ui/widgets.dart';
 
-void main() => runApp(const SlicerApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(SlicerApp(start: () => startStudio(Platform.isAndroid ? AndroidDevice() : DesktopDevice())));
+}
 
-const printers = [BuildVolume('Elegoo Centauri 2', 256, 256, 256)];
+/// Changes with each update of the printer profiles: they are then unpacked again.
+const _resources = 'assets/engine/resources.zip';
 
-class SlicerApp extends StatelessWidget {
-  const SlicerApp({super.key, this.engine = const NoEngine(), this.initial});
-  final SlicingEngine engine;
-  final LoadedModel? initial;
-
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Slicer',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorSchemeSeed: const Color(0xFF1565C0)),
-    darkTheme: ThemeData(colorSchemeSeed: const Color(0xFF1565C0), brightness: Brightness.dark),
-    home: HomePage(engine: engine, initial: initial),
+Future<Studio> startStudio(Device device) async {
+  final folders = await device.folders();
+  final target = Directory('${folders.data}/engine');
+  final stamp = File('${folders.data}/engine.stamp');
+  final archive = await rootBundle.load(_resources);
+  final bytes = archive.buffer.asUint8List(archive.offsetInBytes, archive.lengthInBytes);
+  final version = md5.convert(bytes).toString();
+  String? zip;
+  if (!stamp.existsSync() || stamp.readAsStringSync() != version) {
+    if (target.existsSync()) await target.delete(recursive: true);
+    await target.create(recursive: true);
+    zip = '${folders.cache}/resources.zip';
+    await File(zip).writeAsBytes(bytes);
+  }
+  for (final path in ['${folders.data}/presets', '${folders.cache}/slicing']) {
+    await Directory(path).create(recursive: true);
+  }
+  final engine = await NativeEngine.start(
+    library: folders.library,
+    resources: target.path,
+    data: '${folders.data}/presets',
+    temp: '${folders.cache}/slicing',
+    unpack: zip,
   );
-}
-
-class LoadedModel {
-  LoadedModel(this.name, this.triangles, this.analysis);
-  final String name;
-  final Triangles triangles;
-  final Analysis analysis;
-
-  static LoadedModel parse((String, Uint8List) file) {
-    final triangles = parseMesh(file.$1, file.$2);
-    return LoadedModel(file.$1, triangles, analyze(triangles));
+  if (zip != null) {
+    await stamp.writeAsString(version, flush: true);
+    await File(zip).delete();
   }
+  final studio = Studio(engine, device, folders);
+  await studio.open();
+  return studio;
 }
 
-class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.engine, this.initial});
-  final SlicingEngine engine;
-  final LoadedModel? initial;
+class SlicerApp extends StatefulWidget {
+  const SlicerApp({super.key, required this.start});
+
+  final Future<Studio> Function() start;
 
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<SlicerApp> createState() => _SlicerAppState();
 }
 
-class _HomePageState extends State<HomePage> {
-  late LoadedModel? model = widget.initial;
-  Turn turn = Turn.asIs;
-  BuildVolume printer = printers.first;
-  bool busy = false;
+class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
+  Studio? _studio;
+  String? _error;
 
-  Triangles? _shown;
-  (LoadedModel, Turn)? _shownFor;
-  Triangles get shown {
-    final key = (model!, turn);
-    if (key != _shownFor) {
-      _shownFor = key;
-      _shown = orient(model!.triangles, turn);
-    }
-    return _shown!;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _start();
   }
 
-  void say(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-
-  Future<void> run(Future<void> Function() task) async {
-    setState(() => busy = true);
+  Future<void> _start() async {
     try {
-      await task();
-    } on FormatException catch (e) {
-      if (mounted) say(e.message);
+      final studio = await widget.start();
+      if (mounted) setState(() => _studio = studio);
     } catch (e) {
-      if (mounted) say('Échec : $e');
-    } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) setState(() => _error = '$e');
     }
   }
 
-  Future<void> import() => run(() async {
-    final files = await FilePicker.pickFiles(); // no extension filter: phones often lack a STL type
-    if (files.isEmpty) return;
-    final file = files.first;
-    final loaded = await compute(LoadedModel.parse, (file.name, await file.readAsBytes()));
-    setState(() {
-      model = loaded;
-      turn = Turn.asIs;
-    });
-  });
-
-  Future<void> export() => run(() async {
-    final base = model!.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
-    final saved = await FilePicker.saveFile(fileName: '${base}_oriente.stl', bytes: toBinaryStl(shown));
-    if (saved != null && mounted) say('STL orienté enregistré.');
-  });
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden) unawaited(_studio?.remember() ?? Future.value());
+  }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Slicer')),
-    body: SafeArea(child: model == null ? _welcome() : _workspace()),
-    floatingActionButton: model == null
-        ? null
-        : FloatingActionButton.small(
-            onPressed: busy ? null : import,
-            tooltip: 'Importer',
-            child: const Icon(Icons.folder_open),
-          ),
-    floatingActionButtonLocation: FloatingActionButtonLocation.endTop,
-  );
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
-  Widget _welcome() => Center(
-    child: busy
-        ? const CircularProgressIndicator()
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.view_in_ar, size: 96, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 16),
-              const Text('Tout reste sur ton téléphone.'),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: import,
-                icon: const Icon(Icons.folder_open),
-                label: const Text('Importer un modèle (STL, OBJ)'),
-              ),
-            ],
-          ),
-  );
-
-  Widget _workspace() {
-    final a = model!.analysis;
-    final current = a.orientations[turn.index];
-    final best = a.best(printer);
-    String mm(double v) => v.toStringAsFixed(1);
-    return Column(
-      children: [
-        if (busy) const LinearProgressIndicator(),
-        Expanded(flex: 4, child: MeshViewer(triangles: shown)),
-        Expanded(
-          flex: 5,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(model!.name, style: Theme.of(context).textTheme.titleLarge),
-              Text('${a.triangleCount} triangles · ${a.volumeCm3.toStringAsFixed(1)} cm³'),
-              if ((a.openEdges ?? 0) > 0)
-                Text(
-                  'Maillage ouvert (${a.openEdges} arêtes) : à réparer avant impression.',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              const SizedBox(height: 12),
-              DropdownMenu<BuildVolume>(
-                label: const Text('Imprimante'),
-                initialSelection: printer,
-                expandedInsets: EdgeInsets.zero,
-                dropdownMenuEntries: [for (final p in printers) DropdownMenuEntry(value: p, label: p.name)],
-                onSelected: (p) => setState(() => printer = p ?? printer),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final t in Turn.values)
-                    ChoiceChip(label: Text(t.label), selected: t == turn, onSelected: (_) => setState(() => turn = t)),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text('${mm(current.width)} × ${mm(current.depth)} × ${mm(current.height)} mm'),
-              Text(current.fits(printer) ? 'Tient dans le volume d’impression.' : 'Trop grand pour cette imprimante.'),
-              Text(
-                'Contact plateau : ${current.bedContactMm2.round()} mm² · supports (estimation haute) : '
-                '${current.supportCm3.toStringAsFixed(1)} cm³',
-              ),
-              const SizedBox(height: 12),
-              FilledButton.tonalIcon(
-                onPressed: best == null || best.turn == turn ? null : () => setState(() => turn = best.turn),
-                icon: const Icon(Icons.auto_fix_high),
-                label: const Text('Meilleure orientation'),
-              ),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                onPressed: busy ? null : export,
-                icon: const Icon(Icons.save_alt),
-                label: const Text('Exporter le STL orienté'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: widget.engine.available && !busy && current.fits(printer)
-                    ? () => run(() async {
-                        final gcode = await widget.engine.slice(shown, printer);
-                        await FilePicker.saveFile(fileName: '${model!.name}.gcode', bytes: gcode);
-                      })
-                    : null,
-                icon: const Icon(Icons.layers),
-                label: const Text('Découper en G-code'),
-              ),
-              if (!widget.engine.available)
-                Text(
-                  'Découpe pas encore disponible : le moteur reste à intégrer.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-            ],
+  @override
+  Widget build(BuildContext context) {
+    final studio = _studio;
+    if (studio == null) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: appTheme(Brightness.dark),
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: _error == null
+                  ? const Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(), SizedBox(height: 20), Text('Préparation du moteur…')])
+                  : SelectableText('Le moteur n’a pas pu démarrer.\n\n$_error', textAlign: TextAlign.center),
+            ),
           ),
         ),
-      ],
+      );
+    }
+    return StudioScope(
+      studio: studio,
+      child: Builder(
+        builder: (context) => MaterialApp(
+          title: appName,
+          debugShowCheckedModeBanner: false,
+          theme: appTheme(context.studio.dark ? Brightness.dark : Brightness.light),
+          home: context.studio.firstRun ? const WelcomePage() : const HomePage(),
+        ),
+      ),
     );
   }
 }

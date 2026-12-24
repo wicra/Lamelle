@@ -1,0 +1,444 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../engine/engine.dart';
+import '../engine/models.dart';
+import '../platform.dart';
+
+enum Stage { prepare, preview }
+
+/// What the bottom of the plate shows.
+enum Tool { none, move, rotate, scale, flat, cut, paint, copy }
+
+enum PaintKind { support, seam, color, fuzzy }
+
+typedef Notice = ({String text, bool error});
+
+/// Everything the screens show, and every action of the user on the plate.
+class Studio extends ChangeNotifier {
+  Studio(this.engine, this.device, this.folders);
+
+  final SlicerEngine engine;
+  final Device device;
+  final Folders folders;
+
+  EngineView get view => engine.view;
+
+  late Presets presets;
+  List<PrinterModel> printers = const [];
+  Scene scene = const Scene.empty();
+  Set<int> selection = {};
+  Stage stage = Stage.prepare;
+  Tool tool = Tool.none;
+
+  /// The last slicing, still shown but greyed out once something changed.
+  SliceResult? result;
+  PreviewInfo? preview;
+  bool outdated = true;
+
+  bool slicing = false;
+  int percent = 0;
+  String step = '';
+
+  Json prefs = {};
+  String projectName = '';
+
+  final _notices = StreamController<Notice>.broadcast();
+  Stream<Notice> get notices => _notices.stream;
+  void notify(String text, {bool error = false}) => _notices.add((text: text, error: error));
+
+  int _running = 0;
+  bool get busy => _running > 0;
+
+  // ---- Start and end
+
+  File get _prefsFile => File('${folders.data}/app.json');
+  String get _autosave => '${folders.data}/current.3mf';
+
+  Future<void> open() async {
+    try {
+      prefs = jsonDecode(await _prefsFile.readAsString()) as Json;
+    } catch (_) {
+      prefs = {};
+    }
+    await engine.call('language', {'code': prefs['language'] ?? 'fr'});
+    await engine.call('view.theme', {'dark': dark});
+    printers = [for (final p in await engine.call('printers') as List) PrinterModel(p as Json)];
+    if (firstRun) {
+      presets = Presets(await engine.call('presets') as Json);
+      return;
+    }
+    try {
+      presets = Presets(await engine.call('session.restore', prefs['session'] as Json) as Json);
+    } on EngineException catch (e) {
+      debugPrint('Session not restored: $e');
+      presets = Presets(await engine.call('presets') as Json);
+    }
+    // A file that made the app crash must not do it again at each start.
+    if (prefs['opening'] != true && File(_autosave).existsSync()) {
+      await setPref('opening', true);
+      try {
+        final reply = await engine.call('project.open', {'path': _autosave, 'settings': false}) as Json;
+        scene = Scene(reply['scene'] as Json);
+        projectName = prefs['project'] as String? ?? '';
+      } on EngineException catch (e) {
+        debugPrint('Plate not restored: $e');
+      }
+    }
+    await setPref('opening', false);
+    unawaited(engine.call('view.look', {'direction': 'iso'}));
+  }
+
+  bool get firstRun => prefs['session'] == null;
+  bool get dark => prefs['dark'] as bool? ?? true;
+
+  /// 0 simple, 1 advanced, 2 expert.
+  int get level => prefs['level'] as int? ?? 0;
+
+  Future<void> setPref(String key, Object? value) async {
+    prefs[key] = value;
+    notifyListeners();
+    await _writePrefs();
+  }
+
+  Future<void> _writePrefs() async {
+    final next = File('${_prefsFile.path}.new');
+    await next.writeAsString(jsonEncode(prefs), flush: true);
+    await next.rename(_prefsFile.path);
+  }
+
+  Future<void> setDark(bool value) async {
+    await engine.call('view.theme', {'dark': value});
+    await setPref('dark', value);
+  }
+
+  Future<void>? _saving;
+
+  /// Keeps the plate and the settings for the next start.
+  Future<void> remember() async {
+    if (firstRun && printers.isNotEmpty && !_chosen) return;
+    if (slicing || _saving != null) return _saving;
+    return _saving = () async {
+      try {
+        prefs['session'] = await engine.call('session');
+        prefs['project'] = projectName;
+        if (scene.isEmpty) {
+          if (File(_autosave).existsSync()) await File(_autosave).delete();
+        } else if (_plateChanged) {
+          await engine.call('project.save', {'path': '$_autosave.new.3mf'});
+          await File('$_autosave.new.3mf').rename(_autosave);
+        }
+        _plateChanged = false;
+        await _writePrefs();
+      } catch (e) {
+        debugPrint('Not saved: $e');
+      } finally {
+        _saving = null;
+      }
+    }();
+  }
+
+  bool _chosen = false, _plateChanged = false;
+
+  // ---- Running engine calls
+
+  /// Runs an action; a refusal of the engine becomes a message for the user.
+  Future<T?> run<T>(Future<T> Function() action) async {
+    _running++;
+    notifyListeners();
+    try {
+      return await action();
+    } on EngineException catch (e) {
+      if (!e.canceled) notify(e.message, error: true);
+    } on FileSystemException catch (e) {
+      notify('${e.message} ${e.osError?.message ?? ''}', error: true);
+    } finally {
+      _running--;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// An action that changes the plate and answers with the new one.
+  Future<bool> edit(String method, [Json arguments = const {}]) async {
+    final done = await run(() async {
+      final reply = await engine.call(method, arguments) as Json;
+      _adoptScene(reply);
+      if (reply['note'] case final String note) notify(note);
+      return true;
+    });
+    return done ?? false;
+  }
+
+  void _adopt(Scene next) {
+    scene = next;
+    outdated = true;
+    _plateChanged = true;
+    final kept = selection.where((id) => scene.instance(id) != null).toSet();
+    if (kept.length != selection.length) unawaited(select(kept));
+    if (selection.isEmpty && tool != Tool.paint) tool = Tool.none;
+    notifyListeners();
+  }
+
+  // ---- Printer, filaments, profiles
+
+  Future<void> _presets(String method, [Json arguments = const {}]) => run(() async {
+    presets = Presets(await engine.call(method, arguments) as Json);
+    outdated = true;
+    _adoptScene(await engine.call('scene') as Json);
+  });
+
+  void _adoptScene(Json json) => _adopt(Scene(json));
+
+  Future<void> choosePrinter(String preset) async {
+    _chosen = true;
+    await _presets('printer.select', {'preset': preset});
+    await setPref('session', await engine.call('session'));
+    unawaited(engine.call('view.look', {'direction': 'iso'}));
+  }
+
+  Future<void> choosePrint(String preset) => _presets('print.select', {'preset': preset});
+  Future<void> choosePlate(String value) => _presets('plate.set', {'value': value});
+  Future<void> setFilaments(List<FilamentSlot> slots) => _presets('filaments.set', {
+    'slots': [for (final s in slots) s.toJson()],
+  });
+  Future<void> savePreset(String type, String name) => _presets('preset.save', {'type': type, 'name': name});
+  Future<void> discardPreset(String type) => _presets('preset.discard', {'type': type});
+  Future<void> deletePreset(String type, String name) => _presets('preset.delete', {'type': type, 'name': name});
+  Future<void> refreshPresets() => _presets('presets');
+
+  static const swatches = ['#FFFFFF', '#212121', '#E53935', '#1E88E5', '#43A047', '#FDD835', '#FB8C00', '#8E24AA', '#8D6E63', '#90A4AE'];
+
+  Future<void> addFilament() {
+    final used = presets.filaments.map((f) => formatColor(f.color)).toSet();
+    final color = swatches.firstWhere((c) => !used.contains(c), orElse: () => swatches.first);
+    return setFilaments([...presets.filaments, presets.filaments.last.copyWith(color: parseColor(color))]);
+  }
+
+  // ---- Plate
+
+  Future<void> addFiles(List<PickedFile> files) => run(() async {
+    final added = <int>[];
+    for (final file in files) {
+      final empty = scene.isEmpty;
+      final Json reply;
+      try {
+        reply = await engine.call('model.add', {'path': file.path, 'name': file.name, 'settings': empty}) as Json;
+      } on EngineException catch (e) {
+        notify('${file.name} : ${e.message}', error: true);
+        continue;
+      }
+      if (empty) projectName = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
+      _adoptScene(reply['scene'] as Json);
+      added.addAll((reply['objects'] as List).cast<int>());
+      for (final note in reply['notes'] as List) {
+        notify(note == 'too-large' ? 'Le modèle est plus grand que le plateau : réduisez-le ou coupez-le.' : note as String);
+      }
+      if (reply['settings'] == true) {
+        presets = Presets(await engine.call('presets') as Json);
+        notify('Les réglages du fichier ont été repris.');
+      }
+    }
+    if (added.isEmpty) return;
+    show(Stage.prepare);
+    await select({
+      for (final o in scene.objects)
+        if (added.contains(o.id)) o.instances.first.id,
+    });
+    await engine.call('view.frame');
+  });
+
+  Future<void> addShape(String shape, String name) async {
+    if (!await edit('shape.add', {'shape': shape, 'name': name, 'size': 20})) return;
+    if (projectName.isEmpty) projectName = name;
+    await select({scene.objects.last.instances.first.id});
+    await engine.call('view.frame');
+  }
+
+  Future<void> newProject() async {
+    projectName = '';
+    show(Stage.prepare);
+    await edit('clear');
+    result = null;
+    preview = null;
+    notifyListeners();
+  }
+
+  Future<void> openProject(String path, String name) => run(() async {
+    final reply = await engine.call('project.open', {'path': path, 'name': name}) as Json;
+    presets = Presets(await engine.call('presets') as Json);
+    projectName = name;
+    result = null;
+    preview = null;
+    show(Stage.prepare);
+    _adoptScene(reply['scene'] as Json);
+    await engine.call('view.look', {'direction': 'iso'});
+  });
+
+  Directory get projects => Directory('${folders.data}/projects');
+
+  Future<bool> saveProject(String name) async {
+    final clean = name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), ' ').trim();
+    if (clean.isEmpty) return false;
+    final done = await run(() async {
+      await projects.create(recursive: true);
+      final path = '${projects.path}/$clean';
+      await engine.call('project.save', {'path': '$path.3mf.new.3mf'});
+      await File('$path.3mf.new.3mf').rename('$path.3mf');
+      await engine.call('view.snapshot', {'path': '$path.png', 'width': 480, 'height': 360});
+      projectName = clean;
+      notify('Projet « $clean » enregistré.');
+      return true;
+    });
+    return done ?? false;
+  }
+
+  /// Writes a file in the cache, ready to be shared or saved elsewhere.
+  Future<String?> export(String method, String extension, [Json arguments = const {}]) => run(() async {
+    final path = '${folders.cache}/export.$extension';
+    await engine.call(method, {...arguments, 'path': path});
+    return path;
+  });
+
+  Future<void> undo() => edit('undo');
+  Future<void> redo() => edit('redo');
+
+  // ---- Selection and tools
+
+  List<SceneObject> get selectedObjects => [
+    for (final o in scene.objects)
+      if (o.instances.any((i) => selection.contains(i.id))) o,
+  ];
+  List<SceneInstance> get selectedInstances => [
+    for (final i in scene.instances)
+      if (selection.contains(i.id)) i,
+  ];
+
+  Future<void> select(Set<int> instances) async {
+    selection = instances;
+    if (selection.isEmpty && tool != Tool.paint) await _setTool(Tool.none);
+    notifyListeners();
+    await engine.call('view.select', {'instances': instances.toList()});
+  }
+
+  Future<void> selectAll() => select({for (final i in scene.instances) i.id});
+
+  Json get target => {'instances': selection.toList()};
+  Json get targetObjects => {
+    'objects': [for (final o in selectedObjects) o.id],
+  };
+
+  Future<void> setTool(Tool next) async {
+    await _setTool(next);
+    notifyListeners();
+  }
+
+  Future<void> _setTool(Tool next) async {
+    if (tool == Tool.cut && next != Tool.cut) unawaited(engine.call('view.cut'));
+    tool = next;
+  }
+
+  /// End of a drag on the plate.
+  Future<void> moveSelection(double dx, double dy) async {
+    await edit('move', {
+      ...target,
+      'delta': [dx, dy, 0],
+    });
+    view.drag(0, 0);
+  }
+
+  // ---- Painting
+
+  PaintKind? painting;
+  bool paintUndo = false, paintRedo = false;
+
+  void _paintState(dynamic json) {
+    paintUndo = (json as Json)['undo'] == true;
+    paintRedo = json['redo'] == true;
+    notifyListeners();
+  }
+
+  Future<void> startPainting(PaintKind kind) => run(() async {
+    final angle = kind == PaintKind.support ? 45 : 0;
+    final state = await engine.call('paint.begin', {'kind': kind.name, 'overhangAngle': angle});
+    painting = kind;
+    tool = Tool.paint;
+    _paintState(state);
+  });
+
+  Future<void> paint(String action, [Json arguments = const {}]) => run(() async => _paintState(await engine.call('paint.$action', arguments)));
+
+  /// Called after each stroke: the engine paints on its own thread.
+  Future<void> strokeDone() async {
+    paintUndo = true;
+    paintRedo = false;
+    notifyListeners();
+  }
+
+  Future<void> endPainting({bool keep = true}) async {
+    painting = null;
+    tool = Tool.none;
+    await edit('paint.end', {'keep': keep});
+    if (keep) unawaited(refreshPresets());
+  }
+
+  // ---- Slicing and preview
+
+  void show(Stage next) {
+    if (stage == next) return;
+    stage = next;
+    unawaited(engine.call('preview.show', {'on': next == Stage.preview}));
+    if (next == Stage.preview) unawaited(_setTool(Tool.none));
+    notifyListeners();
+  }
+
+  Future<bool> slice() async {
+    if (slicing) return false;
+    if (painting != null) await endPainting();
+    await remember();
+    slicing = true;
+    percent = 0;
+    step = '';
+    notifyListeners();
+    var told = -1;
+    final timer = Timer.periodic(const Duration(milliseconds: 120), (_) {
+      final now = engine.progress();
+      if (now.percent >= 0) percent = now.percent;
+      if (now.step.isNotEmpty) step = now.step;
+      if (percent != told) unawaited(device.working('Découpe en cours', told = percent));
+      notifyListeners();
+    });
+    final done = await run(() async {
+      final next = SliceResult(await engine.call('slice') as Json);
+      preview = PreviewInfo(await engine.call('preview.info') as Json);
+      result = next;
+      outdated = false;
+      return true;
+    });
+    timer.cancel();
+    slicing = false;
+    unawaited(device.working('', null));
+    if (done != true) {
+      // The engine dropped the previous G-code when it started.
+      result = null;
+      preview = null;
+    }
+    notifyListeners();
+    if (done == true) {
+      show(Stage.preview);
+      await engine.call('view.frame');
+    }
+    return done ?? false;
+  }
+
+  void cancelSlicing() => engine.cancel();
+
+  @override
+  void dispose() {
+    _notices.close();
+    super.dispose();
+  }
+}

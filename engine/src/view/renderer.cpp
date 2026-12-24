@@ -426,6 +426,8 @@ void Renderer::draw_bed(const Frame &frame, const Matrix4f &matrix)
         glDrawElements(GL_TRIANGLES, m_bed_model.count, GL_UNSIGNED_INT, nullptr);
     }
     glDepthMask(GL_FALSE);
+    // From above the plate is drawn first: painting it in order leaves nothing to depth precision.
+    if (!from_below) glDisable(GL_DEPTH_TEST);
     glEnable(GL_POLYGON_OFFSET_FILL);
     if (m_bed_plate.count > 0) {
         Matrix4f lowered = Matrix4f::Identity();
@@ -457,6 +459,7 @@ void Renderer::draw_bed(const Frame &frame, const Matrix4f &matrix)
     const float ink = frame.dark ? 1.f : 0.f, strength = from_below ? 0.4f : 1.f;
     draw_lines(m_bed_grid, matrix, ColorRGBA(ink, ink, ink, 0.07f * strength));
     draw_lines(m_bed_grid_bold, matrix, ColorRGBA(ink, ink, ink, 0.20f * strength));
+    glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     glBindVertexArray(0);
 }

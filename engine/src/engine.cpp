@@ -8,6 +8,7 @@
 
 #include "i18n.hpp"
 #include "libslic3r/Utils.hpp"
+#include "libslic3r/miniz_extension.hpp"
 #include "libslic3r_version.h"
 
 namespace fs = boost::filesystem;
@@ -135,6 +136,30 @@ sc_engine *sc_create(const char *resources, const char *data, const char *temp)
     }
     BOOST_LOG_TRIVIAL(fatal) << "Engine could not start: " << startup_error;
     return nullptr;
+}
+
+int sc_unpack(const char *zip, const char *folder)
+{
+    namespace fs = boost::filesystem;
+    mz_zip_archive archive;
+    mz_zip_zero_struct(&archive);
+    if (!Slic3r::open_zip_reader(&archive, zip)) return 0;
+    bool done = true;
+    try {
+        for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&archive) && done; ++i) {
+            mz_zip_archive_file_stat entry;
+            done = mz_zip_reader_file_stat(&archive, i, &entry) != 0;
+            const fs::path target = fs::path(folder) / entry.m_filename;
+            if (!done || entry.m_is_directory || target.string().find("..") != std::string::npos) continue;
+            fs::create_directories(target.parent_path());
+            done = mz_zip_reader_extract_to_file(&archive, i, target.string().c_str(), 0) != 0;
+        }
+    } catch (const std::exception &e) {
+        BOOST_LOG_TRIVIAL(error) << "Unpacking failed: " << e.what();
+        done = false;
+    }
+    Slic3r::close_zip_reader(&archive);
+    return done ? 1 : 0;
 }
 
 const char *sc_startup_error(void) { return startup_error.c_str(); }
