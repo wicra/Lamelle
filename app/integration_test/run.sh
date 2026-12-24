@@ -17,4 +17,8 @@ shots=$!
 flutter test integration_test/app_test.dart -d "$(adb devices | awk 'NR == 2 { print $1 }')"
 status=$?
 kill $shots $log 2>/dev/null
+if [ $status -ne 0 ]; then
+  echo "---- What the phone says"
+  grep -aE 'AndroidRuntime|FATAL|DEBUG  |libc  |flutter |slicer|lowmemorykiller|ANR in' "$out/logcat.txt" | tail -120
+fi
 exit $status
