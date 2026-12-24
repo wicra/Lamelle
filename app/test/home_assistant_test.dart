@@ -8,6 +8,13 @@ import 'fake_home_assistant.dart';
 
 Matcher refused(String text) => throwsA(isA<PrinterException>().having((e) => e.message, 'message', contains(text)));
 
+class _Trusting extends HttpOverrides {
+  _Trusting(this.context);
+  final SecurityContext context;
+  @override
+  HttpClient createHttpClient(SecurityContext? _) => super.createHttpClient(context);
+}
+
 void main() {
   late FakeHomeAssistant fake;
   late Uri url;
@@ -43,6 +50,33 @@ void main() {
       );
     await expectLater(HomeAssistant.find('127.0.0.1:${other.port}'), refused('pas Home Assistant'));
     await other.close(force: true);
+  });
+
+  test('follows a redirection, but never to an address without encryption', () async {
+    var target = '';
+    Future<void> redirect(HttpRequest r) => r.response.redirect(Uri.parse('$target/auth/providers'));
+    final plain = await HttpServer.bind('127.0.0.1', 0)
+      ..listen(redirect);
+    target = fake.url;
+    expect(await HomeAssistant.find('http://127.0.0.1:${plain.port}'), url);
+    await plain.close(force: true);
+
+    final made = await Process.run('openssl', [
+      ...'req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost'.split(' '),
+      ...['-keyout', '${folder.path}/key.pem', '-out', '${folder.path}/cert.pem'],
+    ]);
+    expect(made.exitCode, 0, reason: '${made.stderr}');
+    final keys = SecurityContext()
+      ..useCertificateChain('${folder.path}/cert.pem')
+      ..usePrivateKey('${folder.path}/key.pem');
+    final safe = await HttpServer.bindSecure('localhost', 0, keys)
+      ..listen(redirect);
+    await expectLater(HomeAssistant.find('https://localhost:${safe.port}'), refused('pas sûre'), reason: 'nobody vouches for this certificate');
+    final trusting = SecurityContext()..setTrustedCertificates('${folder.path}/cert.pem');
+    await HttpOverrides.runWithHttpOverrides(() async {
+      await expectLater(HomeAssistant.find('https://localhost:${safe.port}'), refused('pas sûre'), reason: 'it leads to http');
+    }, _Trusting(trusting));
+    await safe.close(force: true);
   });
 
   test('knows a home address, where encryption is unusual', () {

@@ -57,7 +57,11 @@ class HomeAssistant {
         'https://$text',
     ];
     // The most telling failure is the one to show.
-    const failures = [_unreachable, 'Le certificat de sécurité de ce serveur n’est pas valable.', 'Cette adresse répond, mais ce n’est pas Home Assistant.'];
+    const failures = [
+      _unreachable,
+      'La connexion à ce serveur n’est pas sûre : son certificat n’est pas valable, ou il n’en utilise pas.',
+      'Cette adresse répond, mais ce n’est pas Home Assistant.',
+    ];
     var failure = 0;
     for (final base in tries) {
       final http = _client(timeout);
@@ -65,7 +69,11 @@ class HomeAssistant {
         final request = await http.getUrl(Uri.parse('$base/auth/providers')).timeout(timeout);
         final response = await request.close().timeout(timeout);
         final body = await utf8.decodeStream(response).timeout(timeout);
-        final found = response.redirects.isEmpty ? request.uri : request.uri.resolveUri(response.redirects.last.location);
+        final found = response.redirects.fold(request.uri, (from, r) => from.resolveUri(r.location));
+        if (found.scheme != 'https' && request.uri.scheme == 'https') {
+          failure = 1; // the password would travel in clear
+          continue;
+        }
         if (response.statusCode == 200 && (jsonDecode(body) as Map).containsKey('providers')) return found.replace(path: '').removeFragment();
         failure = 2;
       } on HandshakeException {
