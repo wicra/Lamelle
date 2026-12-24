@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/state/printers.dart';
 
 import '../fake_centauri.dart';
+import '../fake_home_assistant.dart';
 import '../support.dart';
 
 void main() {
   LiveTestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null; // the stand-ins are real servers
   late Directory folder;
   setUp(() => folder = Directory.systemTemp.createTempSync('slicer'));
   tearDown(() => folder.deleteSync(recursive: true));
@@ -32,9 +34,9 @@ void main() {
     await phone.tap('Imprimer');
     await phone.shoot('60-no-printer');
     await phone.tap('Ajouter une imprimante');
+    await phone.shoot('61-add-printer');
     await phone.type('Adresse', '127.0.0.1');
     await phone.type('Code d’accès', 'faux');
-    await phone.shoot('61-add-printer');
     await tester.tap(find.text('Enregistrer'));
     await phone.until(() => find.text('Connexion impossible').evaluate().isNotEmpty);
     await phone.shoot('62-refused');
@@ -46,13 +48,14 @@ void main() {
     expect(studio.savedPrinters.single.name, 'Atelier');
 
     await phone.tap('Imprimer');
+    await phone.until(() => find.text('A1').evaluate().isNotEmpty);
     await phone.shoot('63-print');
     await phone.tap(find.byType(CheckboxListTile));
     printer.status = 1;
     await phone.tap(find.text('Envoyer et imprimer'));
     await phone.until(() => printer.commands.any((c) => c['method'] == 1020));
     expect(printer.pieces, isNotEmpty);
-    expect(printer.commands.lastWhere((c) => c['method'] == 1020)['params'].toString(), contains('slot_map'));
+    expect(printer.commands.lastWhere((c) => c['method'] == 1020)['params'].toString(), contains('slot_map: [{t: 0, canvas_id: 0, tray_id: '));
     printer.status = 2;
     await phone.until(() => find.text('42 %').evaluate().isNotEmpty);
     await phone.shoot('64-monitor');
@@ -61,6 +64,86 @@ void main() {
     await phone.shoot('65-stop');
     await phone.tap(find.widgetWithText(TextButton, 'Arrêter'));
     expect(printer.commands.map((c) => c['method']), containsAll([1021, 1022]));
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('prints through Home Assistant', (tester) async {
+    final home = FakeHomeAssistant();
+    await home.open();
+    addTearDown(home.close);
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await phone.tap(Icons.more_vert);
+    await phone.tap('Mes imprimantes');
+    await phone.tap('Ajouter');
+    await phone.tap('Par Home Assistant');
+    await phone.shoot('68-home-assistant');
+    await phone.type('Adresse de Home Assistant', home.url);
+    await phone.type('Identifiant', 'moi');
+    await phone.type('Mot de passe', 'faux');
+    await phone.show(find.text('Se connecter'));
+    await tester.tap(find.text('Se connecter'));
+    await phone.until(() => find.textContaining('refusé').evaluate().isNotEmpty);
+    await phone.shoot('69-refused');
+    await phone.type('Mot de passe', 'secret');
+    home.mfa = true;
+    await phone.show(find.text('Se connecter'));
+    await tester.tap(find.text('Se connecter'));
+    await phone.until(() => find.textContaining('vérification').evaluate().isNotEmpty);
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '123456');
+    await tester.tap(find.text('Valider'));
+    await phone.until(() => studio.savedPrinters.isNotEmpty);
+    await phone.shoot('70-printers');
+    final saved = File('${folder.path}/data/printers.json').readAsStringSync();
+    expect(saved, contains('refresh'));
+    expect(saved, isNot(contains('secret')));
+    expect(File('${folder.path}/data/app.json').readAsStringSync(), isNot(contains('refresh')));
+    await phone.back();
+
+    await phone.tap('Ajouter');
+    await phone.tap('Cube');
+    await phone.tap(Icons.close);
+    await phone.tap('Découper');
+    home.values.addAll({'sensor.current_status': 'printing', 'sensor.percent_complete': '68.0', 'sensor.ticks_remaining': '184.6'});
+    await phone.tap('Imprimer');
+    await phone.until(() => find.textContaining('en train d’imprimer').evaluate().isNotEmpty);
+    await phone.tap(find.byType(CheckboxListTile));
+    await phone.shoot('71-busy');
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Envoyer et imprimer')).enabled, isFalse);
+    Navigator.of(tester.element(find.byType(CheckboxListTile))).pop();
+    await phone.wait();
+    home.values['sensor.current_status'] = 'idle';
+    await phone.tap('Imprimer');
+    await phone.until(() => find.text('A4').evaluate().isNotEmpty);
+    await phone.tap('A4');
+    await phone.shoot('72-other-type');
+    expect(find.textContaining('contient du PETG'), findsOne);
+    await phone.tap('A2');
+    expect(find.textContaining('contient du'), findsNothing);
+    await phone.tap(find.byType(CheckboxListTile));
+    await phone.shoot('73-ready');
+    await phone.show(find.text('Envoyer et imprimer'));
+    await tester.tap(find.text('Envoyer et imprimer'));
+    await phone.until(() => home.calls.any((c) => c['service'] == 'start_print'));
+    expect('${home.calls.last['service_data']}', contains('tool_map: [{t: 0, tray: 1}]'));
+    home.change({
+      'sensor.current_status': 'printing',
+      'sensor.print_status': 'printing',
+      'sensor.percent_complete': '3.0',
+      'sensor.current_layer': '4',
+      'sensor.total_layers': '100',
+    });
+    await phone.until(() => find.text('3 %').evaluate().isNotEmpty);
+    await phone.shoot('74-monitor');
+    await phone.back();
+
+    await phone.tap(Icons.more_vert);
+    await phone.tap('Mes imprimantes');
+    await phone.tap(Icons.more_vert);
+    await phone.tap('Oublier');
+    await phone.tap(find.widgetWithText(TextButton, 'Oublier'));
+    await phone.until(() => home.revoked.isNotEmpty);
+    expect(studio.savedPrinters, isEmpty);
     await phone.stop();
   }, skip: noEngine != false);
 

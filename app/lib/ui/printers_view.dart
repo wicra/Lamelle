@@ -3,13 +3,15 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../engine/models.dart';
 import '../printer/centauri2.dart';
+import '../printer/home_assistant.dart';
 import '../printer/link.dart';
 import '../state/printers.dart';
 import '../state/studio.dart';
 import 'widgets.dart';
 
-/// The printers of the user on the local network.
+/// The printers of the user.
 class PrintersPage extends StatelessWidget {
   const PrintersPage({super.key});
 
@@ -38,7 +40,7 @@ class PrintersPage extends StatelessWidget {
                     ListTile(
                       leading: const Icon(Icons.print_outlined),
                       title: Text(p.name),
-                      subtitle: Text('${p.kind.label} · ${p.host}'),
+                      subtitle: Text('${p.kind.label} · ${p.place}'),
                       onTap: () => openPage<void>(context, MonitorPage(printer: p)),
                       trailing: PopupMenuButton<String>(
                         onSelected: (choice) async {
@@ -77,7 +79,9 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
   late PrinterKind _kind = _old?.kind ?? PrinterKind.centauri2;
   late final _name = TextEditingController(text: _old?.name);
   late final _host = TextEditingController(text: _old?.host);
-  late final _code = TextEditingController(text: _old?.code);
+  late final _code = TextEditingController(text: _old?.kind == PrinterKind.homeAssistant ? '' : _old?.code);
+  final _user = TextEditingController(), _password = TextEditingController();
+  late bool _byToken = _old?.longLived ?? false;
   String? _serial;
   List<({String host, String serial, String name})> _found = const [];
   bool _searching = false, _testing = false;
@@ -86,7 +90,7 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
   @override
   void initState() {
     super.initState();
-    if (_old == null) _search();
+    if (_old == null) unawaited(_search());
   }
 
   @override
@@ -94,6 +98,8 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
     _name.dispose();
     _host.dispose();
     _code.dispose();
+    _user.dispose();
+    _password.dispose();
     super.dispose();
   }
 
@@ -108,7 +114,79 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
     }
   }
 
+  Future<void> _keep(SavedPrinter printer) async {
+    final list = _studio.savedPrinters;
+    if (widget.index == null) {
+      list.add(printer);
+    } else {
+      list[widget.index!] = printer;
+    }
+    await _studio.savePrinters(list);
+    if (mounted) Navigator.pop(context);
+  }
+
+  /// Opens a session, then lets the user choose among the printers that Home Assistant knows.
+  Future<void> _signIn() async {
+    final old = _old?.kind == PrinterKind.homeAssistant ? _old : null;
+    final name = _name.text.trim(), user = _user.text.trim(), token = _code.text.trim();
+    final nothing = _byToken ? token.isEmpty : user.isEmpty && _password.text.isEmpty;
+    // Only another name.
+    if (old != null && nothing && _host.text.trim() == old.host) return _keep(old.renamed(name.isEmpty ? old.name : name));
+    if (nothing) return setState(() => _error = _byToken ? 'Collez votre jeton.' : 'Indiquez votre identifiant et votre mot de passe.');
+    setState(() {
+      _testing = true;
+      _error = null;
+    });
+    HomeAssistant? server;
+    try {
+      final url = await HomeAssistant.find(_host.text);
+      final access = _byToken
+          ? HomeAssistantAccess(token: token, longLived: true)
+          : await HomeAssistant.signIn(
+              url,
+              user,
+              _password.text,
+              () async => mounted ? askText(context, 'Code de vérification en deux étapes', action: 'Valider') : null,
+            );
+      server = HomeAssistant(url, access);
+      final found = await server.printers();
+      if (!mounted) return;
+      if (found.isEmpty) {
+        throw const PrinterException('Aucune imprimante Elegoo dans ce Home Assistant. Il lui faut l’intégration « Elegoo Printer », à installer avec HACS.');
+      }
+      final chosen = found.length == 1
+          ? found.single
+          : await showDialog<({String entry, String name})>(
+              context: context,
+              builder: (context) => SimpleDialog(
+                title: const Text('Quelle imprimante ?'),
+                children: [for (final p in found) SimpleDialogOption(onPressed: () => Navigator.pop(context, p), child: Text(p.name))],
+              ),
+            );
+      if (chosen == null) throw const PrinterException('Choisissez une imprimante.');
+      await _keep(
+        SavedPrinter(
+          kind: PrinterKind.homeAssistant,
+          name: name.isEmpty ? chosen.name : name,
+          host: '$url',
+          code: access.token,
+          serial: chosen.entry,
+          longLived: access.longLived,
+        ),
+      );
+      _studio.notify('« ${name.isEmpty ? chosen.name : name} » est reliée par Home Assistant.');
+    } on PrinterException catch (e) {
+      // A session that no printer uses is not left open.
+      unawaited(server?.signOut());
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      unawaited(server?.close());
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
   Future<void> _save() async {
+    if (_kind == PrinterKind.homeAssistant) return _signIn();
     final host = _host.text.trim().replaceFirst(RegExp('^https?://'), '').replaceAll('/', '');
     if (host.isEmpty) return setState(() => _error = 'Indiquez l’adresse de l’imprimante.');
     final printer = SavedPrinter(
@@ -134,14 +212,7 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
       unawaited(link.close());
       if (mounted) setState(() => _testing = false);
     }
-    final list = _studio.savedPrinters;
-    if (widget.index == null) {
-      list.add(printer);
-    } else {
-      list[widget.index!] = printer;
-    }
-    await _studio.savePrinters(list);
-    if (mounted) Navigator.pop(context);
+    await _keep(printer);
   }
 
   @override
@@ -151,18 +222,25 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          SegmentedButton<PrinterKind>(
-            showSelectedIcon: false,
-            segments: [
-              for (final kind in PrinterKind.values)
-                ButtonSegment(
-                  value: kind,
-                  label: Text(kind.label, textAlign: TextAlign.center),
-                ),
-            ],
-            selected: {_kind},
-            onSelectionChanged: (value) => setState(() => _kind = value.first),
-          ),
+          // The way to reach a printer does not change afterwards.
+          if (_old == null)
+            RadioGroup<PrinterKind>(
+              groupValue: _kind,
+              onChanged: (value) => setState(() {
+                _kind = value!;
+                _error = null;
+              }),
+              child: Column(
+                children: [
+                  for (final (kind, title, text) in const [
+                    (PrinterKind.centauri2, 'Centauri 2 ou Carbon 2, en Wi-Fi', 'Directement, sur le même réseau que le téléphone.'),
+                    (PrinterKind.homeAssistant, 'Par Home Assistant', 'De partout, même hors de chez vous, avec l’intégration Elegoo.'),
+                    (PrinterKind.klipper, 'Klipper', 'Neptune 4 et autres imprimantes avec Moonraker.'),
+                  ])
+                    RadioListTile<PrinterKind>(contentPadding: EdgeInsets.zero, value: kind, title: Text(title), subtitle: Text(text)),
+                ],
+              ),
+            ),
           const SizedBox(height: 16),
           if (_kind == PrinterKind.centauri2) ...[
             const Text('Sur l’écran de l’imprimante, ouvrez Réglages puis Réseau et activez le mode « LAN uniquement ». Notez le code d’accès.'),
@@ -195,9 +273,13 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
             keyboardType: TextInputType.url,
             autocorrect: false,
             onChanged: (_) => _serial = null,
-            decoration: const InputDecoration(labelText: 'Adresse', hintText: '192.168.1.42'),
+            decoration: InputDecoration(
+              labelText: _kind == PrinterKind.homeAssistant ? 'Adresse de Home Assistant' : 'Adresse',
+              hintText: _kind == PrinterKind.homeAssistant ? 'https://maison.exemple.fr' : '192.168.1.42',
+            ),
           ),
           const SizedBox(height: 12),
+          if (_kind == PrinterKind.homeAssistant) ..._account(),
           if (_kind == PrinterKind.centauri2) ...[
             TextField(
               controller: _code,
@@ -216,11 +298,60 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
               child: Text(_error!, style: TextStyle(color: context.colors.error)),
             ),
           const SizedBox(height: 20),
-          FilledButton(onPressed: _testing ? null : _save, child: Text(_testing ? 'Connexion…' : 'Enregistrer')),
+          FilledButton(
+            onPressed: _testing ? null : _save,
+            child: Text(_testing ? 'Connexion…' : (_kind == PrinterKind.homeAssistant && _old == null ? 'Se connecter' : 'Enregistrer')),
+          ),
         ],
       ),
     ),
   );
+
+  List<Widget> _account() => [
+    if (_old != null) ...[const Text('À remplir seulement pour vous reconnecter.'), const SizedBox(height: 12)],
+    if (_byToken) ...[
+      TextField(
+        controller: _code,
+        autocorrect: false,
+        obscureText: true,
+        decoration: const InputDecoration(labelText: 'Jeton d’accès'),
+      ),
+      const SizedBox(height: 6),
+      const Text('Dans Home Assistant : votre profil, onglet Sécurité, « Jetons d’accès de longue durée ».'),
+    ] else
+      AutofillGroup(
+        child: Column(
+          children: [
+            TextField(
+              controller: _user,
+              autocorrect: false,
+              autofillHints: const [AutofillHints.username],
+              decoration: const InputDecoration(labelText: 'Identifiant'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _password,
+              autocorrect: false,
+              obscureText: true,
+              autofillHints: const [AutofillHints.password],
+              decoration: const InputDecoration(
+                labelText: 'Mot de passe',
+                helperText: 'Envoyé seulement à votre Home Assistant, et jamais gardé.',
+                helperMaxLines: 3,
+              ),
+            ),
+          ],
+        ),
+      ),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        onPressed: () => setState(() => _byToken = !_byToken),
+        child: Text(_byToken ? 'Utiliser mon mot de passe' : 'Utiliser un jeton à la place'),
+      ),
+    ),
+    const SizedBox(height: 4),
+  ];
 }
 
 /// Follows a print, with its controls.
@@ -320,7 +451,7 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Row(
                   children: [
-                    Icon(Icons.wifi_off, color: context.colors.error),
+                    Icon(Icons.cloud_off, color: context.colors.error),
                     const SizedBox(width: 12),
                     Expanded(child: Text(_error!)),
                   ],
@@ -439,25 +570,80 @@ class _PrintSheetState extends State<PrintSheet> {
   ];
   int _printer = 0;
   bool _level = true, _empty = false;
-  late final Map<int, int> _trays = {for (final (i, f) in _studio.result!.filaments.indexed) f.slot: i % 4};
+
+  /// What the chosen printer said.
+  PrinterLink? _link;
+  PrinterStatus? _status;
+  List<Tray> _changer = const [];
+
+  late final List<int> _slots = [for (final f in _studio.result!.filaments) f.slot];
+
+  /// Tray of each filament.
+  late Map<int, int> _trays = _usual;
+  Map<int, int> get _usual => {
+    if (_slots.length > 1)
+      for (final (i, slot) in _slots.indexed) slot: i % 4,
+  };
+
+  bool _sending = false;
   double? _progress;
   String? _error;
 
+  @override
+  void initState() {
+    super.initState();
+    if (_printers.isNotEmpty) unawaited(_look());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_link?.close());
+    super.dispose();
+  }
+
+  /// Asks the printer what it does, and which filaments it holds.
+  Future<void> _look() async {
+    unawaited(_link?.close());
+    final link = _printers[_printer].connect();
+    setState(() {
+      _link = link;
+      _status = null;
+      _changer = const [];
+      _error = null;
+    });
+    try {
+      final status = await link.status();
+      final trays = await link.trays();
+      if (!mounted || link != _link) return;
+      setState(() {
+        _status = status;
+        _changer = trays.every((t) => t.isEmpty) ? const [] : trays;
+        _trays = _changer.isEmpty
+            ? _usual
+            : matchTrays({for (final slot in _slots) slot: (type: _filament(slot).type, rgb: _filament(slot).color.toARGB32() & 0xFFFFFF)}, _changer);
+      });
+    } on PrinterException catch (e) {
+      if (mounted && link == _link) setState(() => _error = e.message);
+    }
+  }
+
+  FilamentSlot _filament(int slot) => _studio.presets.filaments[slot];
+
   Future<void> _send({required bool start}) async {
     setState(() {
+      _sending = true;
       _progress = 0;
       _error = null;
     });
     final printer = _printers[_printer];
-    final link = printer.connect();
     try {
       await sendToPrinter(
-        link,
+        _link!,
         File(_studio.result!.path),
         printerFileName(_studio.result!.name),
         start: start,
         levelBed: _level,
-        trays: _trays.length > 1 ? _trays : const {},
+        trays: _trays,
         progress: (part) {
           if (mounted) setState(() => _progress = part);
         },
@@ -483,12 +669,32 @@ class _PrintSheetState extends State<PrintSheet> {
       if (mounted) {
         setState(() {
           _error = e.message;
-          _progress = null;
+          _sending = false;
         });
       }
-    } finally {
-      unawaited(link.close());
     }
+  }
+
+  /// Why the print cannot start now, if so.
+  String? get _obstacle {
+    final status = _status;
+    if (status == null) return '';
+    if (status.state != PrinterState.idle) {
+      final details = [
+        if (status.progress != null && status.state == PrinterState.printing) '${status.progress!.floor()} %',
+        if (status.remaining != null && status.state == PrinterState.printing) 'encore ${formatDuration(status.remaining!)}',
+      ].join(', ');
+      return 'L’imprimante est ${switch (status.state) {
+        PrinterState.printing => 'en train d’imprimer',
+        PrinterState.paused => 'en pause',
+        PrinterState.error => 'en erreur',
+        _ => 'occupée',
+      }}${details.isEmpty ? '' : ' ($details)'}. L’envoi sera possible quand elle aura fini.';
+    }
+    for (final slot in _changer.isEmpty ? const <int>[] : _slots) {
+      if (!_trays.containsKey(slot)) return 'Aucun emplacement ne contient de ${_filament(slot).type}. Changez la bobine, ou choisissez vous-même.';
+    }
+    return null;
   }
 
   @override
@@ -514,76 +720,146 @@ class _PrintSheetState extends State<PrintSheet> {
         ),
       );
     }
-    final colors = _studio.presets.filaments;
-    final sending = _progress != null;
+    final obstacle = _obstacle;
     return ListView(
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       children: [
         RadioGroup<int>(
           groupValue: _printer,
-          onChanged: (value) => setState(() => _printer = value ?? 0),
+          onChanged: (value) {
+            if (_sending || value == null || value == _printer) return;
+            _printer = value;
+            _look();
+          },
           child: Column(
             children: [
               for (final (i, p) in _printers.indexed)
-                RadioListTile<int>(contentPadding: EdgeInsets.zero, value: i, title: Text(p.name), subtitle: Text(p.host)),
+                RadioListTile<int>(
+                  contentPadding: EdgeInsets.zero,
+                  value: i,
+                  title: Text(p.name),
+                  subtitle: Text(p.kind == PrinterKind.homeAssistant ? 'par Home Assistant' : p.host),
+                ),
             ],
           ),
         ),
-        if (_trays.length > 1) ...[
-          const Text('Emplacement de chaque filament dans le chargeur'),
-          for (final slot in _trays.keys)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                children: [
-                  FilamentDot(color: colors[slot].color, label: '${slot + 1}'),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: SegmentedButton<int>(
-                      showSelectedIcon: false,
-                      segments: [for (var tray = 0; tray < 4; tray++) ButtonSegment(value: tray, label: Text('${tray + 1}'))],
-                      selected: {_trays[slot]!},
-                      onSelectionChanged: (value) => setState(() => _trays[slot] = value.first),
-                    ),
-                  ),
-                ],
-              ),
+        if (_status == null && _error == null)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                SizedBox(width: 12),
+                Text('Lecture de l’imprimante…'),
+              ],
             ),
-        ],
+          ),
+        if (_status != null) ..._changerPart(),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Mesurer le plateau avant'),
           value: _level,
-          onChanged: sending ? null : (value) => setState(() => _level = value),
+          onChanged: _sending ? null : (value) => setState(() => _level = value),
         ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Le plateau de l’imprimante est vide'),
           value: _empty,
-          onChanged: sending ? null : (value) => setState(() => _empty = value ?? false),
+          onChanged: _sending ? null : (value) => setState(() => _empty = value ?? false),
         ),
-        if (_error != null)
+        if (_error ?? (obstacle?.isEmpty ?? true ? null : obstacle) case final String text)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: Text(_error!, style: TextStyle(color: context.colors.error)),
+            child: Text(text, style: TextStyle(color: _error != null ? context.colors.error : context.colors.onSurfaceVariant)),
           ),
-        if (sending)
+        if (_sending)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Column(
               children: [
                 LinearProgressIndicator(value: _progress, minHeight: 8, borderRadius: BorderRadius.circular(4)),
                 const SizedBox(height: 8),
-                Text('Envoi… ${(_progress! * 100).round()} %'),
+                Text(_progress == null ? 'L’imprimante reçoit le fichier…' : 'Envoi… ${(_progress! * 100).round()} %'),
               ],
             ),
           )
+        else if (_status == null && _error != null)
+          FilledButton.icon(onPressed: _look, icon: const Icon(Icons.refresh), label: const Text('Réessayer'))
         else ...[
-          FilledButton.icon(onPressed: _empty ? () => _send(start: true) : null, icon: const Icon(Icons.play_arrow), label: const Text('Envoyer et imprimer')),
-          TextButton(onPressed: () => _send(start: false), child: const Text('Envoyer sans lancer')),
+          FilledButton.icon(
+            onPressed: _empty && obstacle == null ? () => _send(start: true) : null,
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('Envoyer et imprimer'),
+          ),
+          TextButton(onPressed: _status?.state == PrinterState.idle ? () => _send(start: false) : null, child: const Text('Envoyer sans lancer')),
         ],
       ],
+    );
+  }
+
+  /// Which place of the changer each filament comes from.
+  List<Widget> _changerPart() {
+    if (_changer.isEmpty && _slots.length < 2) return const [];
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(_slots.length > 1 ? 'Emplacement de chaque filament' : 'Emplacement du filament', style: context.texts.titleSmall),
+      ),
+      for (final slot in _slots) ...[
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              FilamentDot(color: _filament(slot).color, label: '${slot + 1}'),
+              const SizedBox(width: 6),
+              Icon(Icons.arrow_forward, size: 18, color: context.colors.onSurfaceVariant),
+              for (var i = 0; i < (_changer.isEmpty ? 4 : _changer.length); i++) Expanded(child: _place(slot, i)),
+            ],
+          ),
+        ),
+        if (_trays[slot] case final int tray when _changer.isNotEmpty && !_changer[tray].suits(_filament(slot).type))
+          Text(
+            _changer[tray].isEmpty
+                ? 'L’emplacement A${tray + 1} est vide.'
+                : 'L’emplacement A${tray + 1} contient du ${_changer[tray].type}, et ce plateau est découpé pour du ${_filament(slot).type}.',
+            style: TextStyle(color: context.colors.error),
+          ),
+      ],
+    ];
+  }
+
+  Widget _place(int slot, int i) {
+    final tray = i < _changer.length ? _changer[i] : null;
+    final chosen = _trays[slot] == i;
+    final empty = tray?.isEmpty ?? false;
+    return Semantics(
+      button: true,
+      selected: chosen,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: _sending ? null : () => setState(() => _trays = {..._trays, slot: i}),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: [
+              FilamentDot(
+                size: 40,
+                label: 'A${i + 1}',
+                selected: chosen,
+                color: tray?.rgb == null ? context.colors.surfaceContainerHigh : Color(0xFF000000 | tray!.rgb!),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                tray == null ? '' : (empty ? 'vide' : (tray.type.isEmpty ? tray.name : tray.type)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.texts.bodySmall?.copyWith(fontWeight: chosen ? FontWeight.w700 : null),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

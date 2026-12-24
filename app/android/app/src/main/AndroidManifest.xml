@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- The printer, on the local network. -->
+    <!-- The printer, on the local network or through the Home Assistant of the user. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Slicing goes on while the phone is locked. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -11,6 +11,8 @@
     <application
         android:name="${applicationName}"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="Strate"
         android:largeHeap="true">

@@ -106,6 +106,9 @@ class Studio extends ChangeNotifier {
   // ---- Start and end
 
   File get _prefsFile => File('${folders.data}/app.json');
+
+  /// Apart from the rest: it holds the keys of the printers, and stays out of the backups of the phone.
+  File get _printersFile => File('${folders.data}/printers.json');
   String get _autosave => '${folders.data}/current.3mf';
 
   Future<void> open() async {
@@ -113,6 +116,11 @@ class Studio extends ChangeNotifier {
       prefs = jsonDecode(await _prefsFile.readAsString()) as Json;
     } catch (_) {
       prefs = {};
+    }
+    try {
+      printerData = (jsonDecode(await _printersFile.readAsString()) as List).cast();
+    } catch (_) {
+      printerData = const [];
     }
     await engine.call('language', {'code': prefs['language'] ?? 'fr'});
     await engine.call('view.theme', {'dark': dark});
@@ -169,10 +177,20 @@ class Studio extends ChangeNotifier {
     await _writePrefs();
   }
 
-  Future<void> _writePrefs() async {
-    final next = File('${_prefsFile.path}.new');
-    await next.writeAsString(jsonEncode(prefs), flush: true);
-    await next.rename(_prefsFile.path);
+  Future<void> _writePrefs() => _write(_prefsFile, prefs);
+
+  static Future<void> _write(File file, Object? json) async {
+    final next = File('${file.path}.new');
+    await next.writeAsString(jsonEncode(json), flush: true);
+    await next.rename(file.path);
+  }
+
+  /// The printers of the user, see `printers.dart`.
+  List<Json> printerData = const [];
+  Future<void> writePrinters(List<Json> list) async {
+    printerData = list;
+    notifyListeners();
+    await _write(_printersFile, list);
   }
 
   Future<void> setDark(bool value) async {

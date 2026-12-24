@@ -9,17 +9,18 @@ lay flat / copy / cut / arrange / auto-orient / repair / variable layers, painte
 surface, raised or carved text, parts and modifiers, settings per object, every setting of the desktop with search and user profiles, up to 16
 filaments, test prints to calibrate a filament (temperature, flow, pressure advance, retraction, maximum flow), layer
 preview with G-code, 3MF projects, G-code export, sending and following a print on the local network
-(Centauri 2 and Klipper/Moonraker), slicing with the screen off, light and dark themes, tablets.
+(Centauri 2, Centauri Carbon 2, Klipper/Moonraker) or from anywhere through Home Assistant, choice of the tray of each filament, slicing with the screen off, light and dark themes, tablets.
 
 **Does not:** STEP files, the first Centauri Carbon over the network, iOS (needs a Mac to build).
 
-**Never tried on a real printer yet:** the Centauri 2 link follows ELEGOO's published client code and is tested against a
-stand-in (`test/fake_centauri.dart`).
+**Checked how far:** the links to the printer are tested against stand-ins (`test/fake_*.dart`), and were tried by hand against
+the simulated Centauri Carbon 2 of [elegoo-homeassistant](https://github.com/danielcherubini/elegoo-homeassistant), directly and
+through a real Home Assistant. No print was started on a real printer yet.
 
 ## Get the APK
 
-The `app` GitHub workflow builds it: artifact `slicer-apk` (arm64, Android 9 or later). It also runs the app on an
-emulated phone: artifact `emulator` has the pictures and the log.
+From the releases of the repository, or from the artifact `slicer-apk` of the `app` workflow for the last commit (arm64, Android 9
+or later). The workflow also runs the app on an emulated phone: artifact `emulator` has the pictures and the log.
 
 ## Develop on Linux
 
@@ -48,11 +49,14 @@ For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) i
 | `lib/state/studio.dart` | State of the app: plate, presets, slicing, projects. Every action goes through `run` / `edit`. |
 | `lib/state/` | `settings.dart` (one preset or object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers). |
 | `lib/ui/` | Screens. `home.dart` is the plate; `plate_view.dart` turns fingers into camera, moves and paint. |
-| `lib/printer/` | `PrinterLink` port, with `centauri2.dart` (MQTT + HTTP) and `moonraker.dart`. |
+| `lib/printer/` | `PrinterLink` port, with `centauri2.dart` (MQTT + HTTP), `moonraker.dart` and `home_assistant.dart` (Elegoo integration, needs its actions `upload_gcode` and `start_print`). |
 | `lib/platform.dart` | `Device` port: files, sharing, texture, notification. Android side in `MainActivity.kt`, channel `slicer/device`. |
 | `test/support.dart` | `Phone`: drives the whole app in a test. |
 
-## Before publishing it
+## Signing
 
-The CI signs with a throwaway key kept in its cache. For a store, create a private key and give it to the build as a
-GitHub secret; the applicationId is in `android/app/build.gradle.kts`.
+An APK only updates one signed with the same key. The workflow takes it from the secret `SIGNING_KEY` (a keystore in base64, alias
+`androiddebugkey`, password `android`), or else makes one and keeps it in its cache, which GitHub empties after a week without a build:
+the app must then be uninstalled before the next version. The applicationId is in `android/app/build.gradle.kts`.
+
+Keys of printers and of Home Assistant are in `printers.json`, apart from the other preferences and out of the backups of Android.

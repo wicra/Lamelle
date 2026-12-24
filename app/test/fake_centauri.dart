@@ -11,6 +11,7 @@ typedef Json = Map<String, dynamic>;
 class FakeCentauri {
   int status = 1, startError = 0, uploadError = 0;
   String register = 'ok';
+  bool canvas = true;
   final commands = <Json>[];
   final pieces = <({String range, String md5, String token, String name, Uint8List body, int connection})>[];
   late ServerSocket mqtt, web;
@@ -106,7 +107,25 @@ class FakeCentauri {
               commands.add(message);
               publish('elegoo/SN1/${topic[2]}/api_response', {
                 'id': message['id'],
-                'result': message['method'] == 1002
+                'result': message['method'] == 2005
+                    ? {
+                        'error_code': 0,
+                        'canvas_info': {
+                          'canvas_list': [
+                            {
+                              'canvas_id': 0,
+                              'connected': canvas ? 1 : 0,
+                              'tray_list': [
+                                {'tray_id': 0, 'filament_type': 'PLA', 'filament_name': 'PLA', 'filament_color': '#2850DF'},
+                                {'tray_id': 1, 'filament_type': 'PETG', 'filament_name': 'PETG', 'filament_color': '#FFFFFF'},
+                                {'tray_id': 2, 'filament_type': '?', 'filament_name': '——', 'filament_color': ''},
+                                {'tray_id': 3, 'filament_type': 'PLA', 'filament_name': 'PLA Silk', 'filament_color': '#101010'},
+                              ],
+                            },
+                          ],
+                        },
+                      }
+                    : message['method'] == 1002
                     ? {
                         'error_code': 0,
                         'machine_status': {'status': status, 'sub_status': 0, 'progress': 42},

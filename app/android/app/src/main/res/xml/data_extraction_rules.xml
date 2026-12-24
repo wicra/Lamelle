@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- printers.json holds the keys of the printers and of Home Assistant. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="printers.json" />
+        <exclude domain="file" path="printers.json.new" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="printers.json.new" />
+    </device-transfer>
+</data-extraction-rules>

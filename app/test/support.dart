@@ -188,6 +188,12 @@ class Phone {
     await wait();
   }
 
+  /// Brings something already built, but out of sight, on the screen.
+  Future<void> show(Finder finder) async {
+    await tester.ensureVisible(finder);
+    await wait();
+  }
+
   Future<void> back() async {
     await tester.binding.handlePopRoute();
     await wait();

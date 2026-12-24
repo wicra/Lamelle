@@ -325,10 +325,10 @@ Future<String?> askText(BuildContext context, String title, {String initial = ''
 
 String formatDuration(Duration d) {
   final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
-  if (h >= 24) return '${h ~/ 24} j ${h % 24} h';
-  if (h > 0) return '$h h ${m.toString().padLeft(2, '0')}';
-  if (m > 0) return m < 10 && s > 0 ? '$m min $s s' : '$m min';
-  return '$s s';
+  if (h >= 24) return '${h ~/ 24}\u00A0j\u00A0${h % 24}\u00A0h';
+  if (h > 0) return '$h\u00A0h\u00A0${m.toString().padLeft(2, '0')}';
+  if (m > 0) return m < 10 && s > 0 ? '$m\u00A0min\u00A0$s\u00A0s' : '$m\u00A0min';
+  return '$s\u00A0s';
 }
 
 String formatNumber(double v, [int digits = 1]) {

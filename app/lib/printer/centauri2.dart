@@ -32,7 +32,7 @@ class Centauri2 implements PrinterLink {
   final int mqttPort, httpPort, searchPort;
   final Duration timeout;
 
-  static const _status = 1002, _start = 1020, _pause = 1021, _stop = 1022, _resume = 1023;
+  static const _status = 1002, _start = 1020, _pause = 1021, _stop = 1022, _resume = 1023, _canvas = 2005;
   static const _busy = 1009;
   static const _pausedStates = {2501, 2502, 2505};
 
@@ -199,6 +199,22 @@ class Centauri2 implements PrinterLink {
     return read(result);
   }
 
+  /// The Canvas, Elegoo's filament changer.
+  static List<Tray> readTrays(Map<String, dynamic> json) {
+    final info = json['canvas_info'];
+    final units = info is Map ? info['canvas_list'] : null;
+    // The printer puts a dash or a question mark where it knows nothing.
+    String text(dynamic v) => v is String && !v.startsWith('—') && v != '?' ? v : '';
+    return [
+      for (final unit in units is List ? units.whereType<Map>().where((u) => u['connected'] == 1 || u['connected'] == true).take(1) : const <Map>[])
+        for (final tray in (unit['tray_list'] as List? ?? const []).whereType<Map>())
+          Tray(name: text(tray['filament_name']), type: text(tray['filament_type']), color: text(tray['filament_color'])),
+    ];
+  }
+
+  @override
+  Future<List<Tray>> trays() async => readTrays(await _request(_canvas));
+
   @override
   Future<void> start(String name, {required bool levelBed, Map<int, int> trays = const {}}) => _request(_start, {
     'storage_media': 'local',
@@ -226,7 +242,7 @@ class Centauri2 implements PrinterLink {
   /// Pieces of 1 MB on one connection, never sent twice: the printer refuses a new connection per
   /// piece, and a repeated piece damages the file.
   @override
-  Future<void> upload(File file, String name, void Function(double part) progress) async {
+  Future<void> upload(File file, String name, void Function(double? part) progress) async {
     final size = await file.length();
     if (size == 0) throw const PrinterException('Le fichier est vide.');
     final digest = (await md5.bind(file.openRead()).first).toString();

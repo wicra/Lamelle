@@ -1,0 +1,172 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:slicer_mobile/printer/home_assistant.dart';
+import 'package:slicer_mobile/printer/link.dart';
+
+import 'fake_home_assistant.dart';
+
+Matcher refused(String text) => throwsA(isA<PrinterException>().having((e) => e.message, 'message', contains(text)));
+
+void main() {
+  late FakeHomeAssistant fake;
+  late Uri url;
+  late HomeAssistant server;
+  late HomeAssistantPrinter link;
+  late Directory folder;
+  Future<String?> noCode() async => fail('No code was needed');
+
+  setUp(() async {
+    folder = Directory.systemTemp.createTempSync('ha');
+    fake = FakeHomeAssistant();
+    await fake.open();
+    url = Uri.parse(fake.url);
+    server = HomeAssistant(url, const HomeAssistantAccess(token: 'refresh'), timeout: const Duration(seconds: 2));
+    link = HomeAssistantPrinter(server: server, entry: 'entry1');
+  });
+  tearDown(() async {
+    await server.close();
+    await fake.close();
+    folder.deleteSync(recursive: true);
+  });
+
+  test('finds the server from what the user types', () async {
+    expect(await HomeAssistant.find(' 127.0.0.1:${url.port}/lovelace/0 '), url);
+    expect(await HomeAssistant.find('${fake.url}/'), url);
+    await expectLater(HomeAssistant.find(''), refused('Indiquez'));
+    await expectLater(HomeAssistant.find('127.0.0.1:1'), refused('ne répond pas'));
+    final other = await HttpServer.bind('127.0.0.1', 0)
+      ..listen(
+        (r) => r.response
+          ..write('hello')
+          ..close(),
+      );
+    await expectLater(HomeAssistant.find('127.0.0.1:${other.port}'), refused('pas Home Assistant'));
+    await other.close(force: true);
+  });
+
+  test('knows a home address, where encryption is unusual', () {
+    for (final host in ['homeassistant.local', 'homeassistant', '192.168.1.4', '10.0.0.2', '172.20.1.1', '100.100.1.1', '127.0.0.1', 'fd00::1']) {
+      expect(HomeAssistant.isLocal(host), isTrue, reason: host);
+    }
+    for (final host in ['maison.exemple.fr', '172.40.1.1', '8.8.8.8', '2001:db8::1']) {
+      expect(HomeAssistant.isLocal(host), isFalse, reason: host);
+    }
+  });
+
+  test('signs in, also with a code, and signs out', () async {
+    await expectLater(HomeAssistant.signIn(url, 'moi', 'faux', noCode), refused('refusé'));
+    expect((await HomeAssistant.signIn(url, 'moi', 'secret', noCode)).token, 'refresh');
+    fake.mfa = true;
+    final codes = ['000000', '123 456'];
+    expect((await HomeAssistant.signIn(url, 'moi', 'secret', () async => codes.removeAt(0))).token, 'refresh');
+    expect(codes, isEmpty, reason: 'a wrong code is asked again');
+    await expectLater(HomeAssistant.signIn(url, 'moi', 'secret', () async => null), refused('annulée'));
+    expect(await server.printers(), [(entry: 'entry1', name: 'Centauri 2')]);
+    await server.signOut();
+    expect(fake.revoked, ['refresh']);
+    await server.close();
+    await expectLater(HomeAssistant(url, const HomeAssistantAccess(token: 'refresh')).printers(), refused('Reconnectez-vous'));
+  });
+
+  test('a token made by the user is used as it is, and never revoked', () async {
+    final mine = HomeAssistant(url, const HomeAssistantAccess(token: 'long', longLived: true));
+    expect(await mine.printers(), hasLength(1));
+    await mine.signOut();
+    expect(fake.revoked, isEmpty);
+    await mine.close();
+    final wrong = HomeAssistant(url, const HomeAssistantAccess(token: 'other', longLived: true));
+    await expectLater(wrong.printers(), refused('Reconnectez-vous'));
+  });
+
+  test('follows the printer', () async {
+    expect((await link.status()).state, PrinterState.idle);
+    fake.change({
+      'sensor.current_status': 'printing',
+      'sensor.print_status': 'printing',
+      'sensor.percent_complete': '68.0',
+      'sensor.filename': 'vase.gcode',
+      'sensor.current_layer': '737',
+      'sensor.total_layers': '1105',
+      'sensor.ticks_remaining': '184.5',
+      'number.target_nozzle_temp': '210',
+    });
+    await pumpEventQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final s = await link.status();
+    expect((s.state, s.progress, s.file, s.layer, s.totalLayers), (PrinterState.printing, 68, 'vase.gcode', 737, 1105));
+    expect((s.remaining, s.nozzle, s.nozzleTarget, s.bed), (const Duration(hours: 3, minutes: 4, seconds: 30), 27.9, 210, 26.1));
+    for (final (machine, job, state) in [
+      ('printing', 'paused', PrinterState.paused),
+      ('leveling', 'printing', PrinterState.busy),
+      ('stopped', 'stopped', PrinterState.error),
+    ]) {
+      fake.change({'sensor.current_status': machine, 'sensor.print_status': job});
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect((await link.status()).state, state);
+    }
+    fake.change({'sensor.current_status': 'unavailable'});
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    await expectLater(link.status(), refused('allumée'));
+  });
+
+  test('comes back after a cut', () async {
+    await link.status();
+    fake
+      ..drop()
+      ..values['sensor.current_status'] = 'printing';
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect((await link.status()).state, PrinterState.printing);
+    await link.close();
+    expect((await link.status()).state, PrinterState.printing, reason: 'the app was in the background');
+  });
+
+  test('tells what the filament changer holds', () async {
+    expect((await link.trays()).map((t) => (t.name, t.type, t.color)), [
+      ('PLA', 'PLA', '#000000'),
+      ('PLA Silk', 'PLA', '#FFFFFF'),
+      ('', '', ''),
+      ('PETG', 'PETG', '#D2C5A3'),
+    ]);
+    fake.change({'binary_sensor.ams_connected': 'off'});
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(await link.trays(), isEmpty);
+  });
+
+  test('sends a file, then starts it with the chosen trays', () async {
+    final file = File('${folder.path}/x.gcode')..writeAsStringSync('G1 X1\n' * 50000);
+    final parts = <double?>[];
+    await sendToPrinter(link, file, 'vase.gcode', start: true, levelBed: false, trays: {0: 3, 1: 0}, progress: parts.add);
+    expect(fake.files['file0'], (name: 'vase.gcode', size: 300000));
+    expect((parts[parts.length - 2], parts.last), (1.0, null));
+    expect(fake.calls.map((c) => (c['service'], c['service_data'], c['return_response'])).map((c) => '$c'), [
+      '(upload_gcode, {entry_id: entry1, file: file0}, true)',
+      '(start_print, {entry_id: entry1, filename: vase.gcode, bed_leveling: false, tool_map: [{t: 0, tray: 3}, {t: 1, tray: 0}]}, true)',
+    ]);
+  });
+
+  test('explains what went wrong', () async {
+    final file = File('${folder.path}/x.gcode')..writeAsStringSync('G1 X1\n');
+    fake.startReply = {'success': false, 'error': 'Printer is busy (error_code 1009)'};
+    await expectLater(link.start('x.gcode', levelBed: true), refused('occupée'));
+    fake.startReply = {'success': false, 'error': 'Printer refused the job (error_code 1003)'};
+    await expectLater(link.start('x.gcode', levelBed: true), refused('1003'));
+    await expectLater(HomeAssistantPrinter(server: server, entry: 'gone').status(), refused('n’est plus'));
+    fake.change({'sensor.current_status': 'printing'});
+    await expectLater(sendToPrinter(link, file, 'x.gcode', start: true, levelBed: true, progress: (_) {}), refused('occupée'));
+    expect(fake.files, isEmpty, reason: 'nothing is sent to a printer that works');
+    final big = File('${folder.path}/big.gcode')..openSync(mode: FileMode.write).truncateSync(HomeAssistant.maxFile);
+    await expectLater(link.upload(big, 'big.gcode', (_) {}), refused('100 Mo'));
+    await expectLater(link.upload(File('${folder.path}/empty.gcode')..createSync(), 'e.gcode', (_) {}), refused('vide'));
+  });
+
+  test('controls the print, when the printer accepts it', () async {
+    await link.pause();
+    await link.stop();
+    expect(fake.calls.map((c) => (c['service_data'] as Map)['entity_id']), [
+      FakeHomeAssistant.entity('button.pause_print'),
+      FakeHomeAssistant.entity('button.stop_print'),
+    ]);
+    await expectLater(link.resume(), refused('en ce moment'));
+  });
+}

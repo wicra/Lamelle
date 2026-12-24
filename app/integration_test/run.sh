@@ -21,4 +21,10 @@ if [ $status -ne 0 ]; then
   echo "---- What the phone says"
   grep -aE 'AndroidRuntime|FATAL|DEBUG  |libc  |flutter |slicer|lowmemorykiller|ANR in' "$out/logcat.txt" | tail -120
 fi
+# The pictures, small enough for the log: "sed" the lines between the marks, then "base64 -d".
+if python3 -m pip install --quiet --break-system-packages pillow 2>/dev/null || python3 -c 'import PIL'; then
+  echo "::group::Pictures"
+  python3 integration_test/sheet.py "$out" | base64 -w 200
+  echo "::endgroup::"
+fi
 exit $status

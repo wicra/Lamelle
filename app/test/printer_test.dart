@@ -55,6 +55,13 @@ void main() {
       await mqtt.close();
     });
 
+    test('tells what the filament changer holds', () async {
+      expect((await printer.link().trays()).map((t) => (t.type, t.color)), [('PLA', '#2850DF'), ('PETG', '#FFFFFF'), ('', ''), ('PLA', '#101010')]);
+      printer.canvas = false;
+      expect(await printer.link().trays(), isEmpty);
+      expect(Centauri2.readTrays(const {}), isEmpty);
+    });
+
     test('tells paused from printing', () {
       PrinterState state(int code, [int detail = 0]) => Centauri2.read({
         'machine_status': {'status': code, 'sub_status': detail},
@@ -67,7 +74,7 @@ void main() {
 
     test('sends the file in pieces of 1 MB on one connection', () async {
       final source = file(2 * 1024 * 1024 + 10);
-      final steps = <double>[];
+      final steps = <double?>[];
       await printer.link(serial: 'SN1').upload(source, 'a.gcode', steps.add);
       final data = source.readAsBytesSync();
       expect(printer.pieces.map((p) => p.range), [
@@ -160,6 +167,16 @@ void main() {
     expect(calls.skip(2), ['POST /printer/print/start?filename=a.gcode', 'POST /printer/print/cancel']);
     await link.close();
     await server.close(force: true);
+  });
+
+  test('each filament gets the tray that suits it best', () {
+    const trays = [Tray(type: 'PLA', color: '#000000'), Tray(type: 'PLA', color: '#FFFFFF'), Tray(), Tray(type: 'PETG', color: '#D2C5A3')];
+    ({String type, int rgb}) pla(int rgb) => (type: 'PLA', rgb: rgb);
+    expect(matchTrays({0: pla(0xEEEEEE)}, trays), {0: 1});
+    expect(matchTrays({0: pla(0xFFFFFF), 2: pla(0xDDDDDD)}, trays), {0: 1, 2: 0}, reason: 'not the same one twice');
+    expect(matchTrays({0: pla(0), 1: pla(0), 2: pla(0)}, trays), {0: 0, 1: 1, 2: 0}, reason: 'unless there is no other');
+    expect(matchTrays({0: (type: 'PETG', rgb: 0)}, trays), {0: 3});
+    expect(matchTrays({0: (type: 'TPU', rgb: 0)}, trays), isEmpty);
   });
 
   test('file names suit the printer', () {

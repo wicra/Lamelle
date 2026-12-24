@@ -80,7 +80,10 @@ class Moonraker implements PrinterLink {
   }
 
   @override
-  Future<void> upload(File file, String name, void Function(double part) progress) async {
+  Future<List<Tray>> trays() async => const [];
+
+  @override
+  Future<void> upload(File file, String name, void Function(double? part) progress) async {
     final size = await file.length();
     if (size == 0) throw const PrinterException('Le fichier est vide.');
     const boundary = '----slicerupload7MA4YWxkTrZu0gW';
