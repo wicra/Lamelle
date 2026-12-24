@@ -36,11 +36,12 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/presets.cpp` | Printers, filaments, print settings, user presets, limits and linked settings. |
 | `src/model.cpp` | Plate: import, move, cut, arrange, orient, repair, undo, 3MF projects. |
 | `src/paint.cpp` | Painting supports, seam, colours and fuzzy skin with the finger. |
+| `src/text.cpp` | Text raised from an object or carved into it. |
 | `src/calibration.cpp` | Test prints that tune a filament. |
 | `src/slicing.cpp`, `src/preview.cpp` | Slicing, statistics, thumbnails, layer preview. |
 | `src/view/` | OpenGL ES 3 view on its own thread, camera, picking. |
 | `src/gui/` | Stands in for wxWidgets so that `ConfigManipulation.cpp` of the desktop compiles unchanged. |
-| `src/desktop_only.cpp`, `shims/` | Replace OpenCASCADE, OpenVDB, OpenSSL... Not available yet: STEP files, text embossing. |
+| `src/desktop_only.cpp`, `shims/` | Replace OpenCASCADE, OpenVDB, OpenSSL... Not available: STEP files. |
 | `patches/` | Applied to a copy in the build folder. The upstream sources are never modified. |
 | `scripts/extract-ui.py` | Reads the pages and groups of settings out of `Tab.cpp`, so the app shows them in the same order. |
 

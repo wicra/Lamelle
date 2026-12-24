@@ -6,12 +6,12 @@ Independent application, not affiliated with ELEGOO. AGPL-3.0.
 
 **Does:** STL / 3MF / OBJ / AMF import (also "Open with", sharing and zip archives), several objects, move / turn / resize /
 lay flat / copy / cut / arrange / auto-orient / repair / variable layers, painted supports, seam, colours and rough
-surface, parts and modifiers, settings per object, every setting of the desktop with search and user profiles, up to 16
+surface, raised or carved text, parts and modifiers, settings per object, every setting of the desktop with search and user profiles, up to 16
 filaments, test prints to calibrate a filament (temperature, flow, pressure advance, retraction, maximum flow), layer
 preview with G-code, 3MF projects, G-code export, sending and following a print on the local network
 (Centauri 2 and Klipper/Moonraker), slicing with the screen off, light and dark themes, tablets.
 
-**Does not:** STEP files, text embossing, the first Centauri Carbon over the network, iOS (needs a Mac to build).
+**Does not:** STEP files, the first Centauri Carbon over the network, iOS (needs a Mac to build).
 
 **Never tried on a real printer yet:** the Centauri 2 link follows ELEGOO's published client code and is tested against a
 stand-in (`test/fake_centauri.dart`).

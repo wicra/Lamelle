@@ -559,6 +559,12 @@ void Engine::register_model()
             place_new({object});
         }
     });
+    // Answers with the scene and the "volume" made, to be given back when the text changes.
+    m_methods["text.put"] = [this, put = edit("Text", [this](const json &a) { put_text(a); })](const json &a) {
+        json result      = put(a);
+        result["volume"] = m_added_volume;
+        return result;
+    };
     // Replaces the plate with a test print, see calibration.cpp.
     m_methods["calibration.start"] = edit("Calibration", [this](const json &a) { start_calibration(a); });
     m_methods["delete"] = edit("Delete", [this](const json &a) {

@@ -524,6 +524,69 @@ def normalized(gcode):
 
 
 @unittest.skipUnless(os.environ.get("ELEGOO_SLICER"), "ELEGOO_SLICER is not set")
+class Text(unittest.TestCase):
+    def setUp(self):
+        reset()
+        self.item = engine("shape.add", shape="cube", size=30)["objects"][0]["instances"][0]
+        self.top = [(self.item["min"][0] + self.item["max"][0]) / 2, (self.item["min"][1] + self.item["max"][1]) / 2, 30]
+
+    def put(self, text="Été", **arguments):
+        arguments = {"point": self.top, "normal": [0, 0, 1], "size": 8, "depth": 1.5, **arguments}
+        return engine("text.put", instance=self.item["id"], text=text, **arguments)
+
+    def bounds(self, scene):
+        return scene["objects"][0]["instances"][0]
+
+    def test_raised(self):
+        scene = self.put()
+        self.assertEqual([v["name"] for v in scene["objects"][0]["volumes"]], ["cube", "Été"])
+        self.assertAlmostEqual(self.bounds(scene)["max"][2], 31.5, places=2)
+        self.assertEqual(scene["objects"][0]["volumes"][1]["openEdges"], 0)
+        picture("text-raised")
+        # Another text takes its place.
+        second = self.put("Bonjour", volume=scene["volume"], size=4, angle=90)
+        self.assertEqual([v["name"] for v in second["objects"][0]["volumes"]], ["cube", "Bonjour"])
+        self.assertGreater(engine("slice")["layers"], 156)
+
+    def test_height_of_letters(self):
+        scene = self.put("H", size=40, depth=1)
+        box = self.bounds(scene)
+        self.assertAlmostEqual(box["max"][1] - box["min"][1], 40, delta=0.1)
+        self.assertAlmostEqual((box["max"][1] + box["min"][1]) / 2, self.top[1], delta=3)
+
+    def test_reads_upright_on_the_sides(self):
+        """On a side, the letters stand up and read from left to right for who looks at it."""
+        front = [self.top[0], self.item["min"][1], 15]
+        scene = self.put("HHHH", point=front, normal=[0, -1, 0], size=12, depth=2)
+        box = self.bounds(scene)
+        self.assertAlmostEqual(box["min"][1], self.item["min"][1] - 2, places=2)
+        self.assertGreater(box["max"][0] - box["min"][0], 31)
+        self.assertAlmostEqual(box["max"][2], 30, delta=0.1)
+        engine("view.look", direction="front")
+        engine("view.frame")
+        picture("text-front")
+
+    def test_carved(self):
+        plain = engine("slice")["grams"]
+        scene = self.put("HHH", carve=True, depth=5)
+        self.assertEqual(scene["objects"][0]["volumes"][1]["type"], "negative")
+        self.assertNotEqual(engine("slice")["grams"], plain)
+        engine("undo")
+        self.assertEqual(len(engine("scene")["objects"][0]["volumes"]), 1)
+
+    def test_turned_object(self):
+        engine("rotate", instances=[self.item["id"]], axis=[0, 0, 1], angle=30)
+        engine("scale", instances=[self.item["id"]], factor=[2, 1, 1])
+        scene = self.put()
+        self.assertAlmostEqual(self.bounds(scene)["max"][2], 31.5, places=2)
+
+    def test_refusals(self):
+        for arguments in (dict(text="  "), dict(size=0), dict(depth=0), dict(font="/nowhere.ttf"), dict(font=str(CUBE))):
+            with self.assertRaises(EngineError, msg=str(arguments)):
+                self.put(**arguments)
+        self.assertEqual(len(engine("scene")["objects"][0]["volumes"]), 1)
+
+
 class Calibration(unittest.TestCase):
     """The test prints change one thing along their height, and nothing in the settings of the user."""
 

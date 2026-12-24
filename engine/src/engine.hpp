@@ -102,6 +102,9 @@ private:
     ModelConfig   &config_target(const json &args);
     void           save_project(const std::string &path);
 
+    void           put_text(const json &args); // text.cpp
+    size_t         m_added_volume = 0;
+
     // ---- slicing (slicing.cpp)
     json slice();
     json summarize(const Print &print, SliceResult &result, json warnings);

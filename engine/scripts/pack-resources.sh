@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Gathers the files the engine reads at run time: Elegoo profiles, the shared filament library, purge data, calibration
-# objects and translations (needs gettext, zip and pip). The rest of ElegooSlicer's resources (other vendors, icons, web pages) is left out.
+# Gathers the files the engine reads at run time: Elegoo profiles, the shared filament library, purge data, a font,
+# calibration objects and translations (needs gettext, zip and pip). The rest of ElegooSlicer's resources (other vendors, icons, web pages) is left out.
 #   scripts/pack-resources.sh <elegooslicer sources> <output folder> [languages...]
 set -euo pipefail
 elegoo="$1"
@@ -17,6 +17,9 @@ for vendor in Elegoo OrcaFilamentLibrary; do
     cp -r "$src/profiles/$vendor" "$out/profiles/"
 done
 cp -r "$src/info" "$src/flush" "$out/"
+mkdir "$out/fonts" # for text on objects
+cp "$src/fonts/Sarabun-SemiBold.ttf" "$out/fonts/text.ttf"
+cp "$src/fonts/OFL.txt" "$out/fonts/"
 for language in "${languages[@]}"; do
     mkdir -p "$out/i18n/$language"
     msgfmt -o "$out/i18n/$language/ElegooSlicer.mo" "$elegoo/localization/i18n/$language/"ElegooSlicer*.po

@@ -63,6 +63,7 @@ class ObjectBar extends StatelessWidget {
           Tool.flat => const _FlatPanel(),
           Tool.cut => _CutPanel(key: ValueKey(studio.selection.first)),
           Tool.copy => const _CopyPanel(),
+          Tool.text => const _TextPanel(),
           _ => const SizedBox.shrink(),
         },
         SingleChildScrollView(
@@ -77,6 +78,7 @@ class ObjectBar extends StatelessWidget {
               ToolButton(icon: Icons.brush_outlined, label: 'Peindre', onTap: () => openSheet<void>(context, const PaintChoice())),
               tool(Tool.copy, Icons.copy_all_outlined, 'Copier'),
               tool(Tool.cut, Icons.content_cut, 'Couper'),
+              tool(Tool.text, Icons.title, 'Texte'),
               ToolButton(
                 icon: Icons.tune,
                 label: 'Réglages',
@@ -415,6 +417,141 @@ class _CutPanelState extends State<_CutPanel> {
                 }
               },
               child: const Text('Couper'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TextPanel extends StatefulWidget {
+  const _TextPanel();
+
+  @override
+  State<_TextPanel> createState() => _TextPanelState();
+}
+
+class _TextPanelState extends State<_TextPanel> {
+  late final Studio _studio = context.readStudio;
+  late final _text = TextEditingController(text: _studio.draft.text);
+  Timer? _typing;
+
+  /// While the slider is held.
+  double? _angle;
+
+  @override
+  void dispose() {
+    _typing?.cancel();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _typed(String text) {
+    _typing?.cancel();
+    _typing = Timer(const Duration(milliseconds: 350), () => _studio.write(_studio.draft.copyWith(text: text)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final studio = context.studio;
+    final draft = studio.draft;
+    final fonts = studio.fonts;
+    final font = fonts.where((f) => f.$1 == draft.font).firstOrNull ?? fonts.first;
+    final placed = draft.volume != null;
+    return Padding(
+      padding: _padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _text,
+                  onChanged: _typed,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(hintText: 'Votre texte'),
+                ),
+              ),
+              const SizedBox(width: 6),
+              PopupMenuButton<String>(
+                tooltip: 'Police',
+                onSelected: (path) => path == '+' ? studio.addFont() : studio.write(studio.draft.copyWith(font: path)),
+                itemBuilder: (_) => [
+                  for (final (path, name) in fonts) CheckedPopupMenuItem(value: path, checked: path == font.$1, child: Text(name)),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(value: '+', child: Text('Ajouter une police…')),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+                  child: Row(children: [Text(font.$2), const Icon(Icons.arrow_drop_down)]),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: NumberField(
+                  label: 'Hauteur',
+                  unit: 'mm',
+                  value: fieldNumber(draft.size),
+                  onChanged: (v) => studio.write(studio.draft.copyWith(size: double.parse(v).clamp(.5, 500))),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: NumberField(
+                  label: draft.carve ? 'Profondeur' : 'Épaisseur',
+                  unit: 'mm',
+                  value: fieldNumber(draft.depth),
+                  onChanged: (v) => studio.write(studio.draft.copyWith(depth: double.parse(v).clamp(.1, 100))),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              ChoiceChip(
+                label: const Text('Relief'),
+                showCheckmark: false,
+                selected: !draft.carve,
+                onSelected: (_) => studio.write(studio.draft.copyWith(carve: false)),
+              ),
+              const SizedBox(width: 6),
+              ChoiceChip(
+                label: const Text('Gravé'),
+                showCheckmark: false,
+                selected: draft.carve,
+                onSelected: (_) => studio.write(studio.draft.copyWith(carve: true)),
+              ),
+              const SizedBox(width: 12),
+              Icon(Icons.rotate_left, size: 20, color: context.colors.onSurfaceVariant),
+              Expanded(
+                child: Slider(
+                  value: _angle ?? draft.angle,
+                  min: -180,
+                  max: 180,
+                  divisions: 72,
+                  semanticFormatterCallback: (v) => 'Rotation ${v.round()} degrés',
+                  onChanged: (v) => setState(() => _angle = v),
+                  onChangeEnd: (v) {
+                    _angle = null;
+                    unawaited(studio.write(studio.draft.copyWith(angle: v)));
+                  },
+                ),
+              ),
+              SizedBox(width: 44, child: Text('${(_angle ?? draft.angle).round()} °', textAlign: TextAlign.right)),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              placed ? 'Touchez un autre endroit pour déplacer le texte.' : 'Touchez l’objet là où écrire.',
+              style: TextStyle(color: placed ? context.colors.onSurfaceVariant : context.colors.primary),
             ),
           ),
         ],

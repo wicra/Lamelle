@@ -11,8 +11,57 @@ import 'calibration.dart';
 
 enum Stage { prepare, preview }
 
+/// A text being put on an object.
+class TextDraft {
+  const TextDraft({this.text = '', this.size = 10, this.depth = 1, this.carve = false, this.angle = 0, this.font = '', this.hit, this.volume});
+
+  final String text, font;
+
+  /// Height of the capitals, and how far the letters go out or in. In mm.
+  final double size, depth;
+  final bool carve;
+  final double angle;
+
+  /// Where it is, once placed, and the part of the object it became.
+  final Hit? hit;
+  final int? volume;
+
+  TextDraft copyWith({
+    String? text,
+    double? size,
+    double? depth,
+    bool? carve,
+    double? angle,
+    String? font,
+    ValueGetter<Hit?>? hit,
+    ValueGetter<int?>? volume,
+  }) => TextDraft(
+    text: text ?? this.text,
+    size: size ?? this.size,
+    depth: depth ?? this.depth,
+    carve: carve ?? this.carve,
+    angle: angle ?? this.angle,
+    font: font ?? this.font,
+    hit: hit == null ? this.hit : hit(),
+    volume: volume == null ? this.volume : volume(),
+  );
+
+  Json get request => {
+    'instance': hit!.instance,
+    'point': hit!.point,
+    'normal': hit!.normal,
+    'volume': volume,
+    'text': text,
+    'size': size,
+    'depth': depth,
+    'carve': carve,
+    'angle': angle,
+    'font': font,
+  };
+}
+
 /// What the bottom of the plate shows.
-enum Tool { none, move, rotate, scale, flat, cut, paint, copy }
+enum Tool { none, move, rotate, scale, flat, cut, paint, copy, text }
 
 enum PaintKind { support, seam, color, fuzzy }
 
@@ -385,6 +434,7 @@ class Studio extends ChangeNotifier {
 
   Future<void> _setTool(Tool next) async {
     if (tool == Tool.cut && next != Tool.cut) unawaited(engine.call('view.cut'));
+    if (next != Tool.text) draft = draft.copyWith(volume: () => null, hit: () => null);
     tool = next;
   }
 
@@ -396,6 +446,70 @@ class Studio extends ChangeNotifier {
     });
     view.drag(0, 0);
   }
+
+  // ---- Text on an object
+
+  TextDraft draft = const TextDraft();
+
+  /// Changes the text, which follows if it is already on an object.
+  Future<void> write(TextDraft next) async {
+    // After an undo, the text on the object is no longer the one written here: left as it is.
+    draft = _written(next) ? next : next.copyWith(volume: () => null, hit: () => null);
+    notifyListeners();
+    final hit = draft.hit;
+    if (hit == null || draft.text.trim().isEmpty || scene.instance(hit.instance) == null) return;
+    await run(() async {
+      final reply = await engine.call('text.put', draft.request) as Json;
+      _adoptScene(reply);
+      draft = draft.copyWith(volume: () => reply['volume'] as int);
+    });
+  }
+
+  bool _written(TextDraft d) => d.volume == null || scene.objects.any((o) => o.volumes.any((v) => v.id == d.volume));
+
+  /// The surface touched is where the text goes.
+  Future<void> writeAt(Hit hit) async {
+    if (hit.volume == draft.volume) return;
+    final other = !_written(draft) || (draft.hit != null && draft.hit!.instance != hit.instance);
+    if (!selection.contains(hit.instance)) await select({hit.instance});
+    await write(draft.copyWith(hit: () => hit, volume: other ? () => null : null));
+  }
+
+  /// Fonts of the phone that suit printing, and those the user added. The first one comes with the app.
+  List<(String, String)> get fonts {
+    const known = [
+      ('NotoSerif-Bold.ttf', 'Classique'),
+      ('DancingScript-Bold.ttf', 'Manuscrite'),
+      ('DancingScript-Regular.ttf', 'Manuscrite'),
+      ('DroidSansMono.ttf', 'Machine'),
+      ('ComingSoon.ttf', 'Enfantine'),
+      ('CarroisGothicSC-Regular.ttf', 'Capitales'),
+    ];
+    final own = Directory('${folders.data}/fonts');
+    final found = <(String, String)>[('', 'Normale')];
+    for (final (file, name) in known) {
+      if (found.every((f) => f.$2 != name) && File('/system/fonts/$file').existsSync()) found.add(('/system/fonts/$file', name));
+    }
+    if (own.existsSync()) {
+      for (final file in own.listSync().whereType<File>()) {
+        found.add((file.path, file.uri.pathSegments.last.replaceFirst(RegExp(r'\.[^.]+$'), '')));
+      }
+    }
+    return found;
+  }
+
+  Future<void> addFont() => run(() async {
+    for (final file in await device.pickModels()) {
+      if (!RegExp(r'\.(ttf|otf|ttc)$', caseSensitive: false).hasMatch(file.name)) {
+        notify('${file.name} : choisissez une police TTF ou OTF.', error: true);
+        continue;
+      }
+      final path = '${folders.data}/fonts/${file.name}';
+      await Directory('${folders.data}/fonts').create(recursive: true);
+      await File(file.path).copy(path);
+      await write(draft.copyWith(font: path));
+    }
+  });
 
   // ---- Painting
 

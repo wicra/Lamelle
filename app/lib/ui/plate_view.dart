@@ -220,6 +220,8 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       return;
     } else if (studio.tool == Tool.flat && hit != null) {
       unawaited(studio.edit('layflat', {'instance': hit.instance, 'normal': hit.normal}));
+    } else if (studio.tool == Tool.text && hit != null) {
+      unawaited(studio.writeAt(hit));
     } else if (hit == null) {
       unawaited(studio.select({}));
     } else if (!studio.selection.contains(hit.instance)) {
