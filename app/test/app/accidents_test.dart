@@ -33,7 +33,7 @@ void main() {
 
   testWidgets('a file opened with the app before the first choice of a printer waits for it', (tester) async {
     data('app.json').writeAsStringSync('{"broken');
-    final cube = (path: '${Directory.current.parent.path}/test/fixtures/cube-30mm.stl', name: 'Boîte.stl');
+    final cube = (path: '${Directory.current.path}/test/fixtures/cube-30mm.stl', name: 'Boîte.stl');
     final phone = await Phone.start(tester, folder, given: cube);
     await phone.tap('Centauri 2');
     await phone.tap('0,4 mm');

@@ -1,0 +1,12 @@
+# GitHub forgets a cache that nothing read for a week: this keeps the key that signs the APK (see app/README.md, "Signing").
+name: keep
+on:
+  schedule: [{ cron: '17 4 */3 * *' }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  key:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/cache/restore@v4
+        with: { path: app/android/app/shared.keystore, key: apk-debug-key-v1 }

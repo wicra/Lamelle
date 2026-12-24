@@ -16,7 +16,7 @@ void main() {
   testWidgets('walks through the layers and exports the G-code', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
-    phone.device.picked = [(path: '${Directory.current.parent.path}/test/fixtures/tshape.stl', name: 'Pièce en T.stl')];
+    phone.device.picked = [(path: '${Directory.current.path}/test/fixtures/tshape.stl', name: 'Pièce en T.stl')];
     await phone.tap('Ajouter');
     await phone.tap('Un fichier du téléphone');
     expect(studio.projectName, 'Pièce en T');
