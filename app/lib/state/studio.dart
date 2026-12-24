@@ -77,8 +77,15 @@ class Studio extends ChangeNotifier {
       debugPrint('Session not restored: $e');
       presets = Presets(await engine.call('presets') as Json);
     }
-    // A file that made the app crash must not do it again at each start.
-    if (prefs['opening'] != true && File(_autosave).existsSync()) {
+    if (File(_autosave).existsSync()) await _reopen();
+    unawaited(engine.call('view.look', {'direction': 'iso'}));
+  }
+
+  /// The plate of the last time.
+  Future<void> _reopen() async {
+    // Still set when the file made the app crash, which must not happen again at each start.
+    var refused = prefs['opening'] == true;
+    if (!refused) {
       await setPref('opening', true);
       try {
         final reply = await engine.call('project.open', {'path': _autosave, 'settings': false}) as Json;
@@ -86,11 +93,19 @@ class Studio extends ChangeNotifier {
         projectName = prefs['project'] as String? ?? '';
       } on EngineException catch (e) {
         debugPrint('Plate not restored: $e');
+        refused = true;
       }
     }
+    if (refused) {
+      await projects.create(recursive: true);
+      await File(_autosave).rename('${projects.path}/Plateau récupéré.3mf');
+      welcome = 'Le dernier plateau n’a pas pu être rouvert. Il est gardé dans vos projets, sous le nom « Plateau récupéré ».';
+    }
     await setPref('opening', false);
-    unawaited(engine.call('view.look', {'direction': 'iso'}));
   }
+
+  /// What happened during the start, told once the screen is there.
+  String? welcome;
 
   bool get firstRun => prefs['session'] == null;
   bool get dark => prefs['dark'] as bool? ?? true;

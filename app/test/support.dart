@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -24,6 +25,12 @@ class TestDevice extends DesktopDevice {
 
   List<PickedFile> picked = [];
   final shared = <(String, List<int>)>[];
+
+  /// Given by another app, perhaps before the first screen is there.
+  final given = StreamController<PickedFile>();
+
+  @override
+  Stream<PickedFile> get opened => given.stream;
 
   @override
   Future<List<PickedFile>> pickModels() async => picked;
@@ -56,7 +63,7 @@ class Phone {
     return start(tester, folder, size: size);
   }
 
-  static Future<Phone> start(WidgetTester tester, Directory folder, {Size size = const Size(400, 860)}) async {
+  static Future<Phone> start(WidgetTester tester, Directory folder, {Size size = const Size(400, 860), PickedFile? given}) async {
     await _loadFonts();
     await tester.binding.setSurfaceSize(size);
     tester.view
@@ -64,6 +71,7 @@ class Phone {
       ..physicalSize = size * 2;
     addTearDown(tester.view.reset);
     final phone = Phone(tester, TestDevice(folder.path));
+    if (given != null) phone.device.given.add(given);
     await tester.pumpWidget(
       RepaintBoundary(
         key: _screen,

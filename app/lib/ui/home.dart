@@ -82,6 +82,10 @@ class _HomePageState extends State<HomePage> {
           ),
         );
     });
+    if (_studio.welcome case final String text) {
+      _studio.welcome = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _studio.notify(text, error: true));
+    }
   }
 
   @override
