@@ -1,0 +1,76 @@
+# Builds the native slicing engine for Android, and tests it on Linux against the official application.
+# Called by app.yml. When engine/ did not change, the libraries come from the cache in seconds.
+name: engine
+on:
+  workflow_call:
+  workflow_dispatch:
+env:
+  NDK_VERSION: 28.2.13676358
+  WORK: ${{ github.workspace }}/../engine-work
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: { abi: [arm64-v8a, x86_64] }
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/../ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v4
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: engine-${{ matrix.abi }}-${{ hashFiles('engine/CMakeLists.txt', 'engine/src/**', 'engine/shims/**', 'engine/patches/**', 'engine/scripts/**', '.github/workflows/engine.yml') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build ccache
+      - if: steps.built.outputs.cache-hit != 'true'
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.WORK }}/prefix
+          key: engine-deps-${{ matrix.abi }}-${{ env.NDK_VERSION }}-${{ hashFiles('engine/scripts/*-deps.sh') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: engine-ccache-${{ matrix.abi }}-${{ github.run_id }}
+          restore-keys: engine-ccache-${{ matrix.abi }}-
+      - name: Toolchain
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+          [ -d "$ndk" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+          echo "NDK=$ndk" >> "$GITHUB_ENV"
+          echo "TOOLCHAIN=-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static" >> "$GITHUB_ENV"
+      - name: Sources
+        if: steps.built.outputs.cache-hit != 'true'
+        run: engine/scripts/fetch-engine.sh "$WORK/elegooslicer"
+      - name: Third-party libraries
+        if: steps.built.outputs.cache-hit != 'true' && steps.deps.outputs.cache-hit != 'true'
+        run: |
+          engine/scripts/fetch-deps.sh "$WORK/src"
+          engine/scripts/build-deps.sh "$WORK/src" "$WORK/build" "$WORK/prefix" $TOOLCHAIN
+      - if: steps.built.outputs.cache-hit != 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.WORK }}/prefix
+          key: engine-deps-${{ matrix.abi }}-${{ env.NDK_VERSION }}-${{ hashFiles('engine/scripts/*-deps.sh') }}
+      - name: Engine
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          prefix="$(realpath "$WORK/prefix")"
+          cmake -S engine -B "$WORK/engine" -G Ninja $TOOLCHAIN -DELEGOO_DIR="$(realpath "$WORK/elegooslicer")" \
+                -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_FIND_ROOT_PATH="$prefix"
+          ninja -k 0 -C "$WORK/engine" slicer_engine > build.log 2>&1 || { grep -aE 'error|undefined' build.log | head -60; tail -5 build.log; exit 1; }
+          ccache -s | head -8
+          mkdir -p out && "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded -o out/libslicer_engine.so "$WORK/engine/libslicer_engine.so"
+          ls -la out
+      - if: always() && steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: engine-ccache-${{ matrix.abi }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'engine-${{ matrix.abi }}', path: out/libslicer_engine.so, if-no-files-found: error }
