@@ -36,7 +36,7 @@ flutter analyze && flutter test          # with SLICER_ENGINE_LIB: also the whol
 SCREENSHOTS=/tmp/shots flutter test test/app   # keeps pictures of the screens
 ```
 
-Format with `dart format lib test integration_test` (160 columns, set in `analysis_options.yaml`).
+Format with `dart format lib test integration_test test_driver` (160 columns, set in `analysis_options.yaml`).
 
 For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) in
 `android/app/src/main/jniLibs/<abi>/libslicer_engine.so`, then `flutter run`.

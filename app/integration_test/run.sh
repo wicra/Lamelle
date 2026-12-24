@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the app test on the connected phone or emulator, with pictures of the screen and the log in build/emulator.
+# Runs the app test on the connected phone or emulator, with pictures of the screen and the log in build/emulator. First:
+# flutter build apk --debug --target integration_test/app_test.dart
 set -uo pipefail
 out=build/emulator
 mkdir -p "$out"
@@ -14,7 +15,8 @@ log=$!
   done
 ) &
 shots=$!
-flutter test integration_test/app_test.dart -d "$(adb devices | awk 'NR == 2 { print $1 }')"
+flutter drive --driver test_driver/integration_test.dart --use-application-binary build/app/outputs/flutter-apk/app-debug.apk \
+  -d "$(adb devices | awk 'NR == 2 { print $1 }')"
 status=$?
 kill $shots $log 2>/dev/null
 if [ $status -ne 0 ]; then
