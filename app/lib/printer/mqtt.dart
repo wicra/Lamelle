@@ -54,7 +54,7 @@ class MqttConnection {
   var _buffer = Uint8List(0);
   Timer? _ping;
   int _packet = 0;
-  bool isOpen = true;
+  bool isOpen = true, _over = false;
 
   Stream<MqttMessage> get messages => _messages.stream;
 
@@ -125,7 +125,8 @@ class MqttConnection {
   }
 
   void _ended() {
-    if (!isOpen) return;
+    if (_over) return;
+    _over = true;
     isOpen = false;
     _ping?.cancel();
     if (!_connected.isCompleted) _connected.completeError(const SocketException('Connection closed'));
@@ -140,6 +141,7 @@ class MqttConnection {
   Future<void> close() async {
     if (!isOpen) return;
     _send(0xE0, const []);
+    isOpen = false; // nothing more can be added to a socket during its flush
     try {
       await _socket.flush().timeout(const Duration(seconds: 1));
     } catch (_) {}

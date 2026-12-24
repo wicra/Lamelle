@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:slicer_mobile/printer/centauri2.dart';
 import 'package:slicer_mobile/printer/link.dart';
 import 'package:slicer_mobile/printer/moonraker.dart';
+import 'package:slicer_mobile/printer/mqtt.dart';
 
 import 'fake_centauri.dart';
 
@@ -36,6 +37,22 @@ void main() {
       expect((status.state, status.nozzle, status.progress, status.layer, status.remaining), (PrinterState.idle, 25.5, 42, 3, const Duration(minutes: 1)));
       expect(printer.commands.map((c) => c['method']), [1002, 1002]);
       await link.close();
+    });
+
+    test('a question asked while leaving does no harm', () async {
+      final mqtt = await MqttConnection.open(
+        '127.0.0.1',
+        port: printer.mqtt.port,
+        clientId: 'a',
+        user: 'elegoo',
+        password: 'secret',
+        timeout: const Duration(seconds: 1),
+      );
+      final leaving = mqtt.close();
+      mqtt.publish('elegoo/SN1/a/api_request', '{}');
+      expect(mqtt.isOpen, isFalse);
+      await leaving;
+      await mqtt.close();
     });
 
     test('tells paused from printing', () {

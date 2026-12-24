@@ -50,6 +50,16 @@ class FakeCentauri {
 
   void _client(Socket socket) {
     var buffer = <int>[];
+    // One at a time: nothing can be added to a socket during a flush.
+    var sending = Future<void>.value();
+    void send(List<List<int>> parts) => sending = sending
+        .then((_) async {
+          for (final part in parts) {
+            socket.add(part);
+            await socket.flush();
+          }
+        })
+        .catchError((_) {}); // the app may leave at any time
     void publish(String topic, Object body) {
       final text = utf8.encode(jsonEncode(body)), name = utf8.encode(topic);
       final length = 2 + name.length + text.length;
@@ -62,8 +72,7 @@ class FakeCentauri {
         ...text,
       ];
       // In two parts, as the network may do.
-      socket.add(packet.sublist(0, 5));
-      socket.flush().then((_) => socket.add(packet.sublist(5)));
+      send([packet.sublist(0, 5), packet.sublist(5)]);
     }
 
     socket.listen((data) {
@@ -80,9 +89,13 @@ class FakeCentauri {
         buffer = buffer.sublist(at + length);
         switch (kind) {
           case 1:
-            socket.add([0x20, 2, 0, utf8.decode(body, allowMalformed: true).endsWith('secret') ? 0 : 5]);
+            send([
+              [0x20, 2, 0, utf8.decode(body, allowMalformed: true).endsWith('secret') ? 0 : 5],
+            ]);
           case 8:
-            socket.add([0x90, 4, body[0], body[1], 0, 0]);
+            send([
+              [0x90, 4, body[0], body[1], 0, 0],
+            ]);
           case 3:
             final size = (body[0] << 8) | body[1];
             final topic = utf8.decode(body.sublist(2, 2 + size)).split('/');
