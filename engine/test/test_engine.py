@@ -500,7 +500,7 @@ def normalized(gcode):
 class SameAsDesktop(unittest.TestCase):
     """The moves must be the ones of the official ElegooSlicer, for the same model at the same place."""
 
-    def compare(self, name, model, printer=None, slots=None, prepare=None, **settings):
+    def compare(self, name, model, printer=None, slots=None, prepare=None, reopen=False, **settings):
         reset()
         home = os.environ["ELEGOO_SLICER"]
         if printer:
@@ -515,6 +515,8 @@ class SameAsDesktop(unittest.TestCase):
             prepare(item)
         project, output = f"{work}/same.3mf", f"{work}/official"
         engine("project.save", path=project)
+        if reopen:
+            self.assertTrue(engine("project.open", path=project)["settings"])
         engine("slice")
         shutil.rmtree(output, ignore_errors=True)
         os.makedirs(output)
@@ -562,7 +564,8 @@ class SameAsDesktop(unittest.TestCase):
             engine("arrange", distance=8)
             engine("object.config", object=item["id"], key="wall_loops", value=4)
             engine("layers.adaptive", object=item["id"], quality=0.5)
-        self.compare("several", CUBE, prepare=prepare)
+        # Layer heights are rounded in the project file, which is what the official application reads.
+        self.compare("several", CUBE, prepare=prepare, reopen=True)
 
     def test_two_colors(self):
         def prepare(item):

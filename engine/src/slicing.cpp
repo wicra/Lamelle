@@ -143,7 +143,9 @@ json Engine::slice()
     Model::setPrintSpeedTable(config, m_print->config());
     m_print->is_BBL_printer() = m_presets->is_bbl_vendor();
     m_print->set_check_multi_filaments_compatibility(true);
-    m_print->apply(m_model, config);
+    // Print::apply() decides on the prime tower from the filaments it found the time before. The desktop applies again at
+    // each change of the plate, so it always ends up right.
+    for (int i = 0; i < 3 && m_print->apply(m_model, config) != PrintBase::APPLY_STATUS_UNCHANGED; ++i) {}
     if (m_print->empty()) throw UserError(tr("No object can be printed. It may be too small"));
     StringObjectException       caution;
     const StringObjectException problem = m_print->validate(&caution);
