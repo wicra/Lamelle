@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "libslic3r/Model.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "libslic3r/Print.hpp"
+#include "libslic3r/calib.hpp"
 
 #include "view/view.hpp"
 
@@ -103,6 +105,18 @@ private:
     // ---- slicing (slicing.cpp)
     json slice();
     json summarize(const Print &print, SliceResult &result, json warnings);
+
+    // ---- calibration prints (calibration.cpp)
+    struct Calibration
+    {
+        json             request;
+        std::set<size_t> objects;
+    };
+    std::vector<Calibration> m_calibrations; // several, for undo
+    void         start_calibration(const json &args);
+    void         adopt_calibration(const std::string &text, const std::vector<ModelObject *> &objects);
+    const json  *calibration() const; // of the objects on the plate, or null
+    Calib_Params calibration_params(const DynamicPrintConfig &config) const;
 
     // ---- prime tower (tower.cpp)
     struct Tower

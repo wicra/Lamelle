@@ -169,7 +169,7 @@ else ()
 endif ()
 
 add_library(slicer_engine SHARED
-    src/engine.cpp src/i18n.cpp src/model.cpp src/paint.cpp src/presets.cpp src/preview.cpp src/slicing.cpp src/tower.cpp
+    src/calibration.cpp src/engine.cpp src/i18n.cpp src/model.cpp src/paint.cpp src/presets.cpp src/preview.cpp src/slicing.cpp src/tower.cpp
     src/gui/gui_shim.cpp src/view/renderer.cpp src/view/view.cpp
     "${_gui}/ConfigManipulation.cpp" "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp")
 target_compile_definitions(slicer_engine PRIVATE ENABLE_OPENGL_ES)

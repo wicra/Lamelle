@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../platform.dart';
+import 'calibration.dart';
 
 enum Stage { prepare, preview }
 
@@ -271,6 +272,37 @@ class Studio extends ChangeNotifier {
     if (projectName.isEmpty) projectName = name;
     await select({scene.objects.last.instances.first.id});
     await engine.call('view.frame');
+  }
+
+  // ---- Test prints
+
+  /// The last object made for this test: its result is read hours later.
+  Calibration? lastCalibration(Test test) => Calibration.from((prefs['calibrations'] as Json?)?[test.name] as Json?);
+
+  Future<bool> startCalibration(Calibration next) async {
+    show(Stage.prepare);
+    if (!await edit('calibration.start', next.request)) return false;
+    projectName = next.test.object;
+    await select({});
+    await engine.call('view.frame');
+    await setPref('calibrations', {...?prefs['calibrations'] as Json?, next.test.name: scene.calibration});
+    return true;
+  }
+
+  /// Gives the filament what its test showed.
+  Future<bool> applyCalibration(Calibration made, double value) async {
+    final slot = made.slot.clamp(0, presets.filaments.length - 1);
+    final done = await run(() async {
+      final reply = await engine.call('config.set', {'type': 'filament', 'slot': slot, 'values': made.settings(value)}) as Json;
+      for (final message in reply['messages'] as List? ?? const []) {
+        notify(message as String);
+      }
+      return reply['question'] == null;
+    });
+    if (done != true) return false;
+    await refreshPresets();
+    notify('${presets.filaments[slot].label} est réglé. Enregistrez ce profil dans ses réglages pour le garder à part.');
+    return true;
   }
 
   Future<void> newProject() async {

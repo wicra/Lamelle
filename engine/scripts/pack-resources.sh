@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Gathers the files the engine reads at run time: Elegoo profiles, the shared filament library, purge data and
-# translations (needs gettext and zip). The rest of ElegooSlicer's resources (other vendors, icons, web pages) is left out.
+# Gathers the files the engine reads at run time: Elegoo profiles, the shared filament library, purge data, calibration
+# objects and translations (needs gettext, zip and pip). The rest of ElegooSlicer's resources (other vendors, icons, web pages) is left out.
 #   scripts/pack-resources.sh <elegooslicer sources> <output folder> [languages...]
 set -euo pipefail
 elegoo="$1"
@@ -22,6 +22,10 @@ for language in "${languages[@]}"; do
     msgfmt -o "$out/i18n/$language/ElegooSlicer.mo" "$elegoo/localization/i18n/$language/"ElegooSlicer*.po
 done
 python3 -I "$(dirname "$0")/extract-ui.py" "$elegoo" "$out/layout.json"
+libs="$(mktemp -d)"
+trap 'rm -rf "$libs"' EXIT
+python3 -m pip install --quiet --disable-pip-version-check --only-binary :all: --target "$libs" DracoPy==2.2.0 numpy
+python3 -I "$(dirname "$0")/pack-calibration.py" "$elegoo" "$out/calibration" "$libs"
 cp "$elegoo/LICENSE.txt" "$out/LICENSE-ElegooSlicer.txt"
 # JSON files are read once at start: smaller is faster on a phone.
 python3 -I - "$out/profiles" <<'PY'

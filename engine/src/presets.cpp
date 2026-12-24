@@ -91,7 +91,6 @@ void assign_option(DynamicPrintConfig &config, const std::string &key, const jso
     config.set_key_value(key, updated.release());
 }
 
-DynamicPrintConfig Engine::full_config() const { return m_presets->full_config(false); }
 
 PresetCollection &Engine::collection(const std::string &type)
 {

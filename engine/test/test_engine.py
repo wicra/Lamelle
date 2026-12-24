@@ -524,6 +524,151 @@ def normalized(gcode):
 
 
 @unittest.skipUnless(os.environ.get("ELEGOO_SLICER"), "ELEGOO_SLICER is not set")
+class Calibration(unittest.TestCase):
+    """The test prints change one thing along their height, and nothing in the settings of the user."""
+
+    def setUp(self):
+        reset()
+
+    def start(self, kind, **arguments):
+        scene = engine("calibration.start", kind=kind, name="Test", **arguments)
+        self.assertEqual({i["state"] for o in scene["objects"] for i in o["instances"]}, {"inside"})
+        self.assertEqual(scene["calibration"]["kind"], kind)
+        return scene
+
+    def gcode(self):
+        """Each line with the height of its layer."""
+        engine("slice")
+        path = f"{work}/calibration.gcode"
+        engine("gcode.save", path=path)
+        z = 0
+        for line in pathlib.Path(path).read_text().splitlines():
+            if line.startswith(";Z:"):
+                z = float(line[3:])
+            elif line.startswith("; filament end gcode") or line.startswith("; EXECUTABLE_BLOCK_END"):
+                break
+            yield z, line.strip()
+
+    def height(self, scene):
+        return max(i["max"][2] for o in scene["objects"] for i in o["instances"])
+
+    def assertPresetsUntouched(self):
+        state = engine("presets")
+        for kind in ("printer", "print", "filament"):
+            self.assertEqual(engine("config", type=kind)["saved"], {}, kind)
+        return state
+
+    def test_temperature(self):
+        scene = self.start("temperature", start=230, end=190)
+        self.assertAlmostEqual(self.height(scene), 90, delta=0.01)
+        engine("view.frame")
+        picture("calibration-temperature")
+        seen = {}
+        for z, line in self.gcode():
+            if (found := re.match(r"M10[49] S(\d+)", line)) and z > 0.3:
+                seen[z] = int(found[1])
+        self.assertEqual(sorted(set(seen.values())), list(range(190, 235, 5)))
+        for z, degrees in seen.items():
+            self.assertAlmostEqual(degrees, 230 - 5 * math.floor(z / 10), delta=5 if min(z % 10, 10 - z % 10) < 0.5 else 0)
+        self.assertPresetsUntouched()
+
+    def test_pressure(self):
+        scene = self.start("pressure", start=0, end=0.06, step=0.002)
+        self.assertAlmostEqual(self.height(scene), 31, delta=0.01)
+        seen = {}
+        for z, line in self.gcode():
+            if (found := re.match(r"(?:SET_PRESSURE_ADVANCE ADVANCE=|M900 K)([\d.]+)", line)) and z > 0.3:
+                seen[z] = float(found[1])
+        self.assertGreater(len(seen), 100)
+        for z, value in seen.items():
+            self.assertAlmostEqual(value, 0.002 * math.floor(z + 1e-4), delta=0.0021 if abs(z - round(z)) < 0.01 else 1e-4)
+        self.assertPresetsUntouched()
+
+    def test_retraction(self):
+        scene = self.start("retraction", start=0.2, end=2, step=0.1)
+        self.assertAlmostEqual(self.height(scene), 19.4, delta=0.01)
+        picture("calibration-retraction")
+        seen = {}
+        for z, line in self.gcode():
+            if (found := re.match(r"G1 (?:X\S+ Y\S+ )?E-([\d.]+)", line)) and z > 1:
+                seen.setdefault(math.floor(z - 0.4 + 1e-4), set()).add(float(found[1]))
+        for step in range(1, 18):
+            self.assertLessEqual(max(seen[step]), 0.2 + 0.1 * step + 1e-3, (step, seen[step]))
+        self.assertGreater(max(seen[17]), 5 * max(seen[1]) * 0.9)
+
+    def test_volumetric(self):
+        scene = self.start("volumetric", start=5, end=20, step=0.5)
+        self.assertAlmostEqual(self.height(scene), 32, delta=0.01)
+        seen, speed, spot = {}, 0, None
+        for z, line in self.gcode():
+            if not line.startswith("G1 "):
+                continue
+            values = {word[0]: float(word[1:]) for word in line.split(";")[0].split()[1:]}
+            speed = values.get("F", speed)
+            here = (values["X"], values["Y"]) if "X" in values and "Y" in values else None
+            if spot and here and values.get("E", 0) > 0 and 3 < z < 31:
+                length = math.dist(spot, here)
+                if length > 5:  # millimetres of 1.75 filament in a second
+                    seen.setdefault(round(values.get("Z", z), 1), []).append(values["E"] * math.pi * 1.75**2 / 4 / (length / (speed / 60)))
+            spot = here or spot
+        self.assertGreater(len(seen), 50)
+        for z, flows in seen.items():
+            # The speed is a whole number, for the theoretical section of the line.
+            self.assertAlmostEqual(max(flows) / (5 + 0.5 * z), 1, delta=0.05)
+
+    def test_flow(self):
+        for fine in (False, True):
+            scene = self.start("flow", fine=fine)
+            picture(f"calibration-flow-{fine}")
+            test = scene["calibration"]
+            self.assertEqual(len(scene["objects"]), len(test["modifiers"]))
+            self.assertAlmostEqual(self.height(scene), 2, delta=0.01)
+            self.assertAlmostEqual(min(test["modifiers"]), -max(test["modifiers"]), delta=0.02)
+            for item in scene["objects"]:
+                modifier = float(item["name"].split()[-1])
+                self.assertAlmostEqual(float(item["config"]["print_flow_ratio"]), 1 + modifier / test["flow"], places=3)
+        result = engine("slice")
+        self.assertEqual(result["layers"], 10)
+        self.assertPresetsUntouched()
+
+    def test_other_nozzles(self):
+        for nozzle in ("0.2", "0.8"):
+            engine("printer.select", preset=f"Elegoo Centauri 2 {nozzle} nozzle")
+            scene = self.start("temperature", start=220, end=200)
+            self.assertAlmostEqual(self.height(scene), 50 * float(nozzle) / 0.4, delta=0.02)
+            engine("slice")
+            self.start("flow", fine=False)
+            engine("slice")
+
+    def test_follows_its_object(self):
+        self.start("temperature", start=220, end=200)
+        engine("project.save", path=f"{work}/tower.3mf")
+        scene = self.start("pressure", start=0, end=0.02, step=0.002)
+        scene = engine("undo")
+        self.assertEqual((scene["calibration"]["kind"], scene["calibration"]["end"]), ("temperature", 200))
+        self.assertIsNone(engine("undo")["calibration"])
+        self.assertEqual(engine("redo")["calibration"]["kind"], "temperature")
+        engine("clear")
+        self.assertIsNone(engine("shape.add", shape="cube")["calibration"])
+        # The object is kept in a project with what it is for.
+        scene = engine("project.open", path=f"{work}/tower.3mf", settings=False)["scene"]
+        self.assertEqual(scene["calibration"]["start"], 220)
+        self.assertTrue(any(line.startswith("M104 S205") for z, line in self.gcode() if z > 5))
+
+    def test_refusals(self):
+        for arguments in (
+            dict(kind="temperature", start=200, end=200),
+            dict(kind="temperature", start=600, end=200),
+            dict(kind="pressure", start=0, end=1, step=0.002),
+            dict(kind="retraction", start=1, end=0.5, step=0.1),
+            dict(kind="volumetric", start=5, end=20, step=0.01),
+            dict(kind="other"),
+        ):
+            with self.assertRaises(EngineError, msg=str(arguments)):
+                engine("calibration.start", **arguments)
+        self.assertEqual(engine("scene")["objects"], [])
+
+
 class SameAsDesktop(unittest.TestCase):
     """The moves must be the ones of the official ElegooSlicer, for the same model at the same place."""
 

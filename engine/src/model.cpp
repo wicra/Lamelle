@@ -21,7 +21,8 @@ namespace fs = boost::filesystem;
 
 namespace sc {
 namespace {
-constexpr size_t MAX_UNDO = 30;
+constexpr size_t MAX_UNDO        = 30;
+constexpr char   CALIBRATION_KEY[] = "StrateCalibration";
 
 const char *volume_type(ModelVolumeType type)
 {
@@ -178,6 +179,7 @@ json Engine::scene()
         tower_state = {{"x", tower.x}, {"y", tower.y}, {"width", tower.width}, {"depth", tower.depth}, {"rotation", tower.rotation}};
     return {{"objects", objects},
             {"tower", tower_state},
+            {"calibration", calibration() == nullptr ? json(nullptr) : *calibration()},
             {"undo", m_undo.empty() ? json(nullptr) : json(m_undo.back().name)},
             {"redo", m_redo.empty() ? json(nullptr) : json(m_redo.back().name)}};
 }
@@ -362,6 +364,9 @@ json Engine::add_file(const std::string &path, const std::string &given_name, bo
         added.push_back(object);
     }
     place_new(added);
+    if (loaded.model_info && added.size() == m_model.objects.size())
+        if (const auto item = loaded.model_info->metadata_items.find(CALIBRATION_KEY); item != loaded.model_info->metadata_items.end())
+            adopt_calibration(item->second, added);
 
     json ids = json::array();
     for (ModelObject *object : added) {
@@ -471,6 +476,11 @@ void Engine::save_project(const std::string &path)
         for (size_t i = 0; i < m_model.objects[o]->instances.size(); ++i) plate.objects_and_instances.emplace_back(int(o), int(i));
     ThumbnailData thumbnail = view.thumbnail(512, 512);
 
+    // A test tower means nothing without what changes along its height.
+    const auto info    = m_model.model_info;
+    m_model.model_info = std::make_shared<ModelInfo>();
+    if (calibration() != nullptr) m_model.model_info->metadata_items[CALIBRATION_KEY] = calibration()->dump();
+
     StoreParams params;
     params.path            = path.c_str();
     params.model           = &m_model;
@@ -479,7 +489,9 @@ void Engine::save_project(const std::string &path)
     params.project_presets = m_presets->get_current_project_embedded_presets();
     params.thumbnail_data  = {&thumbnail};
     params.strategy        = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::SkipAuxiliary;
-    if (!store_bbs_3mf(params)) throw UserError(tr("Failed to save the project."));
+    const bool saved       = store_bbs_3mf(params);
+    m_model.model_info     = info;
+    if (!saved) throw UserError(tr("Failed to save the project."));
 }
 
 void Engine::register_model()
@@ -547,6 +559,8 @@ void Engine::register_model()
             place_new({object});
         }
     });
+    // Replaces the plate with a test print, see calibration.cpp.
+    m_methods["calibration.start"] = edit("Calibration", [this](const json &a) { start_calibration(a); });
     m_methods["delete"] = edit("Delete", [this](const json &a) {
         if (a.contains("volume")) {
             ModelVolume *volume = volume_by_id(a["volume"].get<size_t>());

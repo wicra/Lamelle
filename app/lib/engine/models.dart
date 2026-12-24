@@ -206,12 +206,20 @@ class SceneObject {
 }
 
 class Scene {
-  Scene(Json j) : objects = _list(j['objects'], SceneObject.new), undo = j['undo'] as String?, redo = j['redo'] as String?, tower = j['tower'] != null;
-  const Scene.empty() : objects = const [], undo = null, redo = null, tower = false;
+  Scene(Json j)
+    : objects = _list(j['objects'], SceneObject.new),
+      undo = j['undo'] as String?,
+      redo = j['redo'] as String?,
+      tower = j['tower'] != null,
+      calibration = j['calibration'] as Json?;
+  const Scene.empty() : objects = const [], undo = null, redo = null, tower = false, calibration = null;
 
   final List<SceneObject> objects;
   final String? undo, redo;
   final bool tower;
+
+  /// What the test print on the plate is for, see calibration.dart.
+  final Json? calibration;
 
   bool get isEmpty => objects.isEmpty;
   Iterable<SceneInstance> get instances => objects.expand((o) => o.instances);

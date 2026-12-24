@@ -7,7 +7,8 @@ Independent application, not affiliated with ELEGOO. AGPL-3.0.
 **Does:** STL / 3MF / OBJ / AMF import (also "Open with", sharing and zip archives), several objects, move / turn / resize /
 lay flat / copy / cut / arrange / auto-orient / repair / variable layers, painted supports, seam, colours and rough
 surface, parts and modifiers, settings per object, every setting of the desktop with search and user profiles, up to 16
-filaments, layer preview with G-code, 3MF projects, G-code export, sending and following a print on the local network
+filaments, test prints to calibrate a filament (temperature, flow, pressure advance, retraction, maximum flow), layer
+preview with G-code, 3MF projects, G-code export, sending and following a print on the local network
 (Centauri 2 and Klipper/Moonraker), slicing with the screen off, light and dark themes, tablets.
 
 **Does not:** STEP files, text embossing, the first Centauri Carbon over the network, iOS (needs a Mac to build).
@@ -45,7 +46,7 @@ For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) i
 |---|---|
 | `lib/engine/` | `native.dart` binds the C API, `engine.dart` runs the heavy calls in one background isolate, `models.dart` types the answers. |
 | `lib/state/studio.dart` | State of the app: plate, presets, slicing, projects. Every action goes through `run` / `edit`. |
-| `lib/state/` | `settings.dart` (one preset or object), `preview_model.dart` (layers), `printers.dart` (saved printers). |
+| `lib/state/` | `settings.dart` (one preset or object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers). |
 | `lib/ui/` | Screens. `home.dart` is the plate; `plate_view.dart` turns fingers into camera, moves and paint. |
 | `lib/printer/` | `PrinterLink` port, with `centauri2.dart` (MQTT + HTTP) and `moonraker.dart`. |
 | `lib/platform.dart` | `Device` port: files, sharing, texture, notification. Android side in `MainActivity.kt`, channel `slicer/device`. |

@@ -12,7 +12,7 @@ Not affiliated with ELEGOO. ElegooSlicer, OrcaSlicer, Bambu Studio and PrusaSlic
 ## Build and test on Linux
 
 ```bash
-sudo apt-get install -y clang ninja-build cmake gettext unzip patch libegl-dev libgles-dev ccache
+sudo apt-get install -y clang ninja-build cmake gettext zip unzip patch python3-pip libegl-dev libgles-dev ccache
 W=$HOME/engine-work                       # about 3 GB with the sources
 scripts/fetch-engine.sh $W/elegooslicer   # pinned commit
 scripts/fetch-deps.sh   $W/src
@@ -36,6 +36,7 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/presets.cpp` | Printers, filaments, print settings, user presets, limits and linked settings. |
 | `src/model.cpp` | Plate: import, move, cut, arrange, orient, repair, undo, 3MF projects. |
 | `src/paint.cpp` | Painting supports, seam, colours and fuzzy skin with the finger. |
+| `src/calibration.cpp` | Test prints that tune a filament. |
 | `src/slicing.cpp`, `src/preview.cpp` | Slicing, statistics, thumbnails, layer preview. |
 | `src/view/` | OpenGL ES 3 view on its own thread, camera, picking. |
 | `src/gui/` | Stands in for wxWidgets so that `ConfigManipulation.cpp` of the desktop compiles unchanged. |

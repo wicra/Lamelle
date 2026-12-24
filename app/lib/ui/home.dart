@@ -3,10 +3,12 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../engine/engine.dart';
 import '../state/preview_model.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
 import 'about.dart';
+import 'calibration_view.dart';
 import 'export.dart';
 import 'filaments_view.dart';
 import 'object_tools.dart';
@@ -312,6 +314,8 @@ class _Menu extends StatelessWidget {
             await exportFile(studio, 'export.stl', 'stl', studio.projectName.isEmpty ? 'plateau' : studio.projectName);
           case 'printers':
             await openPage<void>(context, const PrintersPage());
+          case 'calibration':
+            await openPage<void>(context, const CalibrationPage());
           case 'theme':
             await studio.setDark(!studio.dark);
           case 'about':
@@ -327,6 +331,7 @@ class _Menu extends StatelessWidget {
         item('stl', Icons.view_in_ar, 'Partager en STL', enabled: !empty),
         const PopupMenuDivider(),
         item('printers', Icons.print_outlined, 'Mes imprimantes'),
+        item('calibration', Icons.straighten, 'Calibrer un filament'),
         item('theme', studio.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, studio.dark ? 'Thème clair' : 'Thème sombre'),
         item('about', Icons.info_outline, 'À propos'),
       ],
@@ -402,6 +407,7 @@ class _PrepareBar extends StatelessWidget {
                 ],
               ),
             ),
+          if (studio.scene.calibration case final Json request) CalibrationBanner(request: request),
           SizedBox(
             height: 40,
             child: ListView(
