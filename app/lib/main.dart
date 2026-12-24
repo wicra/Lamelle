@@ -120,6 +120,9 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
         builder: (context) => MaterialApp(
           title: appName,
           debugShowCheckedModeBanner: false,
+          locale: const Locale('fr'),
+          supportedLocales: const [Locale('fr')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: appTheme(context.studio.dark ? Brightness.dark : Brightness.light),
           home: context.studio.firstRun ? const WelcomePage() : const HomePage(),
         ),

@@ -114,7 +114,7 @@ string(REGEX MATCHALL "[A-Za-z0-9_/]+\\.(cpp|c)" _names "${_block}")
 if (NOT _names)
     message(FATAL_ERROR "Could not read the libslic3r source list")
 endif ()
-list(REMOVE_ITEM _names SLA/SupportTreeIGL.cpp SLA/Hollowing.cpp ObjColorUtils.cpp
+list(REMOVE_ITEM _names SLA/SupportTreeIGL.cpp SLA/Hollowing.cpp ObjColorUtils.cpp GCodeSender.cpp
     Format/STEP.cpp Format/svg.cpp Format/DRC.cpp Shape/TextShape.cpp)
 set(_sources "")
 foreach (n ${_names})

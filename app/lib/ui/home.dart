@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +18,12 @@ import 'projects_view.dart';
 import 'settings_view.dart';
 import 'welcome.dart';
 import 'widgets.dart';
+
+/// What was said before no longer matters.
+void startSlicing(BuildContext context) {
+  ScaffoldMessenger.of(context).clearSnackBars();
+  context.readStudio.slice();
+}
 
 /// The plate, with everything else around it.
 class HomePage extends StatefulWidget {
@@ -41,6 +48,7 @@ class _HomePageState extends State<HomePage> {
     _files;
     _notices = _studio.notices.listen((notice) {
       if (!mounted) return;
+      final side = math.max(16.0, (MediaQuery.sizeOf(context).width - 560) / 2);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -48,7 +56,7 @@ class _HomePageState extends State<HomePage> {
             content: Text(notice.text),
             duration: Duration(milliseconds: (2500 + notice.text.length * 45).clamp(3000, 9000)),
             showCloseIcon: true,
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 180),
+            margin: EdgeInsets.fromLTRB(side, 0, side, 180),
           ),
         );
     });
@@ -377,7 +385,10 @@ class _PrepareBar extends StatelessWidget {
               if (studio.result != null) ToolButton(icon: Icons.layers_outlined, label: 'Aperçu', width: 58, onTap: () => studio.show(Stage.preview)),
               const SizedBox(width: 8),
               Expanded(
-                child: FilledButton(onPressed: empty || studio.busy ? null : studio.slice, child: const Text('Découper', maxLines: 1, softWrap: false)),
+                child: FilledButton(
+                  onPressed: empty || studio.busy ? null : () => startSlicing(context),
+                  child: const Text('Découper', maxLines: 1, softWrap: false),
+                ),
               ),
             ],
           ),

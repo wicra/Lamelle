@@ -89,7 +89,7 @@ class OptionDefinition {
       label = j['label'] as String? ?? '',
       help = j['help'] as String? ?? '',
       type = j['type'] as String,
-      unit = j['unit'] as String? ?? '',
+      unit = (j['unit'] as String? ?? '').replaceAll('℃', '°C'), // a sign that few fonts have
       level = math.min(j['level'] as int? ?? 0, 2),
       multiline = j['multiline'] == true || j['code'] == true,
       choices = [for (final c in j['choices'] as List? ?? const []) (value: c[0] as String, label: c[1] as String)];

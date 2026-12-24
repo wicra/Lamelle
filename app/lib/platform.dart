@@ -30,7 +30,8 @@ abstract interface class Device {
   Future<void> resizeTexture(int width, int height);
   Future<void> releaseTexture();
 
-  /// Keeps the app alive with a notification while a long job runs. [percent] null ends it.
+  /// Keeps the app alive with a notification while a long job runs. [percent] null ends it;
+  /// [title] is then told to the user if they are elsewhere.
   Future<void> working(String title, int? percent);
 }
 

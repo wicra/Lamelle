@@ -117,7 +117,7 @@ class _MovePanel extends StatelessWidget {
               for (final (i, name) in const ['X', 'Y', 'Hauteur'].indexed) ...[
                 if (i > 0) const SizedBox(width: 8),
                 Expanded(
-                  child: NumberField(label: name, unit: 'mm', value: position[i].toStringAsFixed(2), onChanged: (v) => move(i, v)),
+                  child: NumberField(label: name, unit: 'mm', value: fieldNumber(position[i]), onChanged: (v) => move(i, v)),
                 ),
               ],
             ],
@@ -242,7 +242,7 @@ class _ScalePanelState extends State<_ScalePanel> {
                   child: NumberField(
                     label: name,
                     unit: 'mm',
-                    value: instance.size[i].toStringAsFixed(2),
+                    value: fieldNumber(instance.size[i]),
                     onChanged: (v) => scale(i, double.parse(v) / instance.size[i]),
                   ),
                 ),
@@ -263,7 +263,7 @@ class _ScalePanelState extends State<_ScalePanel> {
                 width: 104,
                 label: 'Taille',
                 unit: '%',
-                value: formatNumber(instance.scale[0] * 100).replaceFirst(',', '.'),
+                value: fieldNumber(instance.scale[0] * 100, 1),
                 onChanged: (v) => scale(0, double.parse(v) / 100 / instance.scale[0]),
               ),
               Expanded(
@@ -335,7 +335,7 @@ class _CopyPanelState extends State<_CopyPanel> {
           Expanded(
             child: FilledButton.tonal(
               onPressed: () => studio.edit('duplicate', {...studio.targetObjects, 'copies': _copies}),
-              child: Text(_copies == 1 ? 'Copier' : 'Copier $_copies fois', maxLines: 1),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(_copies == 1 ? 'Copier' : 'Copier $_copies fois')),
             ),
           ),
           TextButton(
@@ -385,7 +385,7 @@ class _CutPanelState extends State<_CutPanel> {
         Expanded(
           child: Slider(value: value.clamp(min, max), min: min, max: max, onChanged: (v) => _set(() => changed(v))),
         ),
-        NumberField(width: 92, unit: unit, value: value.toStringAsFixed(1), onChanged: (v) => _set(() => changed(double.parse(v).clamp(min, max)))),
+        NumberField(width: 92, unit: unit, value: fieldNumber(value, 1), onChanged: (v) => _set(() => changed(double.parse(v).clamp(min, max)))),
       ],
     );
     return Padding(

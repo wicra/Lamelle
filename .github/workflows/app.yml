@@ -1,10 +1,86 @@
 name: app
 on:
   push:
-    paths: ['app/**', 'engine/**', '.github/workflows/app.yml', '.github/workflows/engine.yml']
+    paths: ['app/**', 'engine/**', '!**.md', '.github/workflows/app.yml', '.github/workflows/engine.yml']
 concurrency:
   group: app-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    defaults:
+      run: { working-directory: app }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: 3.50.4, cache: true }
+      - run: flutter pub get
+      - run: dart format --output none --set-exit-if-changed lib test integration_test
+      - run: flutter analyze
+      - run: flutter test
+
   engine:
     uses: ./.github/workflows/engine.yml
+
+  # Printer profiles and translations.
+  resources:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: packed/resources.zip
+          key: engine-resources-${{ hashFiles('engine/scripts/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq gettext zip
+          engine/scripts/fetch-engine.sh "$RUNNER_TEMP/elegooslicer"
+          mkdir -p packed && engine/scripts/pack-resources.sh "$RUNNER_TEMP/elegooslicer" "$PWD/packed/resources"
+      - uses: actions/upload-artifact@v4
+        with: { name: engine-resources, path: packed/resources.zip, if-no-files-found: error }
+
+  android:
+    needs: [checks, engine, resources]
+    runs-on: ubuntu-24.04
+    defaults:
+      run: { working-directory: app }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: engine-arm64-v8a, path: app/android/app/src/main/jniLibs/arm64-v8a }
+      - uses: actions/download-artifact@v4
+        with: { name: engine-x86_64, path: app/android/app/src/main/jniLibs/x86_64 }
+      - uses: actions/download-artifact@v4
+        with: { name: engine-resources, path: app/assets/engine }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: 3.50.4, cache: true }
+      # Made once, then the same for every build: an APK can update the previous one.
+      - uses: actions/cache@v4
+        with: { path: app/android/app/shared.keystore, key: apk-debug-key-v1 }
+      - run: |
+          [ -f android/app/shared.keystore ] || keytool -genkeypair -keystore android/app/shared.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 12000 -dname 'CN=Android Debug,O=Android,C=US'
+      - run: flutter pub get
+      - run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64 --build-number ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with: { name: slicer-apk, path: app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk, if-no-files-found: error }
+      # The whole app on an emulated phone.
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          working-directory: app
+          script: bash integration_test/run.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: emulator, path: app/build/emulator, if-no-files-found: ignore }

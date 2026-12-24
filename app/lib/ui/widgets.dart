@@ -173,14 +173,14 @@ class _NumberFieldState extends State<NumberField> {
       controller: _text,
       focusNode: _focus,
       enabled: widget.enabled,
-      textAlign: TextAlign.right,
+      textAlign: widget.width == null && widget.label == null && widget.free ? TextAlign.left : TextAlign.right,
       keyboardType: widget.free ? TextInputType.text : const TextInputType.numberWithOptions(decimal: true, signed: true),
       inputFormatters: widget.free ? null : [FilteringTextInputFormatter.allow(RegExp(r'[-0-9.,]'))],
       textInputAction: TextInputAction.done,
       onSubmitted: (_) => _focus.unfocus(),
       decoration: InputDecoration(
         labelText: widget.label,
-        suffixText: widget.unit.isEmpty ? null : ' ${widget.unit}',
+        suffixText: widget.unit.isEmpty ? null : widget.unit,
         suffixStyle: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant),
       ),
     ),
@@ -289,5 +289,8 @@ String formatNumber(double v, [int digits = 1]) {
   if (text.contains('.')) text = text.replaceFirst(RegExp(r'\.?0+$'), '');
   return (text == '-0' ? '0' : text).replaceFirst('.', ',');
 }
+
+/// As typed in a field.
+String fieldNumber(double v, [int digits = 2]) => formatNumber(v, digits).replaceFirst(',', '.');
 
 String formatBytes(int bytes) => bytes < 1000000 ? '${(bytes / 1000).ceil()} ko' : '${formatNumber(bytes / 1000000)} Mo';

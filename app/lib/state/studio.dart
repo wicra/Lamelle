@@ -404,11 +404,14 @@ class Studio extends ChangeNotifier {
     step = '';
     notifyListeners();
     var told = -1;
+    final since = DateTime.now();
     final timer = Timer.periodic(const Duration(milliseconds: 120), (_) {
       final now = engine.progress();
       if (now.percent >= 0) percent = now.percent;
       if (now.step.isNotEmpty) step = now.step;
-      if (percent != told) unawaited(device.working('Découpe en cours', told = percent));
+      // Short jobs do not deserve a notification.
+      final long = DateTime.now().difference(since) > const Duration(milliseconds: 1500);
+      if (long && percent != told) unawaited(device.working('Découpe en cours', told = percent));
       notifyListeners();
     });
     final done = await run(() async {
@@ -420,7 +423,7 @@ class Studio extends ChangeNotifier {
     });
     timer.cancel();
     slicing = false;
-    unawaited(device.working('', null));
+    unawaited(device.working(done ?? false ? 'Découpe terminée' : '', null));
     if (done != true) {
       // The engine dropped the previous G-code when it started.
       result = null;

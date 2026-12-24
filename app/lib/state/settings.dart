@@ -42,7 +42,12 @@ class SettingsModel extends ChangeNotifier {
 
   Json get _target => {'type': type, 'slot': ?slot};
 
-  Future<void> load() => studio.run(() async {
+  Future<void> load() async {
+    await null; // called while the screen is being built
+    await studio.run(_load);
+  }
+
+  Future<void> _load() async {
     final key = (studio.engine, type);
     definitions = _definitions[key] ??= {
       for (final d in await studio.engine.call('definitions', {'type': type}) as List) (d as Json)['key'] as String: OptionDefinition(d),
@@ -51,7 +56,7 @@ class SettingsModel extends ChangeNotifier {
       for (final p in await studio.engine.call('layout', {'type': type}) as List) OptionPage(p as Json),
     ];
     await _reload();
-  });
+  }
 
   Future<void> _reload() async {
     config = ConfigValues(await studio.engine.call('config', _target) as Json);

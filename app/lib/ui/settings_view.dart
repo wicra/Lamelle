@@ -39,8 +39,9 @@ class _SettingsViewState extends State<SettingsView> {
     final preset =
         '${studio.presets.printer}|${studio.presets.print}|${studio.presets.filaments.map((f) => f.preset).join('|')}|'
         '${studio.presets.printDirty}|${studio.presets.printerDirty}';
-    if (_preset != null && _preset != preset) model.reload();
-    _preset = preset;
+    final changed = _preset != null && _preset != preset;
+    _preset = preset; // before reloading, which tells the studio, which calls this again
+    if (changed) model.reload();
   }
 
   @override
@@ -75,10 +76,11 @@ class _SettingsViewState extends State<SettingsView> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([model, studio]),
     builder: (context, _) {
-      if (model.config == null)
+      if (model.config == null) {
         return const Center(
           child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()),
         );
+      }
       final everywhere = _search.isNotEmpty || _onlyModified;
       final pages = [
         for (final page in model.pages)

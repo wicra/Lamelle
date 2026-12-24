@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'support.dart';
+import '../support.dart';
 
 /// The whole app with the real engine.
 void main() {

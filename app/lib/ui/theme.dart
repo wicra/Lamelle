@@ -40,8 +40,8 @@ ThemeData appTheme(Brightness brightness) {
       isDense: true,
       filled: true,
       fillColor: scheme.surfaceContainer,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      border: UnderlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
     ),
     listTileTheme: ListTileThemeData(iconColor: scheme.onSurfaceVariant),
     filledButtonTheme: FilledButtonThemeData(

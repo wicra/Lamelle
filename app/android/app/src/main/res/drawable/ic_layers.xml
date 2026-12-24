@@ -1,0 +1,6 @@
+<!-- Three layers of an object being printed. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#8A4A1E" android:pathData="M54,54 L82,68 L54,82 L26,68 Z" />
+    <path android:fillColor="#C96A2C" android:pathData="M54,42.5 L82,56.5 L54,70.5 L26,56.5 Z" />
+    <path android:fillColor="#FF8A3D" android:pathData="M54,31 L82,45 L54,59 L26,45 Z" />
+</vector>

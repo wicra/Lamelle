@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,132 +8,7 @@ import 'package:slicer_mobile/printer/centauri2.dart';
 import 'package:slicer_mobile/printer/link.dart';
 import 'package:slicer_mobile/printer/moonraker.dart';
 
-typedef Json = Map<String, dynamic>;
-
-/// A stand-in Centauri 2: MQTT broker, HTTP upload and UDP search.
-class FakeCentauri {
-  int status = 1, startError = 0, uploadError = 0;
-  String register = 'ok';
-  final commands = <Json>[];
-  final pieces = <({String range, String md5, String token, String name, Uint8List body, int connection})>[];
-  late ServerSocket mqtt, web;
-  late RawDatagramSocket udp;
-
-  Future<void> open() async {
-    mqtt = await ServerSocket.bind('127.0.0.1', 0)
-      ..listen(_client);
-    var connections = 0;
-    web = await ServerSocket.bind('127.0.0.1', 0)
-      ..listen((socket) => _upload(socket, connections++));
-    udp = await RawDatagramSocket.bind('127.0.0.1', 0);
-    udp.listen((_) {
-      final packet = udp.receive();
-      if (packet == null) return;
-      expect(jsonDecode(utf8.decode(packet.data)), {'id': 0, 'method': 7000});
-      udp.send(utf8.encode('{"id":0,"result":{"sn":"SN1","host_name":"Atelier"}}'), packet.address, packet.port);
-    });
-  }
-
-  Future<void> close() async {
-    udp.close();
-    await mqtt.close();
-    await web.close();
-  }
-
-  Centauri2 link({String code = 'secret', String? serial}) => Centauri2(
-    host: '127.0.0.1',
-    accessCode: code,
-    serial: serial,
-    mqttPort: mqtt.port,
-    httpPort: web.port,
-    searchPort: udp.port,
-    timeout: const Duration(seconds: 1),
-  );
-
-  void _client(Socket socket) {
-    var buffer = <int>[];
-    void publish(String topic, Object body) {
-      final text = utf8.encode(jsonEncode(body)), name = utf8.encode(topic);
-      final length = 2 + name.length + text.length;
-      final packet = [
-        0x30,
-        if (length > 127) ...[(length & 127) | 128, length >> 7] else length,
-        name.length >> 8,
-        name.length & 255,
-        ...name,
-        ...text,
-      ];
-      // In two parts, as the network may do.
-      socket.add(packet.sublist(0, 5));
-      socket.flush().then((_) => socket.add(packet.sublist(5)));
-    }
-
-    socket.listen((data) {
-      buffer = [...buffer, ...data];
-      while (buffer.length >= 2) {
-        var length = 0, shift = 0, at = 1;
-        do {
-          length |= (buffer[at] & 127) << shift;
-          shift += 7;
-        } while (buffer[at++] >= 128);
-        if (buffer.length < at + length) return;
-        final kind = buffer[0] >> 4;
-        final body = buffer.sublist(at, at + length);
-        buffer = buffer.sublist(at + length);
-        switch (kind) {
-          case 1:
-            socket.add([0x20, 2, 0, utf8.decode(body, allowMalformed: true).endsWith('secret') ? 0 : 5]);
-          case 8:
-            socket.add([0x90, 4, body[0], body[1], 0, 0]);
-          case 3:
-            final size = (body[0] << 8) | body[1];
-            final topic = utf8.decode(body.sublist(2, 2 + size)).split('/');
-            final message = jsonDecode(utf8.decode(body.sublist(2 + size))) as Json;
-            if (topic.last == 'api_register') {
-              publish('elegoo/SN1/${message['request_id']}/register_response', {'client_id': message['client_id'], 'error': register});
-            } else {
-              commands.add(message);
-              publish('elegoo/SN1/${topic[2]}/api_response', {
-                'id': message['id'],
-                'result': message['method'] == 1002
-                    ? {
-                        'error_code': 0,
-                        'machine_status': {'status': status, 'sub_status': 0, 'progress': 42},
-                        'print_status': {'filename': 'a.gcode', 'current_layer': 3, 'total_layer': 10, 'remaining_time_sec': 60},
-                        'extruder': {'temperature': 25.5, 'target': 0},
-                      }
-                    : {'error_code': message['method'] == 1020 ? startError : 0},
-              });
-            }
-        }
-      }
-    }, onError: (_) {});
-  }
-
-  void _upload(Socket socket, int connection) {
-    var buffer = Uint8List(0);
-    socket.listen((data) {
-      buffer = Uint8List.fromList([...buffer, ...data]);
-      final text = latin1.decode(buffer);
-      final end = text.indexOf('\r\n\r\n');
-      if (end < 0) return;
-      String header(String name) => RegExp('$name: (.*)').firstMatch(text.substring(0, end))![1]!.trim();
-      final length = int.parse(header('Content-Length'));
-      if (buffer.length < end + 4 + length) return;
-      pieces.add((
-        range: header('Content-Range'),
-        md5: header('X-File-MD5'),
-        token: header('X-Token'),
-        name: header('X-File-Name'),
-        body: buffer.sublist(end + 4, end + 4 + length),
-        connection: connection,
-      ));
-      buffer = Uint8List(0);
-      final reply = '{"error_code":$uploadError}';
-      socket.write('HTTP/1.1 200 OK\r\nContent-Length: ${reply.length}\r\n\r\n$reply');
-    }, onError: (_) {});
-  }
-}
+import 'fake_centauri.dart';
 
 Matcher refused(String text) => throwsA(isA<PrinterException>().having((e) => e.message, 'message', contains(text)));
 

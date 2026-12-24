@@ -128,7 +128,7 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
     } on PrinterException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
-      final keep = await confirm(context, '${e.message}\n\nL’enregistrer quand même ?', title: 'Imprimante injoignable', yes: 'Enregistrer', no: 'Corriger');
+      final keep = await confirm(context, '${e.message}\n\nL’enregistrer quand même ?', title: 'Connexion impossible', yes: 'Enregistrer', no: 'Corriger');
       if (keep != true) return;
     } finally {
       unawaited(link.close());

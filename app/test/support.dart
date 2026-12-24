@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -8,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/main.dart';
 import 'package:slicer_mobile/platform.dart';
 import 'package:slicer_mobile/state/studio.dart';
+import 'package:slicer_mobile/ui/plate_view.dart';
 
 /// The engine built for this computer (see engine/README.md); the tests that need it are skipped without it.
 final engineLibrary = Platform.environment['SLICER_ENGINE_LIB'];
@@ -42,9 +44,25 @@ class Phone {
 
   static final _screen = GlobalKey();
 
+  /// Starts with the printer already chosen.
+  static Future<Phone> ready(WidgetTester tester, Directory folder, {Size size = const Size(400, 860), Map<String, Object?> prefs = const {}}) async {
+    final data = Directory('${folder.path}/data')..createSync(recursive: true);
+    File('${data.path}/app.json').writeAsStringSync(
+      jsonEncode({
+        'session': {'printer': 'Elegoo Centauri 2 0.4 nozzle'},
+        ...prefs,
+      }),
+    );
+    return start(tester, folder, size: size);
+  }
+
   static Future<Phone> start(WidgetTester tester, Directory folder, {Size size = const Size(400, 860)}) async {
     await _loadFonts();
     await tester.binding.setSurfaceSize(size);
+    tester.view
+      ..devicePixelRatio = 2
+      ..physicalSize = size * 2;
+    addTearDown(tester.view.reset);
     final phone = Phone(tester, TestDevice(folder.path));
     await tester.pumpWidget(
       RepaintBoundary(
@@ -83,7 +101,10 @@ class Phone {
   Future<void> until(bool Function() ready, {int seconds = 20}) async {
     final end = DateTime.now().add(Duration(seconds: seconds));
     while (!ready()) {
-      if (DateTime.now().isAfter(end)) fail('Waited too long');
+      if (DateTime.now().isAfter(end)) {
+        await shoot('failure');
+        fail('Waited too long');
+      }
       await wait(50);
     }
     await wait();
@@ -92,12 +113,14 @@ class Phone {
   Future<void> idle() => until(() => !studio.busy && !studio.slicing, seconds: 60);
 
   Future<void> tap(Object target) async {
-    final finder = switch (target) {
+    var finder = switch (target) {
       final String text => find.text(text).hitTestable(),
       final IconData icon => find.byIcon(icon).hitTestable(),
       final Finder finder => finder,
       _ => throw ArgumentError(target),
     };
+    // The text of a chip does not take the touch itself.
+    if (target is String && finder.evaluate().isEmpty) finder = find.widgetWithText(RawChip, target).hitTestable();
     if (finder.evaluate().isEmpty) {
       await shoot('failure');
       fail('Not on screen: $target');
@@ -105,6 +128,56 @@ class Phone {
     await tester.tap(finder.first);
     await wait();
     await idle();
+  }
+
+  /// Types in the field named [label], inside it or on its line.
+  Future<void> type(String label, String text) async {
+    var field = find.byWidgetPredicate((w) => w is TextField && (w.decoration?.labelText == label || w.decoration?.hintText == label));
+    if (field.evaluate().isEmpty) {
+      final line = find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((w) => w is Row || w is Column));
+      if (line.evaluate().isNotEmpty) field = find.descendant(of: line.first, matching: find.byType(TextField));
+    }
+    if (field.evaluate().isEmpty) {
+      await shoot('failure');
+      fail('No field: $label');
+    }
+    await tester.tap(field.first);
+    await wait(150);
+    await tester.enterText(field.first, text);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await wait();
+    await idle();
+  }
+
+  /// Position on the screen of a point of the plate, in mm.
+  Offset at(double x, double y, double z) {
+    final (px, py) = studio.view.project(x, y, z)!;
+    final box = tester.getRect(find.byType(PlateView));
+    final image = tester.widget<RawImage>(find.descendant(of: find.byType(PlateView), matching: find.byType(RawImage))).image!;
+    return box.topLeft + Offset(px * box.width / image.width, py * box.height / image.height);
+  }
+
+  Future<void> tapAt(Offset at) async {
+    await tester.tapAt(at);
+    await wait();
+    await idle();
+  }
+
+  Future<void> drag(Offset from, Offset to) async {
+    final finger = await tester.startGesture(from);
+    for (var i = 1; i <= 12; i++) {
+      await finger.moveTo(Offset.lerp(from, to, i / 12)!);
+      await wait(20);
+    }
+    await finger.up();
+    await wait();
+    await idle();
+  }
+
+  Future<void> scrollTo(Object target, {Finder? within, double by = 120}) async {
+    final finder = target is String ? find.text(target) : target as Finder;
+    await tester.scrollUntilVisible(finder, by, scrollable: within ?? find.byType(Scrollable).last, maxScrolls: 80);
+    await wait();
   }
 
   Future<void> back() async {

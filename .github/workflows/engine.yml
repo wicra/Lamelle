@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 env:
   NDK_VERSION: 28.2.13676358
-  WORK: ${{ github.workspace }}/../engine-work
+  WORK: /home/runner/engine-work # absolute: the caches refuse ".."
 jobs:
   android:
     runs-on: ubuntu-24.04
@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix: { abi: [arm64-v8a, x86_64] }
     env:
-      CCACHE_DIR: ${{ github.workspace }}/../ccache
+      CCACHE_DIR: /home/runner/ccache
       CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v4
