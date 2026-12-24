@@ -18,6 +18,11 @@ struct Camera
     int    width = 1, height = 1;
     double fov  = 35.; // vertical, degrees
     double reach = 1000.; // size of the scene, for the clipping planes
+    // Pixels hidden by the panels of the app: the target is drawn in the middle of the rest.
+    double left = 0., top = 0., right_side = 0., bottom = 0.;
+
+    double shift_x() const { return (left - right_side) / 2.; }
+    double shift_y() const { return (top - bottom) / 2.; }
 
     static double rad(double d) { return d * PI / 180.; }
 
@@ -43,7 +48,9 @@ struct Camera
         const double t = tan_half();
         Matrix4d     m = Matrix4d::Zero();
         m(0, 0)        = 1. / (t * aspect());
+        m(0, 2)        = -2. * shift_x() / width;
         m(1, 1)        = 1. / t;
+        m(1, 2)        = 2. * shift_y() / height;
         m(2, 2)        = -(far + near) / (far - near);
         m(2, 3)        = -2. * far * near / (far - near);
         m(3, 2)        = -1.;
@@ -56,8 +63,8 @@ struct Camera
 
     void ray(double x, double y, Vec3d &origin, Vec3d &direction) const
     {
-        const double nx = (2. * x / std::max(1, width) - 1.) * tan_half() * aspect();
-        const double ny = (1. - 2. * y / std::max(1, height)) * tan_half();
+        const double nx = (2. * (x - shift_x()) / std::max(1, width) - 1.) * tan_half() * aspect();
+        const double ny = (1. - 2. * (y - shift_y()) / std::max(1, height)) * tan_half();
         origin          = eye();
         direction       = (forward() + right() * nx + up() * ny).normalized();
     }
@@ -66,8 +73,8 @@ struct Camera
         const Vec3d  d = p - eye();
         const double z = d.dot(forward());
         if (z <= 1e-6) return false;
-        pixel.x() = (d.dot(right()) / (z * tan_half() * aspect()) + 1.) * width / 2.;
-        pixel.y() = (1. - d.dot(up()) / (z * tan_half())) * height / 2.;
+        pixel.x() = (d.dot(right()) / (z * tan_half() * aspect()) + 1.) * width / 2. + shift_x();
+        pixel.y() = (1. - d.dot(up()) / (z * tan_half())) * height / 2. + shift_y();
         return true;
     }
 
@@ -82,7 +89,7 @@ struct Camera
         const double before = distance;
         distance            = std::clamp(distance / std::clamp(factor, 0.2, 5.), 5., 5000.);
         // Keep what is under the fingers in place.
-        const double px = x - width / 2., py = y - height / 2.;
+        const double px = x - width / 2. - shift_x(), py = y - height / 2. - shift_y();
         const double k  = 2. * tan_half() / std::max(1, height) * (before - distance);
         target += right() * px * k - up() * py * k;
     }
@@ -90,14 +97,15 @@ struct Camera
     {
         if (!box.defined) return;
         target = box.center();
+        const double open_x = tan_half() * aspect() * (width - left - right_side) / width, open_y = tan_half() * (height - top - bottom) / height;
         // Smallest distance at which the eight corners are visible.
         double needed = 10.;
         for (int i = 0; i < 8; ++i) {
             const Vec3d  c(i & 1 ? box.max.x() : box.min.x(), i & 2 ? box.max.y() : box.min.y(), i & 4 ? box.max.z() : box.min.z());
             const Vec3d  d     = c - target;
             const double depth = d.dot(forward());
-            needed = std::max(needed, std::abs(d.dot(right())) * margin / (tan_half() * aspect()) - depth);
-            needed = std::max(needed, std::abs(d.dot(up())) * margin / tan_half() - depth);
+            needed = std::max(needed, std::abs(d.dot(right())) * margin / open_x - depth);
+            needed = std::max(needed, std::abs(d.dot(up())) * margin / open_y - depth);
         }
         distance = needed;
     }

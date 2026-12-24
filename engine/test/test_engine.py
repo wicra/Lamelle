@@ -379,6 +379,27 @@ class View(unittest.TestCase):
         picture("cut-plane")
         engine("view.cut")
 
+    def test_margins_keep_the_view_in_the_free_part(self):
+        reset()
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]["instances"][0]
+        center = [(a + b) / 2 for a, b in zip(item["min"], item["max"])]
+        engine("view.look", direction="iso")
+        try:
+            engine.picture(900, 1200)
+            engine("view.margins", bottom=600)
+            engine("view.frame")
+            time.sleep(0.5)
+            x, y = engine.project(*center)
+            self.assertAlmostEqual(x, 450, delta=40)
+            self.assertAlmostEqual(y, 300, delta=40)
+            self.assertEqual(engine.pick(x, y)["instance"], item["id"])
+            back = engine.unproject(x, y, center[2])
+            self.assertAlmostEqual(back[0], center[0], delta=0.1)
+            self.assertAlmostEqual(back[1], center[1], delta=0.1)
+            picture("margins")
+        finally:
+            engine("view.margins")
+
 
 class Slicing(unittest.TestCase):
     def setUp(self):
@@ -411,6 +432,12 @@ class Slicing(unittest.TestCase):
         text = pathlib.Path(path).read_text()
         self.assertIn("; filament used [g]", text)
         self.assertIn("thumbnail begin", text)
+
+    def test_problems_found_while_slicing_are_explained(self):
+        write_stl(f"{work}/foot.stl", box_triangles(0, 0, 0, 0.05, 0.05, 3) + box_triangles(0, 0, 3, 20, 20, 20))
+        engine("model.add", path=f"{work}/foot.stl")
+        with self.assertRaisesRegex(EngineError, "^foot: .*first layer"):
+            engine("slice")
 
     def test_nothing_to_slice(self):
         with self.assertRaises(EngineError):

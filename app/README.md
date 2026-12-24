@@ -1,15 +1,57 @@
-# Slicer mobile (Flutter)
+# Strate: a slicer on the phone
 
-Runs entirely on the phone: no server, no account.
+A complete slicer for Elegoo printers that runs entirely on the phone: no server, no account, nothing sent to the
+Internet. It uses ElegooSlicer's own engine ([`../engine`](../engine/README.md)), so it produces the same G-code.
+Independent application, not affiliated with ELEGOO. AGPL-3.0.
 
-**Works:** import STL/OBJ, 3D preview, size / volume / open-mesh checks, orientation comparison, export of the oriented STL.
+**Does:** STL / 3MF / OBJ / AMF import (also "Open with", sharing and zip archives), several objects, move / turn / resize /
+lay flat / copy / cut / arrange / auto-orient / repair / variable layers, painted supports, seam, colours and rough
+surface, parts and modifiers, settings per object, every setting of the desktop with search and user profiles, up to 16
+filaments, layer preview with G-code, 3MF projects, G-code export, sending and following a print on the local network
+(Centauri 2 and Klipper/Moonraker), slicing with the screen off, light and dark themes, tablets.
 
-**Not yet:** slicing to G-code (needs a native engine behind `SlicingEngine` in `lib/engine.dart`), 3MF, printer control.
+**Does not:** STEP files, text embossing, the first Centauri Carbon over the network, iOS (needs a Mac to build).
+
+**Never tried on a real printer yet:** the Centauri 2 link follows ELEGOO's published client code and is tested against a
+stand-in (`test/fake_centauri.dart`).
+
+## Get the APK
+
+The `app` GitHub workflow builds it: artifact `slicer-apk` (arm64, Android 9 or later). It also runs the app on an
+emulated phone: artifact `emulator` has the pictures and the log.
+
+## Develop on Linux
+
+The app also runs as a Linux desktop window, which is the quickest way to work on it.
 
 ```bash
-flutter pub get && flutter analyze && flutter test
-flutter run            # on a connected phone
+# 1. The engine, see ../engine/README.md. pack-resources.sh also writes resources.zip next to its output:
+cp $HOME/engine-work/resources.zip assets/engine/
+# 2. The app
+export SLICER_ENGINE_LIB=$HOME/engine-work/engine/libslicer_engine.so
+flutter run -d linux
+flutter analyze && flutter test          # with SLICER_ENGINE_LIB: also the whole app, with real slicing
+SCREENSHOTS=/tmp/shots flutter test test/app   # keeps pictures of the screens
 ```
-The `app` GitHub workflow builds a debug APK (artifact `slicer-apk`). iOS needs a Mac with Xcode and has not been built.
 
-`lib/mesh.dart` mirrors the server's `src/analysis/mesh.ts`: change both together.
+Format with `dart format lib test integration_test` (160 columns, set in `analysis_options.yaml`).
+
+For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) in
+`android/app/src/main/jniLibs/<abi>/libslicer_engine.so`, then `flutter run`.
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `lib/engine/` | `native.dart` binds the C API, `engine.dart` runs the heavy calls in one background isolate, `models.dart` types the answers. |
+| `lib/state/studio.dart` | State of the app: plate, presets, slicing, projects. Every action goes through `run` / `edit`. |
+| `lib/state/` | `settings.dart` (one preset or object), `preview_model.dart` (layers), `printers.dart` (saved printers). |
+| `lib/ui/` | Screens. `home.dart` is the plate; `plate_view.dart` turns fingers into camera, moves and paint. |
+| `lib/printer/` | `PrinterLink` port, with `centauri2.dart` (MQTT + HTTP) and `moonraker.dart`. |
+| `lib/platform.dart` | `Device` port: files, sharing, texture, notification. Android side in `MainActivity.kt`, channel `slicer/device`. |
+| `test/support.dart` | `Phone`: drives the whole app in a test. |
+
+## Before publishing it
+
+The CI signs with a throwaway key kept in its cache. For a store, create a private key and give it to the build as a
+GitHub secret; the applicationId is in `android/app/build.gradle.kts`.

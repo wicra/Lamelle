@@ -179,7 +179,7 @@ class Studio extends ChangeNotifier {
     _plateChanged = true;
     final kept = selection.where((id) => scene.instance(id) != null).toSet();
     if (kept.length != selection.length) unawaited(select(kept));
-    if (selection.isEmpty && tool != Tool.paint) tool = Tool.none;
+    if (selection.isEmpty && tool != Tool.paint) unawaited(_setTool(Tool.none));
     notifyListeners();
   }
 
@@ -365,7 +365,7 @@ class Studio extends ChangeNotifier {
     final angle = kind == PaintKind.support ? 45 : 0;
     final state = await engine.call('paint.begin', {'kind': kind.name, 'overhangAngle': angle});
     painting = kind;
-    tool = Tool.paint;
+    await _setTool(Tool.paint);
     _paintState(state);
   });
 

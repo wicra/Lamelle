@@ -72,7 +72,12 @@ class _PaintBarState extends State<PaintBar> {
         children: [
           Row(
             children: [
-              Expanded(child: Text(title, style: context.texts.titleMedium)),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) =>
+                      box.maxWidth < 50 ? const SizedBox.shrink() : FitText(title, alignment: Alignment.centerLeft, style: context.texts.titleMedium),
+                ),
+              ),
               IconButton(tooltip: 'Annuler', onPressed: studio.paintUndo ? () => studio.paint('undo') : null, icon: const Icon(Icons.undo)),
               IconButton(tooltip: 'Rétablir', onPressed: studio.paintRedo ? () => studio.paint('redo') : null, icon: const Icon(Icons.redo)),
               IconButton(tooltip: 'Tout effacer', onPressed: () => studio.paint('clear'), icon: const Icon(Icons.layers_clear_outlined)),

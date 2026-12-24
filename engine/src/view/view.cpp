@@ -676,6 +676,16 @@ Camera View::current_camera()
     c.elevation = m_camera_from.elevation + (m_camera.elevation - m_camera_from.elevation) * k;
     c.distance  = m_camera_from.distance + (m_camera.distance - m_camera_from.distance) * k;
     c.target    = m_camera_from.target + (m_camera.target - m_camera_from.target) * k;
+    for (double Camera::*side : {&Camera::left, &Camera::top, &Camera::right_side, &Camera::bottom})
+        c.*side = m_camera_from.*side + (m_camera.*side - m_camera_from.*side) * k;
+    return c;
+}
+
+// Where a new movement starts from. The panels are already in their final place.
+Camera View::next_camera()
+{
+    Camera c = current_camera();
+    for (double Camera::*side : {&Camera::left, &Camera::top, &Camera::right_side, &Camera::bottom}) c.*side = m_camera.*side;
     return c;
 }
 
@@ -684,6 +694,25 @@ void View::move_camera(const Camera &to)
     m_camera_from  = current_camera();
     m_camera       = to;
     m_camera_since = std::chrono::steady_clock::now();
+}
+
+void View::set_margins(double left, double top, double right, double bottom)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        Camera to = current_camera();
+        // At least a third of the view stays.
+        const double x = std::min(1., to.width * 2. / 3. / std::max(1., left + right)), y = std::min(1., to.height * 2. / 3. / std::max(1., top + bottom));
+        to.left       = left * x;
+        to.right_side = right * x;
+        to.top        = top * y;
+        to.bottom     = bottom * y;
+        // The plate was framed before the panels were known.
+        if (!m_margins && m_bed_box.defined) to.frame(m_bed_box, 1.05);
+        m_margins = true;
+        move_camera(to);
+    }
+    touch();
 }
 
 Camera View::camera()
@@ -696,7 +725,7 @@ void View::gesture(int kind, double a, double b, double c)
 {
     {
         std::lock_guard<std::mutex> lock(m_state_mutex);
-        m_camera       = current_camera();
+        m_camera       = next_camera();
         m_camera_since = {};
         if (kind == 0) m_camera.orbit(a, b);
         else if (kind == 1) m_camera.pan(a, b);
@@ -718,7 +747,7 @@ void View::look(const std::string &direction)
 {
     {
         std::lock_guard<std::mutex> lock(m_state_mutex);
-        Camera to = current_camera();
+        Camera to = next_camera();
         struct { const char *name; double azimuth, elevation; } const views[] = {
             {"iso", -35., 40.}, {"top", 0., 89.}, {"bottom", 0., -89.}, {"front", 0., 0.}, {"back", 180., 0.}, {"left", -90., 0.}, {"right", 90., 0.}};
         for (const auto &view : views)
@@ -738,7 +767,7 @@ void View::frame(bool selection_only)
 {
     {
         std::lock_guard<std::mutex> lock(m_state_mutex);
-        Camera        to  = current_camera();
+        Camera        to  = next_camera();
         BoundingBoxf3 box = content_box(selection_only);
         if (!box.defined) box = m_bed_box;
         // Something small keeps some of the plate around it.

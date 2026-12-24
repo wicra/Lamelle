@@ -141,6 +141,8 @@ public:
     void gesture(int kind, double a, double b, double c);
     void look(const std::string &direction);
     void frame(bool selection_only);
+    // Pixels of the picture that the app covers.
+    void set_margins(double left, double top, double right, double bottom);
     bool pick(double x, double y, Pick &out);
     bool ray(double x, double y, Vec3d &origin, Vec3d &direction);
     bool project(const Vec3d &point, Vec2d &pixel);
@@ -168,6 +170,7 @@ private:
 
     struct Frame build_frame();
     Camera       current_camera();
+    Camera       next_camera();
     void         move_camera(const Camera &to);
     ColorRGBA    filament_color(int extruder) const { return color_of(m_palette, extruder); }
     static ColorRGBA color_of(const std::vector<ColorRGBA> &palette, int extruder);
@@ -176,7 +179,7 @@ private:
     std::mutex                            m_state_mutex;
     Camera                                m_camera, m_camera_from;
     std::chrono::steady_clock::time_point m_camera_since{};
-    bool                                  m_framed = false;
+    bool                                  m_framed = false, m_margins = false;
     std::vector<Volume>                   m_volumes;
     std::vector<ColorRGBA>                m_palette;
     std::map<PaintKey, Paint>             m_paint, m_live_paint;

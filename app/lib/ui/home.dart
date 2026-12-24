@@ -19,12 +19,6 @@ import 'settings_view.dart';
 import 'welcome.dart';
 import 'widgets.dart';
 
-/// What was said before no longer matters.
-void startSlicing(BuildContext context) {
-  ScaffoldMessenger.of(context).clearSnackBars();
-  context.readStudio.slice();
-}
-
 /// The plate, with everything else around it.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -42,6 +36,34 @@ class _HomePageState extends State<HomePage> {
   /// The settings stay open beside the plate on wide screens.
   static const _wide = 900.0;
 
+  /// The view keeps the plate in the middle of what the panels leave free.
+  void _panelSized(Size size) {
+    _panelSize = size;
+    _sized?.cancel();
+    // Once the panel has stopped growing.
+    _sized = Timer(const Duration(milliseconds: 90), () {
+      if (!mounted) return;
+      final scale = MediaQuery.devicePixelRatioOf(context);
+      final edges = MediaQuery.paddingOf(context);
+      final low = _isLow(context);
+      unawaited(
+        _studio.engine.call('view.margins', {
+          'top': (edges.top + (low ? 0 : 60)) * scale,
+          'bottom': low ? 0 : (edges.bottom + 14 + _panelSize.height) * scale,
+          'right': low ? (edges.right + 14 + _panelSize.width) * scale : 0,
+        }),
+      );
+    });
+  }
+
+  Size _panelSize = Size.zero;
+  Timer? _sized;
+
+  static bool _isLow(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return size.height < 520 && size.width > size.height;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -56,7 +78,7 @@ class _HomePageState extends State<HomePage> {
             content: Text(notice.text),
             duration: Duration(milliseconds: (2500 + notice.text.length * 45).clamp(3000, 9000)),
             showCloseIcon: true,
-            margin: EdgeInsets.fromLTRB(side, 0, side, 180),
+            margin: EdgeInsets.fromLTRB(side, 0, side, _isLow(context) ? 16 : 180),
           ),
         );
     });
@@ -64,6 +86,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _sized?.cancel();
     _notices.cancel();
     _files.cancel();
     _preview.dispose();
@@ -75,52 +98,77 @@ class _HomePageState extends State<HomePage> {
     final studio = context.studio;
     final wide = MediaQuery.sizeOf(context).width >= _wide;
     final preview = studio.stage == Stage.preview && studio.result != null;
+    final panel = SizeReporter(
+      onSize: _panelSized,
+      child: Panel(
+        child: SingleChildScrollView(
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 160),
+            alignment: Alignment.bottomCenter,
+            child: studio.slicing
+                ? const _Progress()
+                : preview
+                ? ListenableBuilder(
+                    listenable: _preview,
+                    builder: (context, _) => PreviewBar(model: _preview, onPrint: () => openSheet<void>(context, const PrintSheet(), height: .8)),
+                  )
+                : studio.painting != null
+                ? PaintBar(key: ValueKey(studio.painting), kind: studio.painting!)
+                : _PrepareBar(wide: wide),
+          ),
+        ),
+      ),
+    );
+    final above = Column(
+      children: [
+        const _TopBar(),
+        const SizedBox(height: 8),
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SingleChildScrollView(child: _ViewButtons()),
+              const Spacer(),
+              if (preview)
+                ListenableBuilder(
+                  listenable: _preview,
+                  builder: (context, _) => _preview.info == null || _preview.info!.layers.isEmpty ? const SizedBox.shrink() : LayerSlider(model: _preview),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
     final plate = Stack(
       children: [
         Positioned.fill(child: PlateView(studio: studio)),
         SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              children: [
-                const _TopBar(),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const _ViewButtons(),
-                      const Spacer(),
-                      if (preview)
-                        ListenableBuilder(
-                          listenable: _preview,
-                          builder: (context, _) =>
-                              _preview.info == null || _preview.info!.layers.isEmpty ? const SizedBox.shrink() : LayerSlider(model: _preview),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: Panel(
-                    child: AnimatedSize(
-                      duration: const Duration(milliseconds: 160),
-                      alignment: Alignment.bottomCenter,
-                      child: studio.slicing
-                          ? const _Progress()
-                          : preview
-                          ? ListenableBuilder(
-                              listenable: _preview,
-                              builder: (context, _) => PreviewBar(model: _preview, onPrint: () => openSheet<void>(context, const PrintSheet(), height: .8)),
-                            )
-                          : studio.painting != null
-                          ? PaintBar(key: ValueKey(studio.painting), kind: studio.painting!)
-                          : _PrepareBar(wide: wide),
-                    ),
-                  ),
-                ),
-              ],
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.2,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: LayoutBuilder(
+                builder: (context, box) => _isLow(context)
+                    // A phone on its side: the tools go beside the plate.
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(child: above),
+                          const SizedBox(width: 8),
+                          SizedBox(width: math.min(360, box.maxWidth * .48), child: panel),
+                        ],
+                      )
+                    : Column(
+                        children: [
+                          Expanded(child: above),
+                          const SizedBox(height: 8),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: 640, maxHeight: math.max(120, box.maxHeight - 160)),
+                            child: panel,
+                          ),
+                        ],
+                      ),
+              ),
             ),
           ),
         ),
@@ -386,8 +434,9 @@ class _PrepareBar extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: FilledButton(
+                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10)),
                   onPressed: empty || studio.busy ? null : () => startSlicing(context),
-                  child: const Text('Découper', maxLines: 1, softWrap: false),
+                  child: const FitText('Découper'),
                 ),
               ),
             ],

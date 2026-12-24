@@ -58,7 +58,7 @@ void main() {
     await phone.scrollTo('Copier', within: find.byType(Scrollable).last, by: 60);
     await phone.tap('Copier');
     await phone.tap(Icons.add);
-    await phone.tap('Copier 2 fois');
+    await phone.tap(find.widgetWithText(FilledButton, 'Copier'));
     expect(studio.scene.instances, hasLength(3));
     await phone.shoot('14-copies');
 

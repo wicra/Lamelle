@@ -122,8 +122,8 @@ class _MovePanel extends StatelessWidget {
               ],
             ],
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
             children: [
               TextButton.icon(
                 icon: const Icon(Icons.filter_center_focus, size: 18),
@@ -190,8 +190,8 @@ class _RotatePanelState extends State<_RotatePanel> {
             ],
           ),
           const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
             children: [
               for (final angle in const [-90, -45, -15, 15, 45, 90])
                 InkWell(
@@ -333,10 +333,7 @@ class _CopyPanelState extends State<_CopyPanel> {
           IconButton.filledTonal(onPressed: _copies < 50 ? () => setState(() => _copies++) : null, icon: const Icon(Icons.add)),
           const SizedBox(width: 12),
           Expanded(
-            child: FilledButton.tonal(
-              onPressed: () => studio.edit('duplicate', {...studio.targetObjects, 'copies': _copies}),
-              child: FittedBox(fit: BoxFit.scaleDown, child: Text(_copies == 1 ? 'Copier' : 'Copier $_copies fois')),
-            ),
+            child: FilledButton.tonal(onPressed: () => studio.edit('duplicate', {...studio.targetObjects, 'copies': _copies}), child: const FitText('Copier')),
           ),
           TextButton(
             onPressed: () => studio.edit('fill', studio.targetObjects),

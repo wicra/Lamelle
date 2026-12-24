@@ -1,6 +1,7 @@
 // From the plate to G-code, following what the desktop's BackgroundSlicingProcess does.
 #include "util.hpp"
 
+#include <boost/algorithm/string/join.hpp>
 #include <boost/filesystem.hpp>
 
 #include "libslic3r/GCode/Thumbnails.hpp"
@@ -31,6 +32,20 @@ std::string message_of(const StringObjectException &e)
         if (text.find(object->name) == std::string::npos) text = object->name + ": " + text;
     }
     return text;
+}
+
+/// One line for each different problem, with the object it is about.
+std::string message_of(const SlicingErrors &problems, const Print &print)
+{
+    std::vector<std::string> lines;
+    for (const SlicingError &problem : problems.errors_) {
+        std::string line = problem.what();
+        for (const PrintObject *object : print.objects())
+            if (object->id().id == problem.objectId() && line.find(object->model_object()->name) == std::string::npos)
+                line = object->model_object()->name + ": " + line;
+        if (std::find(lines.begin(), lines.end(), line) == lines.end()) lines.push_back(line);
+    }
+    return boost::algorithm::join(lines, "\n");
 }
 } // namespace
 
@@ -183,6 +198,9 @@ json Engine::slice()
     } catch (const CanceledException &) {
         lock.lock();
         throw;
+    } catch (const SlicingErrors &e) {
+        lock.lock();
+        throw UserError(message_of(e, *m_print));
     } catch (const std::exception &e) {
         lock.lock();
         throw UserError(tr(e.what()));

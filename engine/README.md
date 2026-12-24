@@ -20,7 +20,7 @@ CC=clang CXX=clang++ scripts/build-deps.sh $W/src $W/build $W/prefix
 cmake -S . -B $W/engine -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
       -DELEGOO_DIR=$W/elegooslicer -DCMAKE_PREFIX_PATH=$W/prefix
 ninja -C $W/engine slicer_engine          # 10 to 15 minutes on 4 cores the first time
-scripts/pack-resources.sh $W/elegooslicer $W/resources
+scripts/pack-resources.sh $W/elegooslicer $W/resources   # also writes $W/resources.zip, for the app
 
 ENGINE_LIB=$W/engine/libslicer_engine.so ENGINE_RESOURCES=$W/resources python3 test/test_engine.py
 ```

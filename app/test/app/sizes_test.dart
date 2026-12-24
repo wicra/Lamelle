@@ -1,0 +1,58 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/state/studio.dart';
+
+import '../support.dart';
+
+/// Anything that does not fit is an error of Flutter, hence of the test.
+void main() {
+  LiveTestWidgetsFlutterBinding.ensureInitialized();
+  late Directory folder;
+  setUp(() => folder = Directory.systemTemp.createTempSync('slicer'));
+  tearDown(() => folder.deleteSync(recursive: true));
+
+  Future<void> visit(WidgetTester tester, String name, Size size, double text) async {
+    tester.platformDispatcher.textScaleFactorTestValue = text;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final phone = await Phone.ready(tester, folder, size: size);
+    final studio = phone.studio;
+    await phone.tap(find.byTooltip('Ajouter un filament'));
+    await phone.tap('Ajouter');
+    await phone.shoot('70-$name-add');
+    await phone.scrollTo('Cube');
+    await phone.tap('Cube');
+    for (final tool in ['Déplacer', 'Tourner', 'Échelle', 'À plat', 'Copier', 'Couper']) {
+      await phone.scrollTo(tool, by: 60);
+      await phone.tap(tool);
+    }
+    await phone.shoot('71-$name-cut');
+    await phone.scrollTo('Peindre', by: -60);
+    await phone.tap('Peindre');
+    await phone.tap('Couleurs');
+    await phone.shoot('72-$name-paint');
+    await phone.tap('Terminé');
+    await studio.select({});
+    await phone.wait();
+    expect(studio.tool, Tool.none);
+    await phone.shoot('73-$name-plate');
+    await phone.tap('Réglages');
+    await phone.shoot('74-$name-settings');
+    await phone.back();
+    await phone.tap('Découper');
+    await phone.shoot('75-$name-preview');
+    await phone.tap(find.byTooltip('Couleurs'));
+    await phone.back();
+    await phone.tap('durée');
+    await phone.back();
+    await phone.tap('Imprimer');
+    await phone.back();
+    await phone.back();
+    expect(find.text('Découper'), findsOneWidget);
+    await phone.stop();
+  }
+
+  testWidgets('small phone with large text', (tester) => visit(tester, 'small', const Size(320, 600), 1.3), skip: noEngine != false);
+  testWidgets('phone on its side', (tester) => visit(tester, 'wide', const Size(800, 360), 1), skip: noEngine != false);
+}

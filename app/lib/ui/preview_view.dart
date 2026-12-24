@@ -183,8 +183,8 @@ class PreviewBar extends StatelessWidget {
     Widget figure(String value, String name) => Expanded(
       child: Column(
         children: [
-          Text(value, maxLines: 1, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
-          Text(name, style: TextStyle(fontSize: 11.5, color: context.colors.onSurfaceVariant)),
+          FitText(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+          FitText(name, style: TextStyle(fontSize: 11.5, color: context.colors.onSurfaceVariant)),
         ],
       ),
     );
@@ -264,7 +264,7 @@ class PreviewBar extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: studio.outdated
-                    ? FilledButton.icon(onPressed: studio.slice, icon: const Icon(Icons.layers), label: const Text('Redécouper'))
+                    ? FilledButton.icon(onPressed: () => startSlicing(context), icon: const Icon(Icons.layers), label: const Text('Redécouper'))
                     : FilledButton.icon(onPressed: onPrint, icon: const Icon(Icons.print_outlined), label: const Text('Imprimer')),
               ),
             ],

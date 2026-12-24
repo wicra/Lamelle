@@ -123,6 +123,7 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
           locale: const Locale('fr'),
           supportedLocales: const [Locale('fr')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (_, child) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.6, child: child!),
           theme: appTheme(context.studio.dark ? Brightness.dark : Brightness.light),
           home: context.studio.firstRun ? const WelcomePage() : const HomePage(),
         ),

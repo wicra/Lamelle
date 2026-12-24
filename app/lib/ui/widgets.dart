@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -35,6 +36,52 @@ class Panel extends StatelessWidget {
     borderRadius: BorderRadius.circular(radius),
     clipBehavior: Clip.antiAlias,
     child: Padding(padding: padding, child: child),
+  );
+}
+
+/// Tells its size after each change.
+class SizeReporter extends SingleChildRenderObjectWidget {
+  const SizeReporter({super.key, required this.onSize, required Widget super.child});
+
+  final ValueChanged<Size> onSize;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSizeReporter(onSize);
+
+  @override
+  void updateRenderObject(BuildContext context, covariant RenderObject renderObject) => (renderObject as _RenderSizeReporter).onSize = onSize;
+}
+
+class _RenderSizeReporter extends RenderProxyBox {
+  _RenderSizeReporter(this.onSize);
+
+  ValueChanged<Size> onSize;
+  Size? _told;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (size == _told) return;
+    final now = _told = size;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (attached) onSize(now);
+    });
+  }
+}
+
+/// One line that gets smaller rather than being cut.
+class FitText extends StatelessWidget {
+  const FitText(this.text, {super.key, this.style, this.alignment = Alignment.center});
+
+  final String text;
+  final TextStyle? style;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: alignment,
+    child: Text(text, maxLines: 1, softWrap: false, style: style),
   );
 }
 
@@ -294,3 +341,9 @@ String formatNumber(double v, [int digits = 1]) {
 String fieldNumber(double v, [int digits = 2]) => formatNumber(v, digits).replaceFirst(',', '.');
 
 String formatBytes(int bytes) => bytes < 1000000 ? '${(bytes / 1000).ceil()} ko' : '${formatNumber(bytes / 1000000)} Mo';
+
+/// What was said before no longer matters.
+void startSlicing(BuildContext context) {
+  ScaffoldMessenger.of(context).clearSnackBars();
+  context.readStudio.slice();
+}

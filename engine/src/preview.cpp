@@ -123,6 +123,10 @@ void Engine::register_preview()
         view.frame(a.value("selection", false));
         return json(true);
     };
+    m_methods["view.margins"] = [this](const json &a) {
+        view.set_margins(a.value("left", 0.), a.value("top", 0.), a.value("right", 0.), a.value("bottom", 0.));
+        return json(true);
+    };
     m_methods["view.theme"] = [this](const json &a) {
         view.set_theme(a.value("dark", true));
         return json(true);
