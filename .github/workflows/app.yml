@@ -1,10 +1,15 @@
+# Checks the app, builds the APK, tries it on an emulated phone, and publishes a release on main when CHANGELOG.md
+# describes the version of app/pubspec.yaml and that version has no release yet.
 name: app
 on:
   push:
-    paths: ['app/**', 'engine/**', '!**.md', '.github/workflows/app.yml', '.github/workflows/engine.yml']
+    paths: ['app/**', 'engine/**', '!**.md', 'CHANGELOG.md', '.github/workflows/app.yml', '.github/workflows/engine.yml']
+  workflow_dispatch:
+# The running build always ends, so that what it compiled is kept. Of those waiting, only the last one runs.
 concurrency:
   group: app-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
+permissions: { contents: read }
 jobs:
   checks:
     runs-on: ubuntu-24.04
@@ -58,14 +63,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: 3.50.4, cache: true }
-      # Made once, then the same for every build: an APK can update the previous one.
+      # The same key for every build: an APK can update the previous one. It comes from the secret SIGNING_KEY (a keystore in
+      # base64). Without the secret, one is made and kept in the cache, which GitHub empties after a week without a build.
       - uses: actions/cache@v4
         with: { path: app/android/app/shared.keystore, key: apk-debug-key-v1 }
-      - run: |
+      - env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
+        run: |
+          [ -z "$SIGNING_KEY" ] || base64 -di <<< "$SIGNING_KEY" > android/app/shared.keystore
           [ -f android/app/shared.keystore ] || keytool -genkeypair -keystore android/app/shared.keystore -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 12000 -dname 'CN=Android Debug,O=Android,C=US'
       - run: flutter pub get
-      - run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64 --build-number ${{ github.run_number }}
+      - run: |
+          version="$(sed -n 's/^version: \([^+]*\).*/\1/p' pubspec.yaml)"
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64 \
+            --build-number ${{ github.run_number }} --dart-define APP_VERSION="$version (${{ github.run_number }})"
       - uses: actions/upload-artifact@v4
         with: { name: slicer-apk, path: app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk, if-no-files-found: error }
       # The whole app on an emulated phone. Its system image needs more room than the runner has left.
@@ -87,3 +98,23 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: emulator, path: app/build/emulator, if-no-files-found: ignore }
+
+  release:
+    needs: android
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: slicer-apk, path: apk }
+      - run: |
+          version="$(sed -n 's/^version: \([^+]*\).*/\1/p' app/pubspec.yaml)"
+          if gh release view "v$version" >/dev/null 2>&1; then echo "v$version is already published"; exit 0; fi
+          awk -v v="## $version" 'index($0, "## ") == 1 { on = index($0, v) == 1; next } on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "CHANGELOG.md does not describe $version yet: not published"; exit 0; }
+          mv apk/app-arm64-v8a-release.apk "Strate-$version.apk"
+          sha256sum "Strate-$version.apk"
+          gh release create "v$version" "Strate-$version.apk" --target "$GITHUB_SHA" --title "Strate $version" --notes-file notes.md

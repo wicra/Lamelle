@@ -2,7 +2,7 @@
 
     ENGINE_LIB=build/libslicer_engine.so ENGINE_RESOURCES=resources python3 test/test_engine.py
 
-With ELEGOO_SLICER=/opt/slicer (made by scripts/install-slicer.sh at the root of the repository) the G-code is also
+With ELEGOO_SLICER=/opt/slicer (made by scripts/install-desktop.sh) the G-code is also
 compared with the one of the official application.
 """
 import json

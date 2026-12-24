@@ -1,0 +1,7 @@
+*.log
+__pycache__
+engine/build*/
+# Made by the CI or by engine/scripts/
+app/assets/engine/resources.zip
+app/android/app/src/main/jniLibs/
+app/android/app/shared.keystore

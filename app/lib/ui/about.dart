@@ -17,8 +17,9 @@ class AboutPage extends StatelessWidget {
           padding: const EdgeInsets.all(20),
           children: [
             Text(appName, style: context.texts.headlineSmall),
+            const Text('Version ${String.fromEnvironment('APP_VERSION', defaultValue: 'de développement')}'),
             const SizedBox(height: 4),
-            const Text('Découpe vos modèles directement sur le téléphone : rien n’est envoyé sur Internet.'),
+            const Text('Découpe vos modèles directement sur le téléphone, sans serveur ni compte.'),
             const SizedBox(height: 20),
             FutureBuilder(
               future: studio.engine.call('version'),

@@ -25,7 +25,7 @@ scripts/pack-resources.sh $W/elegooslicer $W/resources   # also writes $W/resour
 ENGINE_LIB=$W/engine/libslicer_engine.so ENGINE_RESOURCES=$W/resources python3 test/test_engine.py
 ```
 
-Set `ELEGOO_SLICER=/opt/slicer` (installed by `scripts/install-slicer.sh` at the root of the repository) to also run the
+Set `ELEGOO_SLICER=/opt/slicer` (installed by `scripts/install-desktop.sh`) to also run the
 comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to keep the pictures of the 3D view.
 
 ## Layout

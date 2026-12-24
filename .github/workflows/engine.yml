@@ -1,4 +1,4 @@
-# Builds the native slicing engine for Android, and tests it on Linux against the official application.
+# Builds the native slicing engine for Android. Its own tests run on Linux: see engine/README.md.
 # Called by app.yml. When engine/ did not change, the libraries come from the cache in seconds.
 name: engine
 on:
