@@ -1813,6 +1813,12 @@ class Parts(unittest.TestCase):
         self.assertFalse(self.of(engine("rotate", volume=hole["id"], axis=[1, 0, 0], angle=90), hole["id"])["round"])
         self.assertFalse(self.item["instances"][0]["round"])
         self.assertTrue(engine("shape.add", shape="cone", size=[20, 20, 30])["objects"][-1]["instances"][0]["round"])
+        # Right through again, whatever way it is turned.
+        lying = self.of(engine("pierce", volume=hole["id"]), hole["id"])
+        self.about(self.size(lying), [5, 22, 5])
+        self.about(self.center(lying)[1:2], middle[1:2])
+        engine("rotate", volume=hole["id"], axis=[0, 0, 1], angle=45)
+        self.about(self.size(self.of(engine("pierce", volume=hole["id"]), hole["id"]))[:2], [((24 + 20) / math.sqrt(2) + 2 + 5) / math.sqrt(2)] * 2) # the stud is 24 wide
         for wrong in ({"shape": "cube", "size": 0}, {"shape": "cube", "size": [10, -1, 10]}, {"shape": "vase"}, {"path": "/nothing.stl"}):
             with self.assertRaises(EngineError, msg=str(wrong)):
                 add(type="part", **wrong)
@@ -1845,6 +1851,21 @@ class Parts(unittest.TestCase):
         with self.assertRaises(EngineError):
             engine("volume.type", volume=self.item["volumes"][0]["id"], type="modifier")
         engine("volume.type", volume=self.part()["id"], type="negative")
+        with self.assertRaises(EngineError):
+            engine("delete", volume=self.item["volumes"][0]["id"])
+
+    def test_the_filament_of_a_part(self):
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": c} for c in ("#FF0000", "#00FF00", "#0000FF")])
+        part = self.part()
+        self.assertEqual(self.of(engine("extruder", volume=part["id"], extruder=3), part["id"])["extruder"], 3)
+        engine("extruder", objects=[self.item["id"]], extruder=2)
+        engine("extruder", volume=part["id"], extruder=3)
+        again = self.of(engine("extruder", volume=part["id"], extruder=0), part["id"])
+        self.assertEqual(again["extruder"], 2)
+        self.assertNotIn("extruder", again["config"])
+        for wrong in ({"volume": part["id"], "extruder": 4}, {"objects": [self.item["id"]], "extruder": 0}):
+            with self.assertRaises(EngineError):
+                engine("extruder", **wrong)
 
     def test_one_shape_out_of_two(self):
         first = self.item["volumes"][0]["id"]
@@ -1875,7 +1896,7 @@ class Parts(unittest.TestCase):
             engine("boolean", operation="difference", volume=self.part(size=4)["id"], **{"with": first})
         with self.assertRaises(EngineError):
             engine("boolean", operation="union", volume=first, **{"with": first})
-        engine("undo"), engine("undo")
+        engine("undo")
         scene = engine("boolean", operation="union", volume=first, **{"with": far["id"]})
         self.assertAlmostEqual(self.cubic_mm(), 9000, delta=1)
         self.assertEqual(len(scene["objects"][0]["volumes"]), 1)
@@ -1980,6 +2001,20 @@ class Parts(unittest.TestCase):
         self.about(self.center(scene["objects"][0]["instances"][0])[:2], self.center(new["instances"][0])[:2])
         with self.assertRaises(EngineError):
             engine("replace", volume=scene["volume"], path=f"{work}/nothing.stl")
+
+    def test_a_file_in_place_of_a_shape_of_the_app(self):
+        """A shape of the app is drawn around its own middle, a file wherever its author liked."""
+        path = f"{work}/file.stl"
+        write_stl(path, box_triangles(0, 0, 0, 30, 30, 30))
+        old = self.item["instances"][0]
+        scene = engine("replace", volume=self.item["volumes"][0]["id"], path=path, name="Pièce.stl")
+        new = scene["objects"][0]["instances"][0]
+        self.about(self.center(new)[:2], self.center(old)[:2])
+        self.about(self.size(new), [30, 30, 30])
+        # From then on the file says where.
+        write_stl(path, box_triangles(0, 0, 0, 30, 30, 30) + box_triangles(30, 0, 0, 40, 30, 30))
+        scene = engine("replace", volume=scene["volume"], path=path)
+        self.about(scene["objects"][0]["instances"][0]["min"], new["min"])
 
     def test_smooth(self):
         before = self.item["volumes"][0]["triangles"]
@@ -2428,6 +2463,7 @@ class Measuring(unittest.TestCase):
 
         between = engine("measure", touches=[top, side])
         self.assertAlmostEqual(between["angle"], 90, places=2)
+        self.assertEqual(between["touches"], [top, side])
         self.assertNotIn("distance", between)
         between = engine("measure", touches=[corner, self.touch(113, 113, 0)])
         self.assertAlmostEqual(between["distance"], math.hypot(30, 30), places=2)
@@ -2494,8 +2530,11 @@ class Measuring(unittest.TestCase):
         engine("scale", instances=[item], by=[0.5, 0.5, 0.5])
         self.assertAlmostEqual(self.one(edge)["length"], 15, places=3)
         picture("measure-moved")
+        # Touched twice, it is one thing.
+        self.assertEqual(engine("measure", touches=[edge, edge])["touches"], [edge])
         engine("delete", instances=[item])
-        self.assertEqual(engine("measure", touches=[edge])["features"], [])
+        gone = engine("measure", touches=[edge])
+        self.assertEqual((gone["features"], gone["touches"]), ([], []))
 
     def test_very_point(self):
         engine("shape.add", shape="torus", size=20)

@@ -916,7 +916,7 @@ void Engine::register_model()
         if (a.contains("volume")) {
             ModelVolume *volume = volume_by_id(a["volume"].get<size_t>());
             ModelObject *object = volume->get_object();
-            if (object->volumes.size() == 1) throw UserError(tr("Deleting the last solid part is not allowed."));
+            if (volume->is_model_part() && object->parts_count() == 1) throw UserError(tr("Deleting the last solid part is not allowed."));
             remove_part(*object, volume);
             settle(*object);
             return;
@@ -998,11 +998,15 @@ void Engine::register_model()
         for (size_t i = object->instances.size(); i-- > 0;)
             if (object->instances.size() > 1 && object->instances[i]->print_volume_state != ModelInstancePVS_Inside) object->delete_instance(i);
     });
+    // From 1. 0 for a {volume}: that of its object.
     m_methods["extruder"] = edit("Filament", [this](const json &a) {
-        const int extruder = a.at("extruder").get<int>();
-        if (extruder < 1 || extruder > int(m_presets->filament_presets.size())) throw UserError(tr("Invalid value"));
-        if (a.contains("volume")) {
-            volume_by_id(a["volume"].get<size_t>())->config.set("extruder", extruder);
+        const int  extruder = a.at("extruder").get<int>();
+        const bool part     = a.contains("volume");
+        if (extruder < (part ? 0 : 1) || extruder > int(m_presets->filament_presets.size())) throw UserError(tr("Invalid value"));
+        if (part) {
+            ModelConfigObject &config = volume_by_id(a["volume"].get<size_t>())->config;
+            if (extruder == 0) config.erase("extruder");
+            else config.set("extruder", extruder);
             return;
         }
         for (ModelObject *object : objects_of(a)) {

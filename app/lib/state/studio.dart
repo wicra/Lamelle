@@ -14,6 +14,7 @@ import 'cut.dart';
 import 'ears.dart';
 import 'heights.dart';
 import 'intake.dart';
+import 'measure.dart';
 import 'plates.dart';
 import 'printers.dart';
 import 'settings.dart';
@@ -83,10 +84,11 @@ enum Tool {
   copy,
   text,
   heights,
-  ears;
+  ears,
+  measure;
 
-  /// Works on a single object, and takes the whole panel.
-  bool get one => this == cut || this == heights || this == ears;
+  /// Takes the whole panel, for a single object.
+  bool get one => this == cut || this == heights || this == ears || this == measure;
 }
 
 enum PaintKind { support, seam, color, fuzzy }
@@ -163,6 +165,10 @@ class Studio extends ChangeNotifier {
     'no-room': 'Il n’y a plus assez de place sur ce plateau.',
     'locked-plate': 'Ce plateau est verrouillé : ses objets restent où ils sont.',
     'too-many-plates': 'Un projet a 36 plateaux au plus.',
+    'no-overlap': 'Ces deux formes ne se touchent pas.',
+    'nothing-left': 'Il ne resterait rien : la seconde forme recouvre toute la première.',
+    'too-many-triangles': 'Le résultat aurait trop de triangles. Allégez d’abord la forme.',
+    'repair-first': 'Cette forme a des trous. Réparez-la d’abord.',
   };
 
   /// What the printer of the user is doing.
@@ -182,6 +188,9 @@ class Studio extends ChangeNotifier {
 
   /// What holds the corners of an object on the plate.
   late final EarsModel ears = EarsModel(this);
+
+  /// Lengths and angles, by touching what they are of.
+  late final MeasureModel measure = MeasureModel(this);
 
   /// Opens the files the user chooses, or that other apps give.
   late final Intake intake = Intake(this);
@@ -396,7 +405,13 @@ class Studio extends ChangeNotifier {
     _changed |= changed;
     final now = scene.shown!, moved = before?.id != now.id;
     final kept = selection.where((id) => scene.instance(id) != null).toSet();
-    if (kept.length != selection.length) unawaited(select(kept));
+    if (_part != null && part == null) {
+      // Another one took its place, or it is gone.
+      final next = json['volume'] as int? ?? _neighbour(kept);
+      unawaited(next == null ? select(kept) : selectPart(next));
+    } else if (kept.length != selection.length) {
+      unawaited(select(kept));
+    }
     if (scene.isEmpty || moved) hint = null;
     if (selection.isEmpty && tool != Tool.paint) unawaited(_setTool(Tool.none));
     _follow();
@@ -407,6 +422,12 @@ class Studio extends ChangeNotifier {
     }
     if (moved) await _followResult();
     notifyListeners();
+  }
+
+  /// Another part of an object that still has several.
+  int? _neighbour(Set<int> instances) {
+    final object = instances.isEmpty ? null : scene.objectOf(instances.first);
+    return object == null || object.volumes.length < 2 ? null : object.volumes.last.id;
   }
 
   /// The slicing the engine holds for the plate shown.
@@ -431,6 +452,7 @@ class Studio extends ChangeNotifier {
     if (tool == Tool.cut) cut.begin(selectedInstances.first);
     if (tool == Tool.heights) heights.begin(selectedObjects.first);
     if (tool == Tool.ears) ears.begin(selectedInstances.first);
+    if (tool == Tool.measure) measure.begin();
   }
 
   // ---- Printer, filaments, profiles
@@ -666,6 +688,7 @@ class Studio extends ChangeNotifier {
 
   Future<void> select(Set<int> instances) async {
     selection = instances;
+    _part = null;
     if (selection.isEmpty && tool != Tool.paint) await _setTool(Tool.none);
     _follow();
     notifyListeners();
@@ -674,7 +697,51 @@ class Studio extends ChangeNotifier {
 
   Future<void> selectAll() => select({for (final i in scene.instances) i.id});
 
-  Json get target => {'instances': selection.toList()};
+  int? _part;
+
+  /// What the tools act on in the selected object, when it is not the whole of it.
+  SceneVolume? get part => _part == null ? null : scene.volume(_part!);
+
+  /// Always in the first copy of its object, where the engine tells its place.
+  Future<void> selectPart(int volume) async {
+    final copy = scene.objectWith(volume)!.instances.first.id;
+    if (tool.one || tool == Tool.text) await _setTool(Tool.none);
+    selection = {copy};
+    _part = volume;
+    notifyListeners();
+    await engine.call('view.select', {
+      'instances': [copy],
+      'volume': volume,
+    });
+  }
+
+  /// A new part, in hand at once. With [path], the shape is that of a file.
+  Future<void> addPart(SceneObject object, Role role, String name, {String? shape, String? path}) => run(() async {
+    final reply = await engine.call('shape.add', {'object': object.id, 'type': role.name, 'name': name, 'shape': ?shape, 'path': ?path}) as Json;
+    await adoptScene(reply);
+    if (reply['note'] case final String note) notify(note);
+    await selectPart(reply['volume'] as int);
+    await setTool(Tool.move);
+  });
+
+  /// The same with files of the phone.
+  Future<void> addPartFile(SceneObject object, Role role) async {
+    for (final file in await run(device.pickModels) ?? const <PickedFile>[]) {
+      await addPart(object, role, file.name.replaceFirst(RegExp(r'\.[^.]+$'), ''), path: file.path);
+    }
+  }
+
+  /// Another shape for a part, from a file of the phone.
+  Future<void> replacePart(int volume) => run(() async {
+    final files = await device.pickModels();
+    if (files.isEmpty) return;
+    await edit('replace', {'volume': volume, 'path': files.first.path, 'name': files.first.name});
+  });
+
+  /// What the tools move, turn and size.
+  Placed get held => part ?? selectedInstances.first;
+  Json get target => _part == null ? {'instances': selection.toList()} : {'volume': _part};
+
   Json get targetObjects => {
     'objects': [for (final o in selectedObjects) o.id],
   };
@@ -688,6 +755,7 @@ class Studio extends ChangeNotifier {
     if (next != Tool.cut) cut.end();
     if (next != Tool.heights) heights.end();
     if (next != Tool.ears) ears.end();
+    if (next != Tool.measure) measure.end();
     if (next != Tool.text) draft = draft.copyWith(volume: () => null, hit: () => null);
     tool = next;
     _follow();

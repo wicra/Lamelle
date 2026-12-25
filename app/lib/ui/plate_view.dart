@@ -121,11 +121,11 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       _hold?.cancel();
       _finish();
       _action = _Action.camera;
-      _measure();
+      _pinch();
     }
   }
 
-  void _measure() {
+  void _pinch() {
     final points = _fingers.values.take(2).toList();
     _middle = (points[0] + points[1]) / 2;
     _spread = (points[0] - points[1]).distance;
@@ -137,7 +137,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     if (_action == _Action.camera) {
       if (_fingers.length < 2) return;
       final middle = _middle, spread = _spread;
-      _measure();
+      _pinch();
       final by = (_middle - middle) * _scale;
       view.gesture(Gesture.pan, by.dx, by.dy);
       if (spread > 1 && _spread > 1) view.gesture(Gesture.zoom, _spread / spread, _middle.dx * _scale, _middle.dy * _scale);
@@ -172,7 +172,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     final hit = _hit;
     if (studio.painting != null) {
       _action = hit != null && view.paint(0, x, y) ? _Action.paint : _Action.orbit;
-    } else if (hit != null && studio.selection.contains(hit.instance) && (studio.tool == Tool.none || studio.tool == Tool.move)) {
+    } else if (hit != null && _inHand(hit) && (studio.tool == Tool.none || studio.tool == Tool.move)) {
       _dragFrom = view.onPlane(x, y, hit.point[2]);
       _dragBy = (0, 0);
       _action = _dragFrom == null ? _Action.orbit : _Action.drag;
@@ -180,6 +180,9 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       _action = _Action.orbit;
     }
   }
+
+  /// What the finger may move: the selected objects, or the part being worked on.
+  bool _inHand(Hit hit) => studio.selection.contains(hit.instance) && (studio.part == null || studio.part!.id == hit.volume);
 
   void _up(PointerEvent event) {
     if (_fingers.remove(event.pointer) == null) return;
@@ -224,10 +227,15 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       unawaited(studio.writeAt(hit));
     } else if (studio.tool == Tool.ears) {
       unawaited(_ear(at));
+    } else if (studio.tool == Tool.measure) {
+      unawaited(_measured(at)); // also a little beside: an edge is thin for a finger
     } else if ((studio.tool == Tool.cut || studio.tool == Tool.heights) && hit == null) {
       return; // a finger beside the object does not lose the cut
     } else if (studio.tool == Tool.cut && studio.cut.joint.pins) {
       unawaited(_pin(at));
+    } else if (studio.part != null && (hit == null || studio.selection.contains(hit.instance))) {
+      // From part to part, and beside them back to the whole object.
+      unawaited(hit == null ? studio.select(studio.selection) : studio.selectPart(hit.volume));
     } else if (hit == null) {
       unawaited(studio.select({}));
     } else if (!studio.selection.contains(hit.instance)) {
@@ -243,9 +251,13 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     if (await studio.ears.touch(at.dx * _scale, at.dy * _scale)) await HapticFeedback.selectionClick();
   }
 
+  Future<void> _measured(Offset at) async {
+    if (await studio.measure.touch(at.dx * _scale, at.dy * _scale, _scale)) await HapticFeedback.selectionClick();
+  }
+
   void _held() {
     final hit = _hit;
-    if (_action != _Action.waiting || hit == null || studio.painting != null || studio.tool.one) return;
+    if (_action != _Action.waiting || hit == null || studio.painting != null || studio.tool.one || studio.part != null) return;
     _action = _Action.done;
     unawaited(HapticFeedback.mediumImpact());
     final next = {...studio.selection};

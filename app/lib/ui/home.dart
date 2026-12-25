@@ -285,7 +285,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
         } else if (studio.tool != Tool.none) {
           studio.setTool(Tool.none);
         } else {
-          studio.select({});
+          // From a part to its object, then to the plate.
+          studio.select(studio.part == null ? {} : studio.selection);
         }
       },
       child: Scaffold(

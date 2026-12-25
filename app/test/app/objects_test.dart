@@ -81,7 +81,7 @@ void main() {
     final studio = phone.studio;
     final cut = studio.cut;
     List<String> parts() => [
-      for (final o in studio.scene.objects) ([for (final v in o.volumes) v.type]..sort()).join(' '),
+      for (final o in studio.scene.objects) ([for (final v in o.volumes) v.role.name]..sort()).join(' '),
     ]..sort();
     Future<void> open() async {
       if (studio.selection.isEmpty) await studio.select({studio.scene.instances.first.id});

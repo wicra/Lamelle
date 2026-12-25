@@ -287,10 +287,10 @@ void Engine::replace_shape(const json &a)
     TriangleMesh mesh;
     for (const ModelObject *source : loaded.objects) mesh.merge(source->instances.empty() ? source->raw_mesh() : source->mesh());
     if (mesh.empty()) throw UserError(tr("The supplied file couldn't be read because it's empty"));
-    // When both were drawn around the same origin, what did not change stays where it was.
+    // When both come from files drawn around the same origin, what did not change stays where it was.
     const BoundingBoxf3 box   = mesh.bounding_box();
     const Vec3d         moved = box.center() - volume->source.mesh_offset;
-    const bool          same  = moved.norm() <= std::max(box.size().norm(), volume->mesh().bounding_box().size().norm()) / 2.;
+    const bool          same  = !volume->source.input_file.empty() && moved.norm() <= std::max(box.size().norm(), volume->mesh().bounding_box().size().norm()) / 2.;
     mesh.translate(-box.center().cast<float>());
     if (same) {
         mesh.set_init_shift(moved);
@@ -298,6 +298,7 @@ void Engine::replace_shape(const json &a)
     }
     give_mesh(*volume, std::move(mesh));
     volume->source             = {};
+    volume->source.input_file  = a.at("path");
     volume->source.mesh_offset = box.center();
     const std::string name     = boost::filesystem::path(a.value("name", a.at("path").get<std::string>())).stem().string();
     if (object->volumes.size() == 1) object->name = name;

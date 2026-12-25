@@ -142,6 +142,24 @@ class ToolButton extends StatelessWidget {
   }
 }
 
+/// The tools for what is selected. Those that do not fit are a swipe away, the last one is always there.
+class ToolRow extends StatelessWidget {
+  const ToolRow({super.key, required this.tools, required this.more});
+
+  final List<Widget> tools;
+  final Widget more;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: FadedRow(child: Row(children: tools)),
+      ),
+      Padding(padding: const EdgeInsets.only(right: 4, bottom: 4), child: more),
+    ],
+  );
+}
+
 /// A row that scrolls sideways, and fades where there is more to see.
 class FadedRow extends StatefulWidget {
   const FadedRow({super.key, required this.child});

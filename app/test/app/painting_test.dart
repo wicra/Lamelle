@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/engine/models.dart';
 import 'package:slicer_mobile/state/studio.dart';
 
 import '../support.dart';
@@ -16,6 +17,7 @@ void main() {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
     await phone.add('Sphère');
+    await phone.scrollTo('Peindre', within: find.byType(Scrollable).last, by: 60);
     await phone.tap('Peindre');
     await phone.shoot('21-paint-choice');
     await phone.tap('Couleurs');
@@ -30,6 +32,7 @@ void main() {
     expect(studio.scene.tower, isTrue);
     await phone.shoot('23-painted');
 
+    await phone.scrollTo('Peindre', within: find.byType(Scrollable).last, by: 60);
     await phone.tap('Peindre');
     await phone.tap('Supports');
     await phone.tap('Peindre à 45°');
@@ -39,19 +42,18 @@ void main() {
     await phone.scrollTo('Réglages', within: find.byType(Scrollable).last, by: 60);
     await phone.tap('Réglages');
     await phone.shoot('24-object');
-    await phone.tap(find.byTooltip('Ajouter'));
-    await phone.shoot('25-add-part');
-    await phone.tap('Zone de réglages (cube)');
+    await phone.tap(find.byTooltip('Ajouter une partie'));
+    await phone.tap('Zone de réglages');
+    await phone.tap('Cube');
     expect(studio.scene.objects.single.volumes, hasLength(2));
-    await phone.tap(find.text('Zone de réglages').first);
-    await phone.shoot('26-part');
-    await phone.scrollTo('Réglages de cette zone');
-    await phone.tap('Réglages de cette zone');
+    expect((studio.part?.role, studio.part?.name), (Role.modifier, 'Zone de réglages'));
+    await phone.scrollTo('Réglages', within: find.byType(Scrollable).last, by: 60);
+    await phone.tap('Réglages');
     await phone.tap('Solidité');
     await phone.type('Nombre de parois', '5');
     expect(studio.scene.objects.single.volumes.last.config['wall_loops'], '5');
     await phone.shoot('27-part-settings');
-    expect(studio.tool, Tool.none);
+    expect(studio.tool, Tool.move);
     await phone.stop();
   }, skip: noEngine != false);
 }

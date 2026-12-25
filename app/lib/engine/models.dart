@@ -236,41 +236,47 @@ class ConfigValues {
 
 // ---- Plate
 
-class SceneInstance {
-  SceneInstance(Json j)
-    : id = j['id'] as int,
-      min = _doubles(j['min']),
-      max = _doubles(j['max']),
-      offset = _doubles(j['offset']),
-      rotation = _doubles(j['rotation']),
-      scale = _doubles(j['scale']),
-      printable = j['printable'] == true,
-      inside = j['state'] == 'inside',
-      square = j['square'] == true;
+/// Something with a place on the plate, in mm.
+class Placed {
+  Placed(Json j) : min = _doubles(j['min']), max = _doubles(j['max']), scale = _doubles(j['scale']), square = j['square'] == true, round = j['round'] == true;
 
-  final int id;
-  final List<double> min, max, offset, rotation, scale;
-  final bool printable, inside;
+  final List<double> min, max, scale;
 
   /// Its sides follow those of the plate: it can be sized along one of them only.
   final bool square;
+
+  /// A cylinder or a cone that stands: it has a diameter.
+  final bool round;
 
   List<double> get size => [for (var i = 0; i < 3; i++) max[i] - min[i]];
   List<double> get center => [for (var i = 0; i < 3; i++) (max[i] + min[i]) / 2];
 }
 
-class SceneVolume {
-  SceneVolume(Json j)
+class SceneInstance extends Placed {
+  SceneInstance(super.j)
+    : id = j['id'] as int,
+      offset = _doubles(j['offset']),
+      rotation = _doubles(j['rotation']),
+      printable = j['printable'] == true,
+      inside = j['state'] == 'inside';
+
+  final int id;
+  final List<double> offset, rotation;
+  final bool printable, inside;
+}
+
+/// What a part of an object is for.
+enum Role { part, negative, modifier, blocker, enforcer }
+
+/// A part of an object. Its place is that in the first copy of the object.
+class SceneVolume extends Placed {
+  SceneVolume(super.j)
     : id = j['id'] as int,
       name = j['name'] as String,
-      type = j['type'] as String,
+      role = Role.values.byName(j['type'] as String),
       extruder = j['extruder'] as int? ?? 1,
       triangles = j['triangles'] as int,
       openEdges = j['openEdges'] as int? ?? 0,
-      min = _doubles(j['min']),
-      max = _doubles(j['max']),
-      scale = _doubles(j['scale']),
-      square = j['square'] == true,
       config = (j['config'] as Json).cast(),
       painted = {
         for (final kind in ['support', 'seam', 'color', 'fuzzy'])
@@ -278,17 +284,13 @@ class SceneVolume {
       };
 
   final int id, extruder, triangles, openEdges;
-  final String name, type;
-
-  /// Its box on the plate, in the first copy of the object.
-  final List<double> min, max;
-  final List<double> scale;
-  final bool square;
+  final String name;
+  final Role role;
   final Map<String, String> config;
   final Set<String> painted;
 
-  List<double> get size => [for (var i = 0; i < 3; i++) max[i] - min[i]];
-  List<double> get center => [for (var i = 0; i < 3; i++) (max[i] + min[i]) / 2];
+  /// Its own, from 1. 0: that of its object.
+  int get filament => int.tryParse(config['extruder'] ?? '') ?? 0;
 }
 
 /// What an object has of its own between two heights. In mm.
@@ -327,6 +329,19 @@ class SceneObject {
   final Map<String, String> config;
   final List<SceneVolume> volumes;
   final List<SceneInstance> instances;
+
+  /// What it is made of, without what only changes how it is printed.
+  Iterable<SceneVolume> get solids => volumes.where((v) => v.role == Role.part);
+
+  /// The box of what is solid beside this part, or of the part when it is alone. On the plate, in the first copy.
+  ({List<double> min, List<double> max}) around(SceneVolume part) {
+    final others = solids.where((v) => v.id != part.id).toList();
+    if (others.isEmpty) others.add(part);
+    return (
+      min: [for (var i = 0; i < 3; i++) others.map((v) => v.min[i]).reduce(math.min)],
+      max: [for (var i = 0; i < 3; i++) others.map((v) => v.max[i]).reduce(math.max)],
+    );
+  }
 
   int get triangles => volumes.fold(0, (sum, v) => sum + v.triangles);
   int get openEdges => volumes.fold(0, (sum, v) => sum + v.openEdges);
@@ -447,8 +462,61 @@ class Scene {
   bool get isEmpty => objects.isEmpty;
   bool get isBlank => plates.every((p) => p.isEmpty);
   Iterable<SceneInstance> get instances => objects.expand((o) => o.instances);
+  SceneVolume? volume(int id) => objects.expand((o) => o.volumes).where((v) => v.id == id).firstOrNull;
+  SceneObject? objectWith(int volume) => objects.where((o) => o.volumes.any((v) => v.id == volume)).firstOrNull;
   SceneObject? objectOf(int instance) => objects.where((o) => o.instances.any((i) => i.id == instance)).firstOrNull;
   SceneInstance? instance(int id) => instances.where((i) => i.id == id).firstOrNull;
+}
+
+// ---- Measures
+
+/// What a finger found on a shape. "wall" is that of a cylinder.
+enum FeatureKind { corner, point, edge, circle, wall, ball, face }
+
+/// With its own measures, on the plate. In mm.
+class Feature {
+  Feature(Json j)
+    : kind = FeatureKind.values.byName(j['kind'] as String),
+      instance = j['instance'] as int,
+      length = (j['length'] as num?)?.toDouble(),
+      diameter = (j['diameter'] as num?)?.toDouble(),
+      area = (j['area'] as num?)?.toDouble(),
+      slope = (j['slope'] as num?)?.toDouble(),
+      hollow = j['hollow'] == true,
+      point = j['point'] == null ? null : _doubles(j['point']);
+
+  final FeatureKind kind;
+
+  /// The copy of an object it is on.
+  final int instance;
+  final double? length, diameter, area;
+
+  /// Of a face, in degrees: 0 as the plate, 90 upright.
+  final double? slope;
+
+  /// A hole rather than a pin.
+  final bool hollow;
+  final List<double>? point;
+}
+
+/// One or two of them, and what is between.
+class Measured {
+  Measured(Json j)
+    : features = _list(j['features'], Feature.new),
+      distance = (j['distance'] as num?)?.toDouble(),
+      delta = j['delta'] == null ? null : _doubles(j['delta']),
+      perpendicular = (j['perpendicular'] as num?)?.toDouble(),
+      axes = (j['axes'] as num?)?.toDouble(),
+      angle = (j['angle'] as num?)?.toDouble();
+
+  final List<Feature> features;
+
+  /// The shortest way, that between the planes or lines they are on when it is another one, and that between the axes of two circles.
+  final double? distance, perpendicular, axes;
+
+  /// Along each side of the plate.
+  final List<double>? delta;
+  final double? angle;
 }
 
 // ---- Result

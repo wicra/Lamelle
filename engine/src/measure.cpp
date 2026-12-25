@@ -394,19 +394,21 @@ json Engine::measure(const json &args)
         return found;
     };
 
-    json                   reply{{"features", json::array()}};
+    json                   reply{{"features", json::array()}, {"touches", json::array()}};
     std::vector<Touched>   touches;
     std::vector<Found>     found;
+    // Those that are no longer there are left out, and what is touched twice counts once.
     for (const json &j : args["touches"]) {
         const Touched touch = touched(j);
-        if (auto feature = find(touch); feature && touches.size() < 2) {
-            reply["features"].push_back(feature->about);
-            touches.push_back(touch);
-            found.push_back(std::move(*feature));
-        }
+        auto          feature = find(touch);
+        if (!feature || touches.size() == 2 || (touches.size() == 1 && found[0].feature == feature->feature)) continue;
+        reply["features"].push_back(feature->about);
+        reply["touches"].push_back(j);
+        touches.push_back(touch);
+        found.push_back(std::move(*feature));
     }
     auto between = [](const std::vector<Found> &pair) -> std::optional<Measure::MeasurementResult> {
-        if (pair.size() != 2 || pair[0].feature == pair[1].feature) return std::nullopt;
+        if (pair.size() != 2) return std::nullopt;
         return Measure::get_measurement(pair[0].feature, pair[1].feature, true);
     };
     // Between two circles, these are their centres.

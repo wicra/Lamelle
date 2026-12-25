@@ -139,6 +139,31 @@ void Engine::register_transform()
         }
         reshape(a, [](const Matrix3d &) { return Matrix3d(Matrix3d::Identity()); });
     });
+    // {volume}: long enough along its own height, whatever way it is turned, to come out of the object on both sides.
+    m_methods["pierce"] = edit("Scale", [this](const json &a) {
+        ModelVolume      *volume = volume_by_id(a.at("volume").get<size_t>());
+        ModelObject      *object = volume->get_object();
+        const Transform3d there  = object->instances.front()->get_matrix();
+        BoundingBoxf3     solid;
+        for (const ModelVolume *other : object->volumes)
+            if (other != volume && other->is_model_part()) solid.merge(other->mesh().transformed_bounding_box(there * other->get_matrix()));
+        if (!solid.defined) throw UserError("no-overlap");
+        const BoundingBoxf3 own  = volume->mesh().bounding_box();
+        const Transform3d   from = there * volume->get_matrix();
+        const Vec3d         along = from.linear().col(2).normalized(), at = from * own.center();
+        double              low = std::numeric_limits<double>::max(), high = -low;
+        for (int i = 0; i < 8; ++i) {
+            const Vec3d corner(i & 1 ? solid.max.x() : solid.min.x(), i & 2 ? solid.max.y() : solid.min.y(), i & 4 ? solid.max.z() : solid.min.z());
+            low  = std::min(low, (corner - at).dot(along));
+            high = std::max(high, (corner - at).dot(along));
+        }
+        Matrix3d linear = from.linear();
+        linear.col(2)   = along * (high - low + 2.) / own.size().z();
+        volume->set_transformation(with_linear(volume->get_matrix(), there.linear().inverse() * linear));
+        const Vec3d now = there * volume->get_matrix() * own.center();
+        volume->set_offset(volume->get_offset() + there.linear().inverse() * (at + (low + high) / 2. * along - now));
+        settle(*object);
+    });
     m_methods["fit"] = edit("Scale to fit", [this](const json &a) {
         const Vec3d bed = m_volume.bounding_volume().size() - Vec3d(2., 2., 0.1);
         for (ModelInstance *instance : instances_of(a)) {

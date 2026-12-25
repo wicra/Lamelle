@@ -15,7 +15,7 @@ void main() {
   testWidgets('writes on an object', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
-    List<String> parts() => [for (final v in studio.scene.objects.single.volumes) '${v.type} ${v.name}'];
+    List<String> parts() => [for (final v in studio.scene.objects.single.volumes) '${v.role.name} ${v.name}'];
     await phone.add('Cube');
     await phone.scrollTo('Texte');
     await phone.tap('Texte');
