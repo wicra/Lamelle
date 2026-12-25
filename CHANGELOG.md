@@ -1,5 +1,13 @@
 # Nouveautés
 
+## À venir
+
+**Textes et logos sur les objets**
+- Un texte s'écrit directement sur l'objet : il suit le clavier, puis le doigt. En relief, gravé, ou à fleur dans une autre couleur.
+- À plat, le long d'une surface, tout autour d'un vase, ou lettre par lettre. Onze polices, et les vôtres.
+- Un dessin SVG se pose de la même façon. Un texte ou un logo peut aussi former un objet à lui seul.
+- Tout reste modifiable, ici comme sur le PC. L'app prévient quand un trait est trop fin pour la buse, ou quand un texte dépasse de l'objet.
+
 ## 0.10.0
 
 **Meilleure configuration**

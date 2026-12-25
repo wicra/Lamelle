@@ -1,7 +1,7 @@
 name: slicer_mobile
 description: Slicer for Elegoo printers that works entirely on the phone.
 publish_to: none
-version: 0.10.0+2
+version: 0.11.0+3
 
 environment:
   sdk: ^3.14.4
