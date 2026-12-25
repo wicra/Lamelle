@@ -38,12 +38,12 @@ autopsy() {
   # Of a long line, the name of the function and, at its end, that of the library.
   timeout 240 gdb -q -batch -ex 'set print frame-arguments none' -ex 'bt 40' -ex 'x/3i $pc' -ex 'info registers rip rsp' -ex 'info threads' \
     "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless" "$core" 2>&1 \
-    | grep -v '^\[New LWP\|^warning' | awk '{ print length > 230 ? substr($0, 1, 150) " … " substr($0, length - 75) : $0 }' | head -120
+    | grep -v '^\[New LWP\|^warning' | awk '{ if (length($0) > 230) $0 = substr($0, 1, 150) " … " substr($0, length($0) - 75); print }' | head -120
   sudo -n rm -f "$core"
 }
 
-# The emulator itself dies now and then. Only then, a test starts again on a new one, which draws in another way: what fails on a
-# phone that lives fails for good. "host" draws with the library of the computer (Mesa), which wants a screen.
+# The emulator itself dies now and then. Only then, a test starts again on a new one, which may draw in another way: what fails on a
+# phone that lives fails for good.
 others=(host swiftshader host)
 reborn() {
   [ -n "${PHONE:-}" ] && [ ${#others[@]} -gt 0 ] && [ "$(timeout 20 adb get-state 2>/dev/null)" != device ] || return 1
@@ -51,15 +51,9 @@ reborn() {
   autopsy
   pkill -f qemu-system
   sleep 3
-  if [ "${others[0]}" = host ] && [ -z "${DISPLAY:-}" ]; then
-    { sudo -n apt-get update -qq; sudo -n apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0; } > /dev/null 2>&1
-    export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
-    Xvfb :99 -screen 0 1280x1024x24 > /dev/null 2>&1 &
-    sleep 2
-  fi
   echo "---- The same test on a new one, that draws with: ${others[0]}"
   # shellcheck disable=SC2086
-  "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test ${PHONE/-gpu swiftshader/-gpu ${others[0]}} -wipe-data > "$PHONE_LOG" 2>&1 &
+  "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test ${PHONE/-gpu host/-gpu ${others[0]}} -wipe-data > "$PHONE_LOG" 2>&1 &
   others=("${others[@]:1}")
   timeout 300 adb wait-for-device || return 1
   for _ in $(seq 100); do
@@ -80,9 +74,9 @@ try() {
 }
 
 # The app that people install is compiled and shrunk differently from the one with a test inside.
-inside() { timeout -k 20 600 python3 integration_test/inside.py phone/test.apk; }
-release() { timeout -k 20 900 python3 integration_test/release.py phone/release.apk; }
-update() { timeout -k 20 600 python3 integration_test/update.py phone/release.apk; }
+inside() { timeout -k 20 600 python3 -u integration_test/inside.py phone/test.apk; }
+release() { timeout -k 20 900 python3 -u integration_test/release.py phone/release.apk; }
+update() { timeout -k 20 600 python3 -u integration_test/update.py phone/release.apk; }
 release_then_update() { release && update; }
 
 prepare
@@ -103,7 +97,8 @@ kill $shots $log 2>/dev/null
 df -h / | tail -1
 if [ $status -ne 0 ]; then
   echo "---- What the phone says"
-  grep -aE 'AndroidRuntime|FATAL|DEBUG  |libc  |flutter |slicer|lowmemorykiller|ANR in' "$out/logcat.txt" | tail -120 | cut -c1-300
+  grep -aE 'AndroidRuntime|FATAL|DEBUG  |libc  |flutter |slicer|lowmemorykiller|ANR in|PackageInstaller|PackageManager' "$out/logcat.txt" \
+    | grep -avE 'D/AndroidRuntime|I/AndroidRuntime|CoreBackPreview|ImeTracker' | tail -120 | cut -c1-300
 fi
 # The pictures, small enough for the log: "sed" the lines between the marks, then "base64 -d".
 if python3 -m pip install --quiet --break-system-packages pillow 2>/dev/null || python3 -c 'import PIL'; then

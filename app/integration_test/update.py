@@ -103,13 +103,13 @@ def main():
     if "La nouvelle version est install" not in notes:
         raise SystemExit("No notification to open it again.")
 
-    before = installed()
+    before, since = installed(), time.time()
     start()
     wait("Objets", seconds=120)
     print("The plate came back.")
-    time.sleep(5)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    time.sleep(3)
+    # Android asks the user about an app that was replaced less than 30 seconds ago.
+    time.sleep(max(5.0, since + 45 - time.time()))
     print(adb("shell", "cmd", "jobscheduler", "run", "-f", APP, "1").strip())
     replaced(before)
     print("Replaced while nobody used the phone.")
