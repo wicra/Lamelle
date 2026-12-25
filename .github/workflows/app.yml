@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      PHONE: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+      PHONE: -no-window -no-snapshot -gpu software -skin 540x1200 -noaudio -no-boot-anim -camera-back none
       PHONE_LOG: /tmp/phone.log
     defaults:
       run: { working-directory: app }

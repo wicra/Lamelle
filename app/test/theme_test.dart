@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/state/studio.dart';
+import 'package:slicer_mobile/ui/glass.dart';
 import 'package:slicer_mobile/ui/theme.dart';
 import 'package:slicer_mobile/ui/widgets.dart';
 
@@ -10,8 +12,8 @@ void main() {
       return lights[1] / lights[0];
     }
 
-    for (final brightness in Brightness.values) {
-      final c = appTheme(brightness).colorScheme;
+    for (final look in [ThemeChoice.light, ThemeChoice.dark]) {
+      final c = appTheme(look).colorScheme;
       for (final (name, ink, paper) in [
         ('text', c.onSurface, c.surface),
         ('text in a field', c.onSurface, c.surfaceContainer),
@@ -23,8 +25,39 @@ void main() {
         ('button', c.onSecondaryContainer, c.secondaryContainer),
         ('fault', c.error, c.surface),
       ]) {
-        expect(contrast(ink, paper), greaterThanOrEqualTo(4.5), reason: '$name, ${brightness.name}');
+        expect(contrast(ink, paper), greaterThanOrEqualTo(4.5), reason: '$name, ${look.name}');
       }
+    }
+  });
+
+  test('so can they on glass, even before a white object', () {
+    double contrast(Color a, Color b) {
+      final lights = [a.computeLuminance() + .05, b.computeLuminance() + .05]..sort();
+      return lights[1] / lights[0];
+    }
+
+    final c = appTheme(ThemeChoice.glass).colorScheme;
+    Color through(double smoke, Color sheen) => Color.alphaBlend(sheen, Color.lerp(Colors.black, Colors.white, BlackGlass.light * (1 - smoke))!);
+    for (final (where, glass) in [
+      ('in the light of a panel', through(BlackGlass.smoke, BlackGlass.sheen.first)),
+      ('on a panel', through(BlackGlass.smoke, BlackGlass.sheen[1])),
+      ('on a sheet', through(BlackGlass.deepSmoke, BlackGlass.sheen.first)),
+      ('on a page', const Color(0xFF26282C)),
+    ]) {
+      for (final (name, ink, paper) in [
+        ('text', c.onSurface, glass),
+        ('quiet text', c.onSurfaceVariant, glass),
+        ('link', c.primary, glass),
+        ('fault', c.error, glass),
+        ('chosen', c.onPrimaryContainer, Color.alphaBlend(c.primaryContainer, glass)),
+        ('button', c.onSecondaryContainer, Color.alphaBlend(c.secondaryContainer, glass)),
+        if (where != 'in the light of a panel') ('quiet text in a field', c.onSurfaceVariant, Color.alphaBlend(c.surfaceContainer, glass)),
+      ]) {
+        expect(contrast(ink, paper), greaterThanOrEqualTo(4.5), reason: '$name $where');
+      }
+    }
+    for (final steel in PolishedSteel.colors) {
+      expect(contrast(c.onPrimary, steel), greaterThanOrEqualTo(7));
     }
   });
 

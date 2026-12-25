@@ -7,6 +7,7 @@ import '../state/preview_model.dart';
 import '../state/studio.dart';
 import 'export.dart';
 import 'layer_sheet.dart';
+import 'glass.dart';
 import 'widgets.dart';
 
 /// Two handles along the side: the layers that are shown.
@@ -113,6 +114,7 @@ class _RoundButton extends StatelessWidget {
     icon: Icon(icon, size: 22),
     style: IconButton.styleFrom(
       backgroundColor: context.colors.surface.withValues(alpha: .85),
+      side: BlackGlass.of(context) ? BorderSide(color: context.colors.outlineVariant) : null,
       minimumSize: const Size(48, 48),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     ),

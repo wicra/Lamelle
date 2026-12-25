@@ -107,7 +107,7 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
     if (studio == null) {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: appTheme(Brightness.dark),
+        theme: appTheme(ThemeChoice.dark),
         builder: (_, child) => _Room(child: child!),
         home: Scaffold(
           body: Center(
@@ -134,7 +134,7 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
           supportedLocales: const [Locale('fr')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           builder: (_, child) => _Room(child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.6, child: child!)),
-          theme: appTheme(context.studio.dark ? Brightness.dark : Brightness.light),
+          theme: appTheme(context.studio.look),
           home: context.studio.firstRun ? const WelcomePage() : const HomePage(),
         ),
       ),
@@ -154,15 +154,19 @@ class _Room extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context), none = media.size.isEmpty;
-    return OverflowBox(
-      alignment: Alignment.topLeft,
-      minWidth: none ? _least.width : null,
-      maxWidth: none ? _least.width : null,
-      minHeight: none ? _least.height : null,
-      maxHeight: none ? _least.height : null,
-      child: MediaQuery(
-        data: none ? media.copyWith(size: _least) : media,
-        child: child,
+    // The plate has no bar at its top to tell the phone the colour of its own.
+    return AnnotatedRegion(
+      value: Theme.of(context).appBarTheme.systemOverlayStyle!,
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: none ? _least.width : null,
+        maxWidth: none ? _least.width : null,
+        minHeight: none ? _least.height : null,
+        maxHeight: none ? _least.height : null,
+        child: MediaQuery(
+          data: none ? media.copyWith(size: _least) : media,
+          child: child,
+        ),
       ),
     );
   }

@@ -14,12 +14,11 @@ def main():
     print(adb("install", sys.argv[1], seconds=180).strip())
     start()
     wait("Quelle est votre imprimante", seconds=120)
-    tap("Centauri 2", exact=True)
-    tap("0,4 mm")
-    tap("Plus tard")
-    tap("Formes")
-    tap("Cylindre")
-    wait("20 × 20 × 20 mm")
+    tap("Centauri 2", then="0,4 mm", exact=True)
+    tap("0,4 mm", then="Plus tard")
+    tap("Plus tard", then="Formes")
+    tap("Formes", then="Cylindre")
+    tap("Cylindre", then="20 × 20 × 20 mm")
 
     # Another look for the phone: Android makes the screen again, in the same process.
     before = process()
@@ -33,9 +32,8 @@ def main():
         raise SystemExit("The app was started again instead of keeping its plate.")
     print(f"The plate stayed. Screens made again: {made_again}")
 
-    tap("Ne plus sélectionner")
-    tap("Découper")
-    wait("durée", seconds=120)
+    tap("Ne plus sélectionner", then="Découper")
+    tap("Découper", then="durée", seconds=240)
     print("Sliced.")
 
     # Out of memory while in the background: the plate comes back with the app.

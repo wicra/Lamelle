@@ -12,6 +12,7 @@
 #include "libvgcode/include/Viewer.hpp"
 
 #include "camera.hpp"
+#include "look.hpp"
 #include "libslic3r/Color.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/TriangleMesh.hpp"
@@ -35,7 +36,8 @@ struct Frame
     std::vector<Item>          shadows, over; // what is around the part worked on; what nothing hides
     std::vector<BoundingBoxf3> selection_boxes;
     Camera                     camera;
-    bool                       dark = true, bed = true, gcode = false, thumbnail = false;
+    Look                       look = Look::dark;
+    bool                       bed = true, gcode = false, thumbnail = false;
     float                      overhang_cos = 0.f; // normals below -cos are highlighted
     bool                       cut_plane = false;
     Matrix4f                   cut_matrix;

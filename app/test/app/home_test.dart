@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/state/studio.dart';
+import 'package:slicer_mobile/ui/glass.dart';
 
 import '../support.dart';
 
@@ -148,6 +149,12 @@ void main() {
     await phone.wait();
     expect((shown(), phone.studio.theme), (Brightness.dark, ThemeChoice.dark));
     await phone.shoot('69-dark');
+    expect(find.byType(Glass), findsNothing);
+    await phone.tap('Verre noir');
+    await phone.wait();
+    expect((shown(), phone.studio.look, phone.studio.prefs['theme']), (Brightness.dark, ThemeChoice.glass, 'glass'));
+    expect(find.byType(Glass), findsWidgets);
+    await phone.shoot('69-glass');
     await phone.stop();
   }, skip: noEngine != false);
 }

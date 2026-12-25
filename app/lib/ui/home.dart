@@ -18,6 +18,7 @@ import 'calibration_view.dart';
 import 'export.dart';
 import 'file_choice.dart';
 import 'filaments_view.dart';
+import 'look_sheet.dart';
 import 'object_tools.dart';
 import 'objects_sheet.dart';
 import 'paint_bar.dart';
@@ -237,41 +238,44 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
         ),
       ],
     );
-    final plate = Stack(
-      children: [
-        Positioned.fill(child: PlateView(studio: studio)),
-        SafeArea(
-          child: MediaQuery.withClampedTextScaling(
-            maxScaleFactor: 1.2,
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: LayoutBuilder(
-                builder: (context, box) => isLowScreen(context)
-                    // A phone on its side: the tools go beside the plate.
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(child: above),
-                          const SizedBox(width: 8),
-                          SizedBox(width: math.min(360, box.maxWidth * .48), child: panel),
-                        ],
-                      )
-                    : Column(
-                        children: [
-                          Expanded(child: above),
-                          const SizedBox(height: 8),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: 640, maxHeight: math.max(120, box.maxHeight - 160)),
-                            child: panel,
-                          ),
-                        ],
-                      ),
+    // Panels of glass share one look at what is behind them.
+    final plate = BackdropGroup(
+      child: Stack(
+        children: [
+          Positioned.fill(child: PlateView(studio: studio)),
+          SafeArea(
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.2,
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: LayoutBuilder(
+                  builder: (context, box) => isLowScreen(context)
+                      // A phone on its side: the tools go beside the plate.
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(child: above),
+                            const SizedBox(width: 8),
+                            SizedBox(width: math.min(360, box.maxWidth * .48), child: panel),
+                          ],
+                        )
+                      : Column(
+                          children: [
+                            Expanded(child: above),
+                            const SizedBox(height: 8),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: 640, maxHeight: math.max(120, box.maxHeight - 160)),
+                              child: panel,
+                            ),
+                          ],
+                        ),
+                ),
               ),
             ),
           ),
-        ),
-        if (studio.busy && !studio.slicing) const Positioned(top: 0, left: 0, right: 0, child: SafeArea(child: _SlowProgress())),
-      ],
+          if (studio.busy && !studio.slicing) const Positioned(top: 0, left: 0, right: 0, child: SafeArea(child: _SlowProgress())),
+        ],
+      ),
     );
     return PopScope(
       // The back button first leaves what is open on the plate.
@@ -419,7 +423,7 @@ class _Menu extends StatelessWidget {
           case 'calibration':
             await openPage<void>(context, const CalibrationPage());
           case 'theme':
-            await _chooseTheme(context);
+            await openSheet<void>(context, const LookSheet(), height: .8);
           case 'about':
             await openPage<void>(context, const AboutPage());
         }
@@ -444,26 +448,6 @@ class _Menu extends StatelessWidget {
         item('about', Icons.info_outline, 'À propos'),
       ],
     );
-  }
-
-  static Future<void> _chooseTheme(BuildContext context) async {
-    final studio = context.readStudio;
-    final choice = await showDialog<ThemeChoice>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Apparence'),
-        contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 16),
-        content: RadioGroup<ThemeChoice>(
-          groupValue: studio.theme,
-          onChanged: (value) => Navigator.pop(context, value),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [for (final t in ThemeChoice.values) RadioListTile<ThemeChoice>(value: t, title: Text(t.label))],
-          ),
-        ),
-      ),
-    );
-    if (choice != null) await studio.setTheme(choice);
   }
 }
 

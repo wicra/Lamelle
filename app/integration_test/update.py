@@ -11,7 +11,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from phone import APP, adb, process, screen, start, tap, wait
+from phone import APP, adb, process, screen, start, tap, touch, wait
 
 FILE = pathlib.Path(sys.argv[1]).read_bytes()
 FOLDER = f"/data/data/{APP}/files"
@@ -40,11 +40,18 @@ def installed():
     return re.search(r"lastUpdateTime=(.*)", adb("shell", "dumpsys", "package", APP)).group(1)
 
 
-def replaced(since, seconds=120):
-    end = time.time() + seconds
+def replaced(since, by=None, seconds=150):
+    """Waits for another version, touching again what should bring it."""
+    end, last = time.time() + seconds, 0
     while time.time() < end:
         if installed() != since:
             return
+        if by and time.time() - last > 40:
+            found = dict(screen()).get(by)
+            if found:
+                print("touched", by, flush=True)
+                touch(found)
+                last = time.time()
         time.sleep(2)
     raise SystemExit(f"The app was not replaced. On the screen: {[label for label, _ in screen()]}")
 
@@ -69,20 +76,23 @@ def main():
         if any("À propos" in label for label, _ in screen()):
             adb("shell", "input", "keyevent", "KEYCODE_BACK")  # closes the menu
             time.sleep(2)
-        tap("Menu", exact=True)
+        tap("Menu", then="À propos", exact=True)
     print("The next version was found and fetched.")
-    tap("Installer la version 99.0.0")
-    tap("Installer maintenant")
-    tap("Ouvrir la page")
-    tap("Allow from this source")
-    time.sleep(3)
+    tap("Installer la version 99.0.0", then="Installer maintenant")
+    tap("Installer maintenant", then="Ouvrir la page")
+    tap("Ouvrir la page", then="Allow from this source")
+    for _ in range(3):
+        touch(wait("Allow from this source"))
+        time.sleep(3)
+        if "allow" in adb("shell", "cmd", "appops", "get", APP, "REQUEST_INSTALL_PACKAGES"):
+            break
     if process():
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        replaced(before)
     else:
         print("Android stopped the app when it was allowed to install.")
         start()
-        tap("Installer maintenant")
-    replaced(before)
+        replaced(before, by="Installer maintenant")
     print("Replaced with the user in front of it.")
     notes = adb("shell", "dumpsys", "notification", "--noredact")
     if "La nouvelle version est install" not in notes:

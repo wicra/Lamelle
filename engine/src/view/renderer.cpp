@@ -47,9 +47,12 @@ uniform float flipped;
 uniform float overhang;   // cosine limit, 0: off
 uniform float below;      // darken what is under the plate
 uniform vec2 band;        // heights to point out
+uniform float polish;     // shines like metal in a studio, 0: off
 out vec4 result;
 const vec3 TOP = vec3(-0.4574957, 0.4574957, 0.7624929);
 const vec3 FRONT = vec3(0.6985074, 0.1397015, 0.6985074);
+// A dark room, with a wide lamp above and a narrow one on the right.
+float studio(vec3 to) { return 0.75 * smoothstep(0.1, 0.95, to.y) + 0.45 * exp(-16.0 * (to.x - 0.6) * (to.x - 0.6)) * smoothstep(-0.3, 0.5, to.z); }
 void main() {
     vec3 n = normalize(cross(dFdx(eye), dFdy(eye)));
     float light = 0.34 + 0.48 * max(dot(n, TOP), 0.0) + 0.22 * max(dot(n, FRONT), 0.0);
@@ -74,7 +77,13 @@ void main() {
         if (thick < 0.5 && min(abs(world.z - band.x), abs(world.z - band.y)) < thick) base = vec3(1.0, 0.45, 0.05);
     }
     if (below > 0.5 && world.z < -0.02) base *= 0.45;
-    result = vec4(base * light * 1.16 + vec3(shine), color.a);
+    vec3 seen = base * light * 1.16 + vec3(shine);
+    if (polish > 0.0) {
+        vec3 there = normalize(eye), facing = dot(n, there) > 0.0 ? -n : n;
+        float edge = 1.0 - abs(dot(facing, there));
+        seen += polish * (0.22 + 0.78 * edge * edge * edge) * studio(reflect(there, facing)) * mix(vec3(1.0), base, 0.35);
+    }
+    result = vec4(seen, color.a);
 })";
 const char *FLAT_VS = R"(#version 300 es
 precision highp float;
@@ -108,19 +117,27 @@ void main() {
 })";
 const char *SKY_VS = R"(#version 300 es
 precision highp float;
-out float y;
+out vec2 at;
 void main() {
     vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-    y = p.y;
+    at = p;
     gl_Position = vec4(p * 2.0 - 1.0, 1.0, 1.0);
 })";
 const char *SKY_FS = R"(#version 300 es
-precision mediump float;
-in float y;
+precision highp float;
+in vec2 at;
 uniform vec4 low;
 uniform vec4 high;
+uniform float polish;     // light across a sheet of black metal, 0: off
 out vec4 result;
-void main() { result = mix(low, high, clamp(y, 0.0, 1.0)); })";
+void main() {
+    vec3 color = mix(low.rgb, high.rgb, clamp(at.y, 0.0, 1.0));
+    float across = at.y + 0.5 * at.x;
+    color += polish * (0.05 * exp(-22.0 * (across - 1.12) * (across - 1.12)) + 0.022 * exp(-160.0 * (across - 0.8) * (across - 0.8)));
+    // Dark shades side by side would show as steps.
+    color += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    result = vec4(color, 1.0);
+})";
 
 void set_matrix(GLuint program, const char *name, const Matrix4f &m) { glUniformMatrix4fv(glGetUniformLocation(program, name), 1, GL_FALSE, m.data()); }
 void set_color(GLuint program, const char *name, const ColorRGBA &c) { glUniform4f(glGetUniformLocation(program, name), c.r(), c.g(), c.b(), c.a()); }
@@ -415,6 +432,7 @@ void Renderer::draw_lines(const std::vector<Vec3f> &points, const Matrix4f &matr
 
 void Renderer::draw_bed(const Frame &frame, const Matrix4f &matrix)
 {
+    const Room &around = room(frame.look);
     const bool from_below = frame.camera.elevation < 0.;
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -426,7 +444,8 @@ void Renderer::draw_bed(const Frame &frame, const Matrix4f &matrix)
         set_matrix(m_mesh_program, "model", identity);
         set_matrix(m_mesh_program, "view", frame.camera.view_matrix().cast<float>());
         set_matrix(m_mesh_program, "projection", frame.camera.projection_matrix().cast<float>());
-        set_color(m_mesh_program, "color", frame.dark ? ColorRGBA(0.21f, 0.22f, 0.24f, 1.f) : ColorRGBA(0.72f, 0.73f, 0.75f, 1.f));
+        set_color(m_mesh_program, "color", around.bed);
+        set_float(m_mesh_program, "polish", 0.16f * around.polish);
         for (const char *name : {"selected", "outside", "flipped", "overhang", "below"}) set_float(m_mesh_program, name, 0.f);
         glUniform2f(glGetUniformLocation(m_mesh_program, "band"), 0.f, 0.f);
         glBindVertexArray(m_bed_model.vao);
@@ -445,7 +464,7 @@ void Renderer::draw_bed(const Frame &frame, const Matrix4f &matrix)
             glUseProgram(m_flat_program);
             set_matrix(m_flat_program, "matrix", placed);
             const float opacity = from_below ? 0.25f : 1.f;
-            set_color(m_flat_program, "color", frame.dark ? ColorRGBA(0.24f, 0.25f, 0.27f, opacity) : ColorRGBA(0.80f, 0.81f, 0.83f, opacity));
+            set_color(m_flat_program, "color", {around.plate.r(), around.plate.g(), around.plate.b(), opacity});
             glPolygonOffset(2.f, 2.f);
             glDrawElements(GL_TRIANGLES, m_bed_plate.count, GL_UNSIGNED_INT, nullptr);
         }
@@ -463,7 +482,7 @@ void Renderer::draw_bed(const Frame &frame, const Matrix4f &matrix)
         }
     }
     glDisable(GL_POLYGON_OFFSET_FILL);
-    const float ink = frame.dark ? 1.f : 0.f, strength = from_below ? 0.4f : 1.f;
+    const float ink = around.ink, strength = from_below ? 0.4f : 1.f;
     draw_lines(m_bed_grid, matrix, ColorRGBA(ink, ink, ink, 0.07f * strength));
     draw_lines(m_bed_grid_bold, matrix, ColorRGBA(ink, ink, ink, 0.20f * strength));
     glEnable(GL_DEPTH_TEST);
@@ -480,6 +499,7 @@ void Renderer::draw_items(const std::vector<Frame::Item> &items, const Frame &fr
     set_matrix(m_mesh_program, "view", view);
     set_matrix(m_mesh_program, "projection", projection);
     set_float(m_mesh_program, "below", frame.thumbnail ? 0.f : 1.f);
+    set_float(m_mesh_program, "polish", frame.thumbnail ? 0.f : 0.32f * room(frame.look).polish);
     for (const Frame::Item &item : items) {
         if (item.mesh == nullptr || item.mesh->indices.empty()) continue;
         const Gpu &mesh = gpu(item);
@@ -510,8 +530,10 @@ void Renderer::draw(const Frame &frame, int width, int height)
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         glUseProgram(m_sky_program);
-        set_color(m_sky_program, "low", frame.dark ? ColorRGBA(0.075f, 0.082f, 0.098f, 1.f) : ColorRGBA(0.86f, 0.88f, 0.91f, 1.f));
-        set_color(m_sky_program, "high", frame.dark ? ColorRGBA(0.145f, 0.160f, 0.190f, 1.f) : ColorRGBA(0.97f, 0.975f, 0.985f, 1.f));
+        const Room &around = room(frame.look);
+        set_color(m_sky_program, "low", around.low);
+        set_color(m_sky_program, "high", around.high);
+        set_float(m_sky_program, "polish", around.polish);
         glBindVertexArray(m_empty_vao);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glBindVertexArray(0);

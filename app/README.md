@@ -16,7 +16,7 @@ Independent application, not affiliated with ELEGOO. AGPL-3.0.
 - Layer preview with G-code; pause, filament change or G-code at a layer. 3MF projects, G-code export.
 - Sending and following a print on the local network (Centauri 2, Centauri Carbon 2, Klipper/Moonraker) or from anywhere through Home
   Assistant; choice of the tray of each filament, camera, light and speed of the printer.
-- Slicing with the screen off, light and dark themes, tablets.
+- Slicing with the screen off, tablets, and four looks: that of the phone, light, dark, or black glass over the plate.
 
 **Does not:** the first Centauri Carbon over the network, iOS (needs a Mac to build).
 
@@ -55,7 +55,7 @@ For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) i
 | `lib/engine/` | `native.dart` binds the C API, `engine.dart` runs the heavy calls in one background isolate, `models.dart` types the answers. |
 | `lib/state/studio.dart` | State of the app: plate, presets, slicing, projects. Every action goes through `run` / `edit`. |
 | `lib/state/` | `plates.dart` (the plates of the project), `intake.dart` (files given to the app), `advisor.dart` (best settings), `settings.dart` (one preset or object), `cut.dart`, `heights.dart`, `ears.dart` (tools on an object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers), `watch.dart` (the printer followed live), `updates.dart` (the next version of the app). |
-| `lib/ui/` | Screens. `home.dart` is the plate; `plate_view.dart` turns fingers into camera, moves and paint. |
+| `lib/ui/` | Screens. `home.dart` is the plate; `plate_view.dart` turns fingers into camera, moves and paint. `theme.dart` has the colours of each look, `glass.dart` what « Verre noir » is made of; those of the 3D view are in `engine/src/view/look.hpp`. |
 | `lib/printer/` | `PrinterLink` port, with `centauri2.dart` (MQTT + HTTP), `moonraker.dart` and `home_assistant.dart` (Elegoo integration, needs its actions `upload_gcode` and `start_print`). |
 | `lib/platform.dart` | `Device` port: files, sharing, texture, notification, installation. Android side in `MainActivity.kt`, channel `slicer/device`. |
 | `test/support.dart` | `Phone`: drives the whole app in a test. |

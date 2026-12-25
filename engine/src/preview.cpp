@@ -138,7 +138,8 @@ void Engine::register_preview()
         return json(true);
     };
     m_methods["view.theme"] = [this](const json &a) {
-        view.set_theme(a.value("dark", true));
+        const std::string look = a.at("look");
+        view.set_look(look == "light" ? Look::light : look == "glass" ? Look::glass : Look::dark);
         return json(true);
     };
     m_methods["view.select"] = [this](const json &a) {

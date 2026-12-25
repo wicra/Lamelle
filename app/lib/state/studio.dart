@@ -94,11 +94,12 @@ enum Tool {
 
 enum PaintKind { support, seam, color, fuzzy }
 
-/// The colours of the app: those of the phone, or the choice of the user.
+/// What the app looks like: as the phone, which is light or dark, or the choice of the user.
 enum ThemeChoice {
   system('Comme le téléphone'),
+  light('Clair'),
   dark('Sombre'),
-  light('Clair');
+  glass('Verre noir');
 
   const ThemeChoice(this.label);
 
@@ -232,7 +233,7 @@ class Studio extends ChangeNotifier {
       printerData = const [];
     }
     await engine.call('language', {'code': prefs['language'] ?? 'fr'});
-    await engine.call('view.theme', {'dark': dark});
+    await engine.call('view.theme', {'look': look.name});
     printers = [for (final p in await engine.call('printers') as List) PrinterModel(p as Json)];
     if (firstRun) {
       presets = Presets(await engine.call('presets') as Json);
@@ -281,9 +282,11 @@ class Studio extends ChangeNotifier {
 
   bool get firstRun => prefs['session'] == null;
   ThemeChoice get theme => ThemeChoice.values.asNameMap()[prefs['theme']] ?? ThemeChoice.system;
-  bool get dark => switch (theme) {
-    ThemeChoice.system => WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark,
-    final choice => choice == ThemeChoice.dark,
+
+  /// Never [ThemeChoice.system].
+  ThemeChoice get look => switch (theme) {
+    ThemeChoice.system => WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark ? ThemeChoice.dark : ThemeChoice.light,
+    final choice => choice,
   };
 
   /// 0 simple, 1 advanced, 2 expert.
@@ -327,7 +330,7 @@ class Studio extends ChangeNotifier {
   /// Also when the phone goes from light to dark.
   Future<void> followTheme() async {
     notifyListeners();
-    await engine.call('view.theme', {'dark': dark});
+    await engine.call('view.theme', {'look': look.name});
   }
 
   Future<void>? _saving;

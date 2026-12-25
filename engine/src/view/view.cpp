@@ -384,11 +384,11 @@ void View::set_band(size_t object, double from, double to)
     touch();
 }
 
-void View::set_theme(bool dark)
+void View::set_look(Look look)
 {
     {
         std::lock_guard<std::mutex> lock(m_state_mutex);
-        m_dark = dark;
+        m_look = look;
     }
     touch();
 }
@@ -448,7 +448,7 @@ Frame View::build_frame()
     std::lock_guard<std::mutex> lock(m_state_mutex);
     Frame frame;
     frame.camera = current_camera();
-    frame.dark   = m_dark;
+    frame.look   = m_look;
 
     BoundingBoxf3 all = m_bed_box;
     for (const Volume &volume : m_volumes) all.merge(volume.box);

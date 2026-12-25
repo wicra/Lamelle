@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/studio.dart';
+import 'glass.dart';
 
 /// Gives the [Studio] to every screen, and rebuilds them when it changes.
 class StudioScope extends InheritedNotifier<Studio> {
@@ -35,14 +36,18 @@ class Panel extends StatelessWidget {
   final double radius;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: context.colors.surface.withValues(alpha: .94),
-    elevation: 3,
-    shadowColor: Colors.black54,
-    borderRadius: BorderRadius.circular(radius),
-    clipBehavior: Clip.antiAlias,
-    child: Padding(padding: padding, child: child),
-  );
+  Widget build(BuildContext context) {
+    final inside = Padding(padding: padding, child: child);
+    if (BlackGlass.of(context)) return Glass(radius: BorderRadius.circular(radius), child: inside);
+    return Material(
+      color: context.colors.surface.withValues(alpha: .94),
+      elevation: 3,
+      shadowColor: Colors.black54,
+      borderRadius: BorderRadius.circular(radius),
+      clipBehavior: Clip.antiAlias,
+      child: inside,
+    );
+  }
 }
 
 /// Tells its size after each change.
@@ -535,17 +540,62 @@ Future<T?> openSheet<T>(BuildContext context, Widget child, {double height = .62
     isScrollControlled: true,
     useSafeArea: true,
     barrierColor: Colors.black26,
+    // The sheet is drawn below: its look may change while it is open.
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    showDragHandle: false,
     builder: (context) => StudioScope(
       studio: studio,
-      child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * height),
-          child: child,
+      child: _Sheet(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * height),
+            child: child,
+          ),
         ),
       ),
     ),
   );
+}
+
+/// Its surface, up to the handle.
+class _Sheet extends StatelessWidget {
+  const _Sheet({required this.child});
+
+  final Widget child;
+
+  static const _radius = BorderRadius.vertical(top: Radius.circular(24));
+
+  @override
+  Widget build(BuildContext context) {
+    final inside = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+          container: true,
+          button: true,
+          onTap: () => Navigator.pop(context),
+          child: SizedBox(
+            height: 48,
+            width: 64,
+            child: Center(
+              child: Container(
+                width: 34,
+                height: 4,
+                decoration: BoxDecoration(color: context.colors.onSurfaceVariant, borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+          ),
+        ),
+        Flexible(child: child),
+      ],
+    );
+    return BlackGlass.of(context)
+        ? Glass(radius: _radius, deep: true, child: inside)
+        : Material(color: context.colors.surface, borderRadius: _radius, clipBehavior: Clip.antiAlias, child: inside);
+  }
 }
 
 Future<T?> openPage<T>(BuildContext context, Widget child) {

@@ -19,11 +19,12 @@ void main() {
     final phone = await Phone.ready(tester, folder, prefs: {'theme': theme});
     final studio = phone.studio;
     final faults = <String>[];
-    // With [fields], colours are left to the test of the theme: that of Flutter misreads the few pixels of a unit.
+    // With [fields], colours are left to the test of the theme: that of Flutter misreads the few pixels of a unit. So it does on glass,
+    // whose many shades it takes for the text.
     Future<void> check(String screen, {bool fields = false}) async {
       await phone.wait(400);
       await phone.shoot('90-$theme-${text > 1 ? 'large-' : ''}$screen');
-      for (final guideline in [androidTapTargetGuideline, labeledTapTargetGuideline, if (!fields) textContrastGuideline]) {
+      for (final guideline in [androidTapTargetGuideline, labeledTapTargetGuideline, if (!fields && theme != 'glass') textContrastGuideline]) {
         final verdict = await guideline.evaluate(tester);
         if (!verdict.passed) faults.add('== $screen\n${verdict.reason}');
       }
@@ -81,5 +82,6 @@ void main() {
 
   testWidgets('light', (tester) => visit(tester, 'light'), skip: noEngine != false);
   testWidgets('dark', (tester) => visit(tester, 'dark'), skip: noEngine != false);
+  testWidgets('glass', (tester) => visit(tester, 'glass'), skip: noEngine != false);
   testWidgets('light, with the largest text', (tester) => visit(tester, 'light', text: 1.6), skip: noEngine != false);
 }

@@ -59,7 +59,8 @@ class ObjectsSheet extends StatelessWidget {
         SliverReorderableList(
           itemCount: objects.length,
           onReorderItem: (from, to) => studio.edit('order', {'object': objects[from].id, 'to': to}),
-          proxyDecorator: (child, _, _) => Material(elevation: 6, color: context.colors.surfaceContainerHigh, child: child),
+          proxyDecorator: (child, _, _) =>
+              Material(elevation: 6, color: Color.alphaBlend(context.colors.surfaceContainerHigh, context.colors.surface), child: child),
           itemBuilder: (context, i) => Material(
             key: ValueKey(objects[i].id),
             type: MaterialType.transparency,

@@ -10,15 +10,19 @@ prepare() {
   timeout 60 adb root # the test of the update writes in the folder of the app
   timeout 120 adb wait-for-device
   adb shell settings put global hide_error_dialogs 1 # those of the other apps, on a slow machine
+  # A small screen, for a computer that draws it without a graphics card, seen as large as that of a real phone.
+  width=$(adb shell wm size | sed -n 's/.*: \([0-9]*\)x.*/\1/p' | tail -1)
+  [ -n "$width" ] && adb shell wm density $((width * 160 / 411))
   adb logcat -c
   adb logcat -v time >> "$out/logcat.txt" &
   log=$!
 }
 
-# The emulator itself dies now and then on these busy machines. Only then, and only once, a test starts again on a new one: what
-# fails on a phone that lives fails for good.
+# The emulator itself dies now and then on these busy machines. Only then, a test starts again on a new one, which draws in another
+# way: what fails on a phone that lives fails for good.
+others=(swangle lavapipe swiftshader)
 reborn() {
-  [ -n "${PHONE:-}" ] && [ "$(timeout 20 adb get-state 2>/dev/null)" != device ] || return 1
+  [ -n "${PHONE:-}" ] && [ ${#others[@]} -gt 0 ] && [ "$(timeout 20 adb get-state 2>/dev/null)" != device ] || return 1
   echo "---- The emulator died. Its last words:"
   tail -30 "$PHONE_LOG"
   uptime && free -m && df -h / | tail -1
@@ -26,7 +30,8 @@ reborn() {
   pkill -f qemu-system
   sleep 3
   # shellcheck disable=SC2086
-  "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test $PHONE -wipe-data >> "$PHONE_LOG" 2>&1 &
+  "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test ${PHONE/-gpu software/-gpu ${others[0]}} -wipe-data >> "$PHONE_LOG" 2>&1 &
+  others=("${others[@]:1}")
   timeout 300 adb wait-for-device || return 1
   for _ in $(seq 100); do
     [ "$(timeout 20 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
@@ -38,10 +43,11 @@ reborn() {
 }
 
 try() {
-  "$@" && return
-  local status=$?
-  reborn && { "$@"; return; }
-  return $status
+  local status
+  until "$@"; do
+    status=$?
+    reborn || return $status
+  done
 }
 
 debug_build() {
@@ -56,6 +62,7 @@ release_build() {
 }
 
 prepare
+[ -f "${PHONE_LOG:-}" ] && grep -iE 'gpu|vulkan|renderer|graphics' "$PHONE_LOG" | head -20
 (
   n=0
   while sleep 3; do

@@ -39,20 +39,38 @@ def wait(text, seconds=90, exact=False):
         for label, centre in seen:
             if label == text or (not exact and text in label):
                 return centre
-        # Asked by Android the first time the app works for long, over whatever is on the screen.
-        if any("to send you notifications" in label for label, _ in seen):
-            x, y = dict(seen)["Allow"]
-            adb("shell", "input", "tap", str(x), str(y))
-            print("Notifications are allowed.", flush=True)
+        allow(seen)
         time.sleep(0.7)
     raise SystemExit(f"« {text} » never came. On the screen: {[label for label, _ in seen]}")
 
 
-def tap(text, exact=False):
-    x, y = wait(text, exact=exact)
-    adb("shell", "input", "tap", str(x), str(y))
-    print("touched", text, flush=True)
-    time.sleep(1)
+def touch(centre):
+    adb("shell", "input", "tap", *map(str, centre))
+
+
+def tap(text, then, exact=False, seconds=120):
+    """Touches it, until what comes [then] is there: a touch while Android makes the screen again is lost, and people touch again."""
+    end, last, seen = time.time() + seconds, 0, []
+    while time.time() < end:
+        seen = screen()
+        if any(then in label for label, _ in seen):
+            return
+        found = next((centre for label, centre in seen if label == text or (not exact and text in label)), None)
+        if not found:
+            allow(seen)
+        elif time.time() - last > 20:
+            print("touched" if last == 0 else "touched again:", text, flush=True)
+            touch(found)
+            last = time.time()
+        time.sleep(0.7)
+    raise SystemExit(f"« {text} » did not lead to « {then} ». On the screen: {[label for label, _ in seen]}")
+
+
+def allow(seen):
+    """Asked by Android the first time the app works for long, over whatever is on the screen."""
+    if any("to send you notifications" in label for label, _ in seen):
+        touch(dict(seen)["Allow"])
+        print("Notifications are allowed.", flush=True)
 
 
 def process():

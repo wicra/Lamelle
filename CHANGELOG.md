@@ -10,7 +10,8 @@
 **Plus simple**
 - Un accueil qui propose d'ouvrir un fichier, une forme ou un projet récent ; ajout d'objets et liste des objets du plateau.
 - Les réglages essentiels d'abord : qualité, remplissage, parois, supports, adhérence. Tous les autres restent à côté.
-- Apparence claire, sombre, ou comme le téléphone. Boutons plus grands, noms lus par TalkBack, très grandes polices.
+- Quatre apparences, choisies sur leur miniature : comme le téléphone, claire, sombre, et « Verre noir », des panneaux de verre fumé sur du métal noir.
+- Boutons plus grands, noms lus par TalkBack, très grandes polices.
 - Depuis l'aperçu, un bouton « Plateau » ramène aux objets.
 - L'app dit ce qui ne va pas et propose le remède : ajouter les supports qui manquent, ranger un objet qui dépasse.
 
@@ -32,6 +33,7 @@
 - « Parties » : percer un trou, ajouter de la matière, donner ses propres réglages à une zone, y forcer ou y interdire les supports. Avec une forme de l'app ou celle d'un fichier, placée au millimètre depuis le coin de l'objet.
 - « Combiner » deux objets ou deux parties : réunir, soustraire, ou garder ce qu'ils ont en commun.
 - « Mesurer » au doigt : arêtes, trous, faces, et l'écart ou l'angle entre deux. Une mesure se corrige, et l'objet prend la bonne taille.
+- Un texte posé sur un objet en suit la surface, même ronde ou bosselée.
 - « Plus » : remplacer un objet par une nouvelle version de son fichier sans perdre ses réglages, lisser, alléger, changer l'unité d'un fichier fait en pouces.
 
 **Vos profils du PC**
