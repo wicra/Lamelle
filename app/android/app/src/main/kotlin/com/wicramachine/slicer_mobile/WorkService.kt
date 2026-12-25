@@ -39,7 +39,8 @@ class WorkService : Service() {
         private const val ID = 1
         private const val DONE = 2
         private const val CHANNEL = "work"
-        private var running = false
+        var running = false
+            private set
 
         fun update(context: Context, title: String, percent: Int) {
             if (running) {

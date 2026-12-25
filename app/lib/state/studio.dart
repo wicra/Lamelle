@@ -17,6 +17,7 @@ import 'intake.dart';
 import 'plates.dart';
 import 'printers.dart';
 import 'settings.dart';
+import 'updates.dart';
 import 'watch.dart';
 
 enum Stage { prepare, preview }
@@ -185,6 +186,12 @@ class Studio extends ChangeNotifier {
   /// Opens the files the user chooses, or that other apps give.
   late final Intake intake = Intake(this);
 
+  /// The next version of the app.
+  late final Updates updates = Updates(this);
+
+  /// A file is on its way to a printer.
+  bool sending = false;
+
   /// What could be better in the objects just added. Said until the user answers, or slices.
   ({String text, bool gain})? hint;
   void dropHint() {
@@ -278,9 +285,10 @@ class Studio extends ChangeNotifier {
     await _writePrefs();
   }
 
-  Future<void> _writePrefs() => _write(_prefsFile, prefs);
+  Future<void> _writePrefs() => writeJson(_prefsFile, prefs);
 
-  static Future<void> _write(File file, Object? json) async {
+  /// Never leaves half a file.
+  static Future<void> writeJson(File file, Object? json) async {
     final next = File('${file.path}.new');
     await next.writeAsString(jsonEncode(json), flush: true);
     await next.rename(file.path);
@@ -291,7 +299,7 @@ class Studio extends ChangeNotifier {
   Future<void> writePrinters(List<Json> list) async {
     printerData = list;
     notifyListeners();
-    await _write(_printersFile, list);
+    await writeJson(_printersFile, list);
   }
 
   Future<void> setTheme(ThemeChoice choice) async {
@@ -914,6 +922,7 @@ class Studio extends ChangeNotifier {
     cut.dispose();
     heights.dispose();
     ears.dispose();
+    updates.dispose();
     _notices.close();
     super.dispose();
   }

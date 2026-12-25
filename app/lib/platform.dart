@@ -33,6 +33,24 @@ abstract interface class Device {
   /// Keeps the app alive with a notification while a long job runs. [percent] null ends it;
   /// [title] is then told to the user if they are elsewhere.
   Future<void> working(String title, int? percent);
+
+  /// Shows a page in the web browser. False when there is none.
+  Future<bool> browse(Uri address);
+
+  // ---- The next version of the app, see `Updates`
+
+  /// Whether the connection of the moment may cost money.
+  Future<bool> metered();
+
+  /// Whether the phone lets the app install its own versions. [ask] opens the page where the user decides.
+  Future<bool> mayInstall({bool ask = false});
+
+  /// Replaces the app with the one in this file. The phone then stops the app: this only comes back when it did not work, with
+  /// the reason, or null when the user said no. [usual]: with the installer of the phone, which asks everything itself.
+  Future<String?> install(String path, {bool usual = false});
+
+  /// Lets the phone install this file by itself while nobody uses it, or nothing any more. False when it cannot without the user.
+  Future<bool> installLater(String? path);
 }
 
 class AndroidDevice implements Device {
@@ -77,6 +95,28 @@ class AndroidDevice implements Device {
 
   @override
   Future<void> working(String title, int? percent) => _channel.invokeMethod('working', {'title': title, 'percent': percent});
+
+  @override
+  Future<bool> browse(Uri address) async {
+    try {
+      await _channel.invokeMethod('browse', {'address': '$address'});
+      return true;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> metered() async => await _channel.invokeMethod<bool>('metered') ?? true;
+
+  @override
+  Future<bool> mayInstall({bool ask = false}) async => await _channel.invokeMethod<bool>('install.allowed', {'ask': ask}) ?? false;
+
+  @override
+  Future<String?> install(String path, {bool usual = false}) => _channel.invokeMethod<String>('install', {'path': path, 'usual': usual});
+
+  @override
+  Future<bool> installLater(String? path) async => await _channel.invokeMethod<bool>('install.later', {'path': path}) ?? false;
 }
 
 /// Linux, for development: `SLICER_ENGINE_LIB` gives the library, frames are read back, `zenity` picks files.
@@ -129,4 +169,19 @@ class DesktopDevice implements Device {
 
   @override
   Future<void> working(String title, int? percent) async {}
+
+  @override
+  Future<bool> browse(Uri address) async => (await Process.run('xdg-open', ['$address'])).exitCode == 0;
+
+  @override
+  Future<bool> metered() async => false;
+
+  @override
+  Future<bool> mayInstall({bool ask = false}) async => false;
+
+  @override
+  Future<String?> install(String path, {bool usual = false}) async => 'failed';
+
+  @override
+  Future<bool> installLater(String? path) async => false;
 }

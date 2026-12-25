@@ -40,6 +40,38 @@ class TestDevice extends DesktopDevice {
     shared.add((name, await File(path).readAsBytes()));
     return true;
   }
+
+  final browsed = <Uri>[];
+
+  @override
+  Future<bool> browse(Uri address) async {
+    browsed.add(address);
+    return true;
+  }
+
+  /// Mobile data; what the user allowed; whether the phone installs by itself at night; what it answers to an installation.
+  bool paid = false, allowed = false, quiet = false;
+  Future<String?> Function(String path)? installer;
+  final installed = <(String path, bool usual)>[];
+  String? later;
+
+  @override
+  Future<bool> metered() async => paid;
+
+  @override
+  Future<bool> mayInstall({bool ask = false}) async => allowed = allowed || ask;
+
+  @override
+  Future<String?> install(String path, {bool usual = false}) async {
+    installed.add((path, usual));
+    return installer == null ? null : await installer!(path);
+  }
+
+  @override
+  Future<bool> installLater(String? path) async {
+    later = quiet ? path : null;
+    return later != null;
+  }
 }
 
 class Phone {

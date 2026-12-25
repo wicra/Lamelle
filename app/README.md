@@ -54,10 +54,10 @@ For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) i
 |---|---|
 | `lib/engine/` | `native.dart` binds the C API, `engine.dart` runs the heavy calls in one background isolate, `models.dart` types the answers. |
 | `lib/state/studio.dart` | State of the app: plate, presets, slicing, projects. Every action goes through `run` / `edit`. |
-| `lib/state/` | `plates.dart` (the plates of the project), `intake.dart` (files given to the app), `advisor.dart` (best settings), `settings.dart` (one preset or object), `cut.dart`, `heights.dart`, `ears.dart` (tools on an object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers), `watch.dart` (the printer followed live). |
+| `lib/state/` | `plates.dart` (the plates of the project), `intake.dart` (files given to the app), `advisor.dart` (best settings), `settings.dart` (one preset or object), `cut.dart`, `heights.dart`, `ears.dart` (tools on an object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers), `watch.dart` (the printer followed live), `updates.dart` (the next version of the app). |
 | `lib/ui/` | Screens. `home.dart` is the plate; `plate_view.dart` turns fingers into camera, moves and paint. |
 | `lib/printer/` | `PrinterLink` port, with `centauri2.dart` (MQTT + HTTP), `moonraker.dart` and `home_assistant.dart` (Elegoo integration, needs its actions `upload_gcode` and `start_print`). |
-| `lib/platform.dart` | `Device` port: files, sharing, texture, notification. Android side in `MainActivity.kt`, channel `slicer/device`. |
+| `lib/platform.dart` | `Device` port: files, sharing, texture, notification, installation. Android side in `MainActivity.kt`, channel `slicer/device`. |
 | `test/support.dart` | `Phone`: drives the whole app in a test. |
 
 `test/app/monkey_test.dart` touches the app at random: `MONKEY=<seed>` changes the touches, `MONKEY_SECONDS` their duration.
@@ -66,10 +66,24 @@ For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) i
 `assets/licenses/` has the licences of the components of the engine; `index.json` names them. Keep it in step with
 `../engine/scripts/fetch-deps.sh`.
 
-## Signing
+## Updates
 
-An APK only updates one signed with the same key. The workflow takes it from the secret `SIGNING_KEY` (a keystore in base64, alias
-`androiddebugkey`, password `android`), or else makes one and keeps it in its cache, which GitHub empties after a week without a build:
-the app must then be uninstalled before the next version. The applicationId is in `android/app/build.gradle.kts`.
+The app looks for its next version in the releases of the repository, see `lib/state/updates.dart` (what happens and when),
+`lib/update/source.dart` (GitHub, behind the port `UpdateSource`) and `Updater.kt` (the installation). A release is made by
+`.github/workflows/app.yml` when `CHANGELOG.md` has a chapter for the version of `pubspec.yaml`: that chapter is what the app shows.
+`integration_test/update.py` makes the app replace itself on an emulated phone.
+
+If the repository is private, the app needs a GitHub token that may read its contents, typed by the user. It is kept in
+`updates.json`, which may also name another server for the tests.
+
+## Signature
+
+Android only updates an app with a file signed by the same key, whose fingerprint is in `android/app/certificate.sha256`: the workflow
+stops if it would use another one. The key is a keystore (alias `androiddebugkey`, password `android`). The workflow takes it from the
+secret `SIGNING_KEY`, in base64, or else from a cache of GitHub that `.github/workflows/keep.yml` keeps alive. Started by hand, that
+workflow hands the key over, with what to do with it. **Do it before making the repository public**, then delete the cache: the
+workflows of pull requests can read caches. If the key is ever lost, everyone has to uninstall the app before the next version.
+
+The applicationId is in `android/app/build.gradle.kts`.
 
 Keys of printers and of Home Assistant are in `printers.json`, apart from the other preferences and out of the backups of Android.

@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +17,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -31,6 +33,9 @@ private object Kept {
 
     /** Who waits for the choice of a file, made in another app. */
     var pending: MethodChannel.Result? = null
+
+    /** What goes on once the user answered about the notifications. */
+    var afterAnswer: (() -> Unit)? = null
     val worker: ExecutorService = Executors.newSingleThreadExecutor()
 }
 
@@ -106,14 +111,40 @@ class MainActivity : FlutterActivity() {
                 val percent = call.argument<Int>("percent")
                 val title = call.argument<String>("title")!!
                 if (percent != null) {
-                    allowNotifications()
+                    allowNotifications {}
                     WorkService.update(applicationContext, title, percent)
                 } else {
                     WorkService.finish(applicationContext, title.takeIf { it.isNotEmpty() && !visible })
                 }
                 result.success(null)
             }
+            "browse" -> {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("address")!!)).addCategory(Intent.CATEGORY_BROWSABLE))
+                result.success(null)
+            }
+            "metered" -> result.success(getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
+            "install.allowed" ->
+                if (call.argument<Boolean>("ask") == true) ask(ALLOW, Updater.permission(this), result) else result.success(Updater.mayInstall(this))
+            "install.later" -> result.success(Updater.later(applicationContext, call.argument<String>("path")))
+            "install" -> {
+                val file = File(call.argument<String>("path")!!)
+                if (call.argument<Boolean>("usual") == true) {
+                    Updater.open(this, file)
+                    result.success(null)
+                } else {
+                    // A notification lets the user open the new version.
+                    allowNotifications { install(file, result) }
+                }
+            }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun install(file: File, result: MethodChannel.Result) = Kept.worker.execute {
+        val answer = { reason: String? -> runOnUiThread { result.success(reason) } }
+        runCatching { Updater.install(applicationContext, file, asked = true, answer) }.onFailure {
+            Log.w("slicer", "not installed", it)
+            answer("failed")
         }
     }
 
@@ -129,11 +160,12 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val result = Kept.pending
-        if ((requestCode != PICK && requestCode != SAVE) || result == null) {
+        if (requestCode !in listOf(PICK, SAVE, ALLOW) || result == null) {
             @Suppress("DEPRECATION")
             return super.onActivityResult(requestCode, resultCode, data)
         }
         Kept.pending = null
+        if (requestCode == ALLOW) return result.success(Updater.mayInstall(this))
         if (resultCode != Activity.RESULT_OK || data == null) {
             result.success(if (requestCode == PICK) emptyList<Any>() else false)
             return
@@ -200,23 +232,38 @@ class MainActivity : FlutterActivity() {
 
     // ---- Life
 
-    private fun allowNotifications() {
-        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+    /** Asks once, then goes on whatever the answer is. */
+    private fun allowNotifications(next: () -> Unit) {
         val memory = getPreferences(MODE_PRIVATE)
-        if (memory.getBoolean("asked", false)) return
+        val known = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (known || memory.getBoolean("asked", false)) return next()
         memory.edit().putBoolean("asked", true).apply()
+        Kept.afterAnswer = next
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        Kept.afterAnswer?.invoke()
+        Kept.afterAnswer = null
     }
 
     override fun onResume() {
         super.onResume()
         visible = true
+        Updater.screen = WeakReference(this)
         WorkService.clear(this)
+        Updater.clear(this)
     }
 
     override fun onPause() {
         visible = false
         super.onPause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (Updater.screen?.get() == this) Updater.screen = null
     }
 
     override fun onDestroy() {
@@ -231,5 +278,6 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val PICK = 71
         const val SAVE = 72
+        const val ALLOW = 73
     }
 }

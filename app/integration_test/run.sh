@@ -4,6 +4,8 @@
 set -uo pipefail
 out=build/emulator
 mkdir -p "$out"
+adb root # the test of the update writes in the folder of the app
+adb wait-for-device
 adb shell settings put global hide_error_dialogs 1 # those of the other apps, on a slow machine
 adb logcat -c
 adb logcat -v time > "$out/logcat.txt" &
@@ -23,7 +25,7 @@ status=$?
 # The app that people install is compiled and shrunk differently: its first screen needs the engine and its profiles.
 release=build/app/outputs/flutter-apk/app-x86_64-release.apk
 if [ $status -eq 0 ] && [ -f "$release" ]; then
-  timeout -k 20 900 python3 integration_test/release.py "$release"
+  timeout -k 20 900 python3 integration_test/release.py "$release" && timeout -k 20 600 python3 integration_test/update.py "$release"
   status=$?
   sleep 4 # one more picture
 fi

@@ -3,12 +3,14 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../brand.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../state/intake.dart';
 import '../state/preview_model.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
+import '../state/updates.dart';
 import 'about.dart';
 import 'add_sheet.dart';
 import 'advisor_sheet.dart';
@@ -27,6 +29,7 @@ import 'printers_view.dart';
 import 'profiles_view.dart';
 import 'projects_view.dart';
 import 'start_card.dart';
+import 'updates_view.dart';
 import 'widgets.dart';
 
 /// The plate, with everything else around it.
@@ -99,8 +102,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _watch(true);
+    if (state == AppLifecycleState.resumed) {
+      _watch(true);
+      unawaited(_studio.updates.back());
+    }
     if (state == AppLifecycleState.paused) _watch(false);
+  }
+
+  void _tellUpdate(UpdateNews news, String version) {
+    if (!mounted) return;
+    void open() {
+      if (mounted) openPage<void>(context, const UpdatesPage());
+    }
+
+    if (news == UpdateNews.resumed) return open();
+    // An empty plate already says so.
+    if (news == UpdateNews.ready && _studio.scene.isEmpty) return;
+    final (text, action) = switch (news) {
+      UpdateNews.available => ('$appName $version est disponible.', 'Voir'),
+      UpdateNews.ready => ('$appName $version est prête.', 'Installer'),
+      _ => ('$appName $version est installée.', 'Nouveautés'),
+    };
+    _studio.notify(text, action: (label: action, onTap: open));
   }
 
   @override
@@ -129,6 +152,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
             content: Text(notice.text),
             duration: Duration(milliseconds: (2500 + notice.text.length * 45).clamp(3000, 9000)),
             persist: false,
+            actionOverflowThreshold: .5,
             action: notice.action == null ? null : SnackBarAction(label: notice.action!.label, onPressed: notice.action!.onTap),
             showCloseIcon: true,
             margin: EdgeInsets.fromLTRB(side, 0, side, low || above > screen.height * .7 ? 16 : above),
@@ -139,6 +163,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
       _studio.welcome = null;
       WidgetsBinding.instance.addPostFrameCallback((_) => _studio.notify(text, error: true));
     }
+    _studio.updates.tell = _tellUpdate;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _studio.updates.begin());
   }
 
   @override
@@ -146,6 +172,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     WidgetsBinding.instance.removeObserver(this);
     _watch(false);
     _studio.intake.questions = null;
+    _studio.updates.tell = null;
     _sized?.cancel();
     _notices.cancel();
     _files.cancel();
@@ -340,8 +367,16 @@ class _Menu extends StatelessWidget {
     return PopupMenuButton<String>(
       tooltip: 'Menu',
       enabled: !studio.slicing && studio.painting == null,
+      // A dot when there is a newer version of the app.
+      icon: ListenableBuilder(
+        listenable: studio.updates,
+        builder: (context, _) =>
+            Badge(isLabelVisible: studio.updates.newer != null, backgroundColor: context.colors.primary, child: const Icon(Icons.more_vert)),
+      ),
       onSelected: (choice) async {
         switch (choice) {
+          case 'update':
+            await openPage<void>(context, const UpdatesPage());
           case 'new':
             final text = studio.plates.several ? 'Tous les plateaux seront vidés.' : 'Le plateau sera vidé.';
             if (await confirm(context, text, title: 'Nouveau projet ?', yes: 'Vider', no: 'Annuler') ?? false) await studio.newProject();
@@ -368,6 +403,10 @@ class _Menu extends StatelessWidget {
         }
       },
       itemBuilder: (_) => [
+        if (studio.updates.newer case final release?) ...[
+          item('update', Icons.system_update, studio.updates.ready ? 'Installer la version ${release.version}' : 'Version ${release.version} disponible'),
+          const PopupMenuDivider(),
+        ],
         item('projects', Icons.folder_open, 'Projets'),
         item('save', Icons.save_outlined, 'Enregistrer le projet', enabled: !blank),
         item('new', Icons.add_box_outlined, 'Nouveau projet', enabled: !blank || studio.plates.several),

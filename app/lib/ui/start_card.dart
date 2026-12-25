@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../brand.dart';
 import '../state/intake.dart';
 import '../state/studio.dart';
 import 'add_sheet.dart';
 import 'projects_view.dart';
+import 'updates_view.dart';
 import 'widgets.dart';
 
 /// What an empty plate offers.
@@ -20,6 +22,17 @@ class StartCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        ListenableBuilder(
+          listenable: studio.updates,
+          builder: (context, _) => studio.updates.ready
+              ? Advice(
+                  kind: AdviceKind.idea,
+                  text: '$appName ${studio.updates.newer!.version} est prête.',
+                  action: 'Installer',
+                  onAction: () => openPage<void>(context, const UpdatesPage()),
+                )
+              : const SizedBox.shrink(),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(6, 4, 6, 12),
           child: Text('Que voulez-vous imprimer ?', style: context.texts.titleLarge!.copyWith(fontWeight: FontWeight.w700)),

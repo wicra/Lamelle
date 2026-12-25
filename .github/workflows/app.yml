@@ -64,20 +64,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: 3.50.4, cache: true }
-      # The same key for every build: an APK can update the previous one. It comes from the secret SIGNING_KEY (a keystore in
-      # base64). Without the secret, one is made and kept in the cache, which GitHub empties after a week without a build.
+      # Android only updates an app with a file signed by the same key: this one, and no other. It comes from the secret SIGNING_KEY
+      # (a keystore in base64) or, until it exists, from the cache that keep.yml keeps alive. See app/README.md, "Signature".
       - id: key
+        env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then base64 -di <<< "$SIGNING_KEY" > android/app/shared.keystore; echo "given=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.key.outputs.given != 'true'
         uses: actions/cache/restore@v4
         with: { path: app/android/app/shared.keystore, key: apk-debug-key-v1 }
-      - env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
+      - if: github.repository == 'wicra/MobileSlicer'
         run: |
-          [ -z "$SIGNING_KEY" ] || base64 -di <<< "$SIGNING_KEY" > android/app/shared.keystore
-          [ -f android/app/shared.keystore ] || keytool -genkeypair -keystore android/app/shared.keystore -storepass android -keypass android \
-            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 12000 -dname 'CN=Android Debug,O=Android,C=US'
-          keytool -list -keystore android/app/shared.keystore -storepass android | grep SHA-256
-      - if: steps.key.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with: { path: app/android/app/shared.keystore, key: apk-debug-key-v1 }
+          keytool -list -keystore android/app/shared.keystore -storepass android | grep SHA-256 | tee key.txt
+          grep -qF "$(cat android/app/certificate.sha256)" key.txt || {
+            echo "::error title=Signing key::This is not the key of the published versions: nobody could update their app. See app/README.md, « Signature »."
+            exit 1
+          }
       - run: flutter pub get
       - run: |
           version="$(sed -n 's/^version: \([^+]*\).*/\1/p' pubspec.yaml)"

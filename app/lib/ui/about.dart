@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../state/updates.dart';
 import 'logo.dart';
+import 'updates_view.dart';
 import 'widgets.dart';
 
 /// Flutter only knows the licences of the Dart packages: adds those of the engine.
@@ -46,7 +48,24 @@ class AboutPage extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            ListenableBuilder(
+              listenable: studio.updates,
+              builder: (context, _) => ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: Icon(Icons.system_update, color: context.colors.primary),
+                title: const Text('Mises à jour'),
+                subtitle: Text(switch (studio.updates) {
+                  Updates(newer: final release?, :final ready) => 'Version ${release.version} ${ready ? 'prête à installer' : 'disponible'}',
+                  Updates(locked: true) => 'Un jeton GitHub est nécessaire',
+                  Updates(checked: != null) => 'L’app est à jour',
+                  _ => 'Vérifier, et choisir comment',
+                }),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openPage<void>(context, const UpdatesPage()),
+              ),
+            ),
+            const SizedBox(height: 12),
             const Text('Découpe vos modèles directement sur le téléphone, sans serveur ni compte.'),
             const SizedBox(height: 20),
             FutureBuilder(

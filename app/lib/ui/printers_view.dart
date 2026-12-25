@@ -790,6 +790,7 @@ class _PrintSheetState extends State<PrintSheet> {
       _error = null;
     });
     final printer = _printers[_printer];
+    _studio.sending = true;
     try {
       await sendToPrinter(
         _link!,
@@ -828,6 +829,8 @@ class _PrintSheetState extends State<PrintSheet> {
           _sending = false;
         });
       }
+    } finally {
+      _studio.sending = false;
     }
   }
 
