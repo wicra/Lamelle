@@ -21,6 +21,7 @@ class EngineLibrary {
       free = lib.lookupFunction<Void Function(Pointer<Utf8>), void Function(Pointer<Utf8>)>('sc_free'),
       progress = lib.lookupFunction<Int32 Function(Handle, Pointer<Utf8>, Int32), int Function(Handle, Pointer<Utf8>, int)>('sc_progress'),
       cancel = lib.lookupFunction<Void Function(Handle), void Function(Handle)>('sc_cancel'),
+      giveWay = lib.lookupFunction<Void Function(Handle), void Function(Handle)>('sc_give_way'),
       resize = lib.lookupFunction<Void Function(Handle, Int32, Int32), void Function(Handle, int, int)>('sc_view_resize'),
       read = lib.lookupFunction<Int32 Function(Handle, Int32, Int32, Pointer<Uint8>), int Function(Handle, int, int, Pointer<Uint8>)>('sc_view_read'),
       revision = lib.lookupFunction<Int64 Function(Handle), int Function(Handle)>('sc_view_revision'),
@@ -55,7 +56,7 @@ class EngineLibrary {
   final Pointer<Utf8> Function(Handle, Pointer<Utf8>, Pointer<Utf8>) call;
   final void Function(Pointer<Utf8>) free;
   final int Function(Handle, Pointer<Utf8>, int) progress;
-  final void Function(Handle) cancel;
+  final void Function(Handle) cancel, giveWay;
   final void Function(Handle, int, int) resize;
   final int Function(Handle, int, int, Pointer<Uint8>) read;
   final int Function(Handle) revision;

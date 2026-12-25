@@ -123,6 +123,7 @@ public:
 
     int  progress(std::string &text) const;
     void cancel();
+    void give_way() { m_give_way = true; }
     View view;
 
     // Painting strokes come from the view, on the UI thread.
@@ -444,6 +445,7 @@ private:
     size_t                        m_pictures_made = 0;
     Print                        *m_running = nullptr; // the one at work, under m_status_mutex
     std::atomic<bool>             m_slicing{false}, m_stop{false}; // m_stop: for what is not a print at work
+    std::atomic<bool>             m_give_way{false};               // see sc_give_way()
     std::atomic<int>              m_percent{-1};
     mutable std::mutex            m_status_mutex;
     std::string                   m_status;

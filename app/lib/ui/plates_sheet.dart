@@ -164,7 +164,7 @@ class _PlatesSheetState extends State<PlatesSheet> with _Pictures {
                     Text('Plateaux', style: context.texts.titleLarge),
                     Text(
                       filled.isNotEmpty && waiting == 0
-                          ? '${formatDuration(time)} · ${formatNumber(grams, 0)} g en tout'
+                          ? '${formatDuration(time)} · ${formatNumber(grams, grams < 10 ? 1 : 0)} g en tout'
                           : 'Un plateau par impression, tous dans le même projet.',
                       style: TextStyle(color: context.colors.onSurfaceVariant),
                     ),
@@ -290,7 +290,7 @@ class _PlateCard extends StatelessWidget {
         : plate.isEmpty
         ? 'Vide'
         : fresh
-        ? '${formatDuration(plate.sliced!.time)} · ${formatNumber(plate.sliced!.grams, 0)} g'
+        ? '${formatDuration(plate.sliced!.time)} · ${formatNumber(plate.sliced!.grams, plate.sliced!.grams < 10 ? 1 : 0)} g'
         : '${plate.objects} objet${plate.objects > 1 ? 's' : ''}${plate.sliced != null ? ' · à redécouper' : ''}';
     PopupMenuItem<String> item(String value, IconData icon, String text) => PopupMenuItem(
       value: value,

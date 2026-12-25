@@ -2,15 +2,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:slicer_mobile/engine/engine.dart';
-import 'package:slicer_mobile/state/calibration.dart';
 import 'package:slicer_mobile/update/source.dart';
 import 'package:slicer_mobile/ui/add_sheet.dart';
-import 'package:slicer_mobile/ui/calibration_view.dart';
-import 'package:slicer_mobile/ui/widgets.dart';
 
 import '../fake_github.dart';
 import '../support.dart';
+import '../visit.dart';
 
 /// The panels and pages that the other tests only see on a usual phone: a tiny one, one with large letters, one on its side.
 /// Anything that does not fit is an error of Flutter; what cannot be read, touched or heard is a fault.
@@ -21,23 +18,7 @@ void main() {
   setUp(() => folder = Directory.systemTemp.createTempSync('slicer'));
   tearDown(() => folder.deleteSync(recursive: true));
 
-  final looks = {'small': (const Size(320, 480), 1.0, 'light'), 'large': (const Size(360, 740), 1.6, 'dark'), 'wide': (const Size(800, 360), 1.0, 'glass')};
-
-  void everywhere(String what, Future<void> Function(Phone phone, Visit visit) walk) {
-    for (final MapEntry(key: name, value: (size, text, theme)) in looks.entries) {
-      testWidgets('$what, $name', (tester) async {
-        tester.platformDispatcher.textScaleFactorTestValue = text;
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        final spoken = tester.ensureSemantics();
-        final phone = await Phone.ready(tester, folder, size: size, prefs: {'theme': theme});
-        final visit = Visit(phone, '$what-$name', theme);
-        await walk(phone, visit);
-        expect(visit.faults.join('\n'), isEmpty);
-        spoken.dispose();
-        await phone.stop();
-      }, skip: noEngine != false);
-    }
-  }
+  void everywhere(String what, Future<void> Function(Phone phone, Visit visit) walk) => onEveryScreen(what, () => folder, walk);
 
   everywhere('text', (phone, visit) async {
     await phone.add('Cube');
@@ -54,6 +35,25 @@ void main() {
     view.resetViewInsets();
     await phone.wait();
     await visit.pages('panel');
+  });
+
+  everywhere('paint', (phone, visit) async {
+    await phone.add('Cube');
+    await phone.scrollTo('Peindre', by: 60);
+    await phone.tap('Peindre');
+    await visit.check('kinds');
+    for (final kind in ['Supports', 'Couture', 'Couleurs']) {
+      if (kind != 'Supports') {
+        await phone.scrollTo('Peindre', by: -60);
+        await phone.tap('Peindre');
+      }
+      await phone.tap(kind);
+      await visit.check(kind);
+      await phone.scrollTo('Hauteur', by: 60);
+      await phone.tap('Hauteur');
+      await visit.check('$kind-height');
+      await phone.tap('Terminé');
+    }
   });
 
   everywhere('parts', (phone, visit) async {
@@ -130,29 +130,6 @@ void main() {
     await visit.pages('page');
   });
 
-  everywhere('calibration', (phone, visit) async {
-    final studio = phone.studio;
-    await phone.tap(find.byTooltip('Menu'));
-    await phone.scrollTo('Calibrer', within: find.byType(Scrollable).hitTestable().last);
-    await phone.tap('Calibrer');
-    await visit.pages('list');
-    await phone.back();
-    await phone.idle();
-    for (final test in Test.values) {
-      await studio.setPref('calibrations', <String, Json>{}); // each starts from the plate
-      await studio.startCalibration(Calibration.usual(test));
-      await phone.idle();
-      if (test == Test.temperature) await visit.check('banner');
-      final context = phone.tester.element(find.byType(CalibrationBanner));
-      openPage<void>(context, CalibrationTestPage(test: test));
-      await phone.wait(600);
-      await visit.pages(test.name);
-      await phone.back();
-      await studio.newProject();
-      await phone.idle();
-    }
-  });
-
   everywhere('gcode', (phone, visit) async {
     final file = File('${folder.path}/seau.gcode')
       ..writeAsStringSync(
@@ -182,40 +159,4 @@ void main() {
     await visit.pages('result');
     await phone.back();
   });
-}
-
-/// Looks at each screen as those who will use it.
-class Visit {
-  Visit(this.phone, this.name, this.theme);
-
-  final Phone phone;
-  final String name, theme;
-  final faults = <String>[];
-
-  Future<void> check(String screen) async {
-    await phone.wait(400);
-    await phone.shoot('190-$name-$screen');
-    for (final guideline in [androidTapTargetGuideline, labeledTapTargetGuideline]) {
-      final verdict = await guideline.evaluate(phone.tester);
-      if (!verdict.passed) faults.add('== $screen\n${verdict.reason}');
-    }
-  }
-
-  /// To the end of the page, a screen at a time.
-  Future<void> pages(String screen) async {
-    await phone.wait(400);
-    // Not the field of a number, which scrolls too, nor a grid that leaves it to its page.
-    final state = phone.tester
-        .stateList<ScrollableState>(find.byType(Scrollable).hitTestable())
-        .where((s) => s.position.axis == Axis.vertical && s.position.viewportDimension > 90 && s.widget.physics is! NeverScrollableScrollPhysics)
-        .lastOrNull;
-    if (state == null) return check(screen);
-    for (var part = 0; ; part++) {
-      await check('$screen-$part');
-      if (state.position.pixels >= state.position.maxScrollExtent - 1) break;
-      state.position.jumpTo((state.position.pixels + state.position.viewportDimension * .8).clamp(0, state.position.maxScrollExtent));
-    }
-    state.position.jumpTo(0);
-    await phone.wait(100);
-  }
 }

@@ -181,9 +181,17 @@ class Studio extends ChangeNotifier {
   /// What could be better in the objects just added. Said until the user answers, or slices.
   ({String text, bool gain})? hint;
   void dropHint() {
-    hint = null;
+    _noHint();
     notifyListeners();
   }
+
+  /// Nor the one that was about to be found.
+  void _noHint() {
+    hint = null;
+    _looking++;
+  }
+
+  int _looking = 0;
 
   int _running = 0;
   bool get busy => _running > 0;
@@ -442,7 +450,7 @@ class Studio extends ChangeNotifier {
     } else if (kept.length != selection.length) {
       unawaited(select(kept));
     }
-    if (scene.isEmpty || moved) hint = null;
+    if (scene.isEmpty || moved) _noHint();
     if (selection.isEmpty && tool != Tool.paint) unawaited(_setTool(Tool.none));
     _follow();
     notifyListeners();
@@ -617,7 +625,7 @@ class Studio extends ChangeNotifier {
     await show(Stage.prepare);
     await select({for (final o in here) o.instances.first.id});
     await engine.call('view.frame');
-    await _lookAt([for (final o in here.take(20)) o.id], decided: decided);
+    unawaited(_lookAt([for (final o in here.take(20)) o.id], decided: decided));
   });
 
   /// Adds a file. What a CAD program made takes a while to become triangles: one sees how far it is, and may give up, which answers null.
@@ -691,16 +699,31 @@ class Studio extends ChangeNotifier {
   }
 
   /// Would the objects just added be better otherwise?
+  /// The user goes on meanwhile: a large object takes a while, and whatever is asked of the engine comes first.
   Future<void> _lookAt(List<int> objects, {required bool decided}) async {
-    final config = ConfigValues(await engine.call('config', {'type': 'print'}) as Json);
-    final look = firstLook([
-      for (final id in objects)
-        [
-          for (final p in await engine.call('advice', {'object': id}) as List) Posture(p as Json),
-        ],
-    ], supportsOn: config.text('enable_support') == '1');
-    // The author of a project already thought about it.
-    hint = look.gain || !decided ? look : null;
+    final turn = ++_looking;
+    final seen = <List<Posture>>[];
+    try {
+      for (final id in objects) {
+        List<dynamic>? postures;
+        for (var tries = 0; postures == null; tries++) {
+          if (tries > 0) await Future<void>.delayed(const Duration(milliseconds: 500));
+          if (turn != _looking || tries > 40) return;
+          if (busy) continue;
+          if (!scene.objects.any((o) => o.id == id)) break;
+          postures = await engine.glance(id);
+        }
+        if (postures != null) seen.add([for (final p in postures) Posture(p as Json)]);
+      }
+      final config = ConfigValues(await engine.call('config', {'type': 'print'}) as Json);
+      if (turn != _looking || seen.isEmpty) return;
+      final look = firstLook(seen, supportsOn: config.text('enable_support') == '1');
+      // The author of a project already thought about it.
+      hint = look.gain || !decided ? look : null;
+      notifyListeners();
+    } on EngineException catch (_) {
+      // Nothing to say about it, then.
+    }
   }
 
   Future<void> addShape(String shape, String name) async {
@@ -773,7 +796,7 @@ class Studio extends ChangeNotifier {
   Future<void> openProject(String path, String name) => run(() async {
     final reply = await engine.call('project.open', {'path': path, 'name': name}) as Json;
     projectName = name;
-    hint = null;
+    _noHint();
     await adoptScene(reply['scene'] as Json);
     await engine.call('view.look', {'direction': 'iso'});
   });
@@ -1054,7 +1077,7 @@ class Studio extends ChangeNotifier {
   /// Follows the engine during a long work, which the user can stop. The phone tells it when the app is not on the screen.
   Future<T?> _following<T>(Future<T> Function() work, {required String saying, String done = ''}) async {
     slicing = true;
-    hint = null;
+    _noHint();
     percent = 0;
     step = '';
     notifyListeners();
@@ -1083,6 +1106,7 @@ class Studio extends ChangeNotifier {
 
   @override
   void dispose() {
+    _looking++;
     watch.dispose();
     advisor.dispose();
     cut.dispose();

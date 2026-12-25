@@ -62,6 +62,10 @@ class Held {
 abstract interface class SlicerEngine {
   Future<dynamic> call(String method, [Json arguments = const {}]);
 
+  /// The postures of an object (`advice`), only to say something about it: any [call] made meanwhile comes first, and this
+  /// one then answers null.
+  Future<List<dynamic>?> glance(int object);
+
   /// Percent of the running slicing with the name of its step, or -1.
   ({int percent, String step}) progress();
   void cancel();
@@ -183,8 +187,28 @@ class NativeEngine implements SlicerEngine {
     }
   });
 
+  int _glances = 0;
+
+  @override
+  Future<List<dynamic>?> glance(int object) async {
+    _glances++;
+    try {
+      return await _post('advice', {'object': object, 'glance': true}) as List;
+    } on EngineException catch (e) {
+      if (e.canceled) return null;
+      rethrow;
+    } finally {
+      _glances--;
+    }
+  }
+
   @override
   Future<dynamic> call(String method, [Json arguments = const {}]) {
+    if (_glances > 0) (view as _NativeView).giveWay();
+    return _post(method, arguments);
+  }
+
+  Future<dynamic> _post(String method, Json arguments) {
     final id = _next++;
     final completer = _pending[id] = Completer<dynamic>();
     _requests.send((id, method, jsonEncode(arguments)));
@@ -223,6 +247,7 @@ class _NativeView implements EngineView {
   }
 
   void cancel() => _lib.cancel(_handle);
+  void giveWay() => _lib.giveWay(_handle);
 
   @override
   int get revision => _lib.revision(_handle);

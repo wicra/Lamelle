@@ -48,9 +48,13 @@ void main() {
     await phone.wait();
     expect(studio.tool, Tool.none);
     await phone.shoot('73-$name-plate');
-    await phone.tap('Réglages');
-    await phone.shoot('74-$name-settings');
-    await phone.back();
+    if (size.width < 1000) {
+      await phone.tap('Réglages');
+      await phone.shoot('74-$name-settings');
+      await phone.back();
+    } else {
+      expect(find.text('Essentiel'), findsOneWidget); // always beside the plate
+    }
     await phone.tap('Découper');
     await phone.shoot('75-$name-preview');
     await phone.tap(find.byTooltip('Couleurs'));
@@ -65,5 +69,6 @@ void main() {
   }
 
   testWidgets('small phone with large text', (tester) => visit(tester, 'small', const Size(320, 600), 1.3), skip: noEngine != false);
+  testWidgets('tablet', (tester) => visit(tester, 'tablet', const Size(1280, 800), 1), skip: noEngine != false);
   testWidgets('phone on its side', (tester) => visit(tester, 'wide', const Size(800, 360), 1), skip: noEngine != false);
 }

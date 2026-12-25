@@ -36,6 +36,9 @@ SC_API void  sc_free(void *memory);
 /* Slicing progress in percent, or -1 when idle. text receives the translated step name. */
 SC_API int  sc_progress(sc_engine *engine, char *text, int capacity);
 SC_API void sc_cancel(sc_engine *engine);
+/* Before a call that would have to wait for a first look of the assistant ("advice" with "glance"): that one stops at once, and
+   answers that it was canceled. Nothing else does. */
+SC_API void sc_give_way(sc_engine *engine);
 
 /* ---- 3D view ------------------------------------------------------------------------------- */
 /* Attaches an ANativeWindow (Android). The view draws there from its own thread. NULL detaches,

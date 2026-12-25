@@ -325,6 +325,23 @@ void main() {
       await link.close();
     });
 
+    test('a network that fails in the middle of a file starts nothing', () async {
+      final link = printer.link(serial: 'SN1');
+      Future<void> send() => sendToPrinter(link, file(3 * 1024 * 1024), 'a.gcode', start: const PrintOptions(), progress: (_) {});
+      printer.cutAfter = 2;
+      await expectLater(send(), refused('L’envoi a été interrompu'));
+      printer
+        ..cutAfter = null
+        ..deafAfter = printer.pieces.length + 2;
+      await expectLater(send(), refused('ne répond plus pendant l’envoi'));
+      expect(printer.commands.map((c) => c['method']), isNot(contains(1020)));
+      // And it works again once the network is back.
+      printer.deafAfter = null;
+      await send();
+      expect(printer.commands.last['method'], 1020);
+      await link.close();
+    });
+
     test('explains what went wrong', () async {
       await expectLater(printer.link(serial: 'SN1', code: 'no').status(), refused('Code d’accès'));
       printer.register = 'too many clients';

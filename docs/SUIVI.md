@@ -1,0 +1,48 @@
+# Suivi du projet
+
+But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans ordinateur, avec tout ce que sait faire ElegooSlicer.
+
+## Où on en est
+
+| Version | Date | L'essentiel |
+|---|---|---|
+| 0.9.0 | 24 décembre 2026 | Première version installable : tout le parcours, du fichier à l'imprimante, en Wi-Fi ou par Home Assistant. |
+| 0.10.0 | 25 décembre 2026 | Nouvel accueil, « Comparer », plusieurs plateaux, coupe avec tenons, STEP, profils du PC, mises à jour depuis l'app. |
+| 0.11.0 | 25 décembre 2026 | Ne fige plus sur les grosses pièces. Pièces tournées au doigt. L'imprimante au complet. Nom et logo « Lamelle ». |
+| à venir | | Toutes les calibrations, pièces d'essai, matières mélangées. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
+
+## Ce qui reste
+
+| Sujet | État |
+|---|---|
+| Revue complète du code et des écrans | en cours |
+| Mesures de performance face au PC | à faire, voir `PERFORMANCES.md` une fois écrit |
+| Version iPhone | à étudier : moteur et vue 3D à compiler sur les Mac de GitHub |
+| Fichiers DRC, vue assemblée, logo depuis une photo | idées, sans date |
+
+## Décisions
+
+| Décision | Pourquoi |
+|---|---|
+| Moteur d'ElegooSlicer tel quel, sans ses fenêtres | Même G-code que le PC. Les sources d'origine ne sont jamais modifiées : les corrections sont dans `engine/patches/`. |
+| Tout sur le téléphone | Ni serveur, ni compte, ni abonnement. Fonctionne sans réseau, sauf pour envoyer. |
+| Flutter pour l'interface, OpenGL pour la vue 3D | Un seul code pour Android et iPhone. La vue 3D a son propre fil : une grosse pièce ne bloque pas les boutons. |
+| Home Assistant pour imprimer de loin | Déjà chez l'utilisateur et sous son contrôle, sans le cloud du fabricant. |
+| Licence AGPL-3.0 | Celle du moteur, qui s'impose à l'app entière. |
+
+## Risques
+
+| Risque | Ce qui est fait | Ce qui manque |
+|---|---|---|
+| **La clé qui signe l'app** n'est que dans un cache de GitHub. Perdue, plus aucune mise à jour ne s'installe par-dessus l'ancienne. | Le cache est relu tous les trois jours pour ne pas expirer. | Une copie en lieu sûr, dans le secret `SIGNING_KEY` du dépôt. À faire par le propriétaire. |
+| Un modèle énorme épuise la mémoire du téléphone. | Mémoire rendue après chaque découpe, projet sauvegardé en continu, rapport proposé après un arrêt. | Essais sur de vrais téléphones, avec peu de mémoire surtout. |
+| Une commande dangereuse à l'imprimante. | Rien ne part vers une imprimante occupée. Les limites de chauffe et de course viennent de son profil. | — |
+| Le G-code s'écarte de celui du PC. | Comparaison automatique à chaque changement du moteur. | À refaire à chaque nouvelle version d'ElegooSlicer. |
+| Android va demander que l'auteur d'une app installée hors du Play Store soit [déclaré](https://developer.android.com/developer-verification). | — | Compte gratuit « diffusion limitée » de Google, à ouvrir par le propriétaire. |
+
+## Comment on travaille
+
+- Chaque changement est essayé par les tests du moteur et de l'app. GitHub compile l'app, l'installe sur un téléphone simulé et y rejoue
+  le parcours ; la version n'est publiée que si tout passe.
+- Une version = un numéro dans `app/pubspec.yaml` et un titre dans `CHANGELOG.md`. GitHub la publie seul.
+- La liste de ce qui est vérifié : [`RECETTE.md`](RECETTE.md).

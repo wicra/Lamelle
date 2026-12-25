@@ -12,6 +12,9 @@ typedef Json = Map<String, dynamic>;
 /// A stand-in Centauri 2: MQTT broker, HTTP upload and download, UDP search.
 class FakeCentauri {
   int status = 1, detail = 0, uploadError = 0;
+
+  /// The network fails at this piece of a file: the connection is closed, or nothing comes back.
+  int? cutAfter, deafAfter;
   List<int> wrong = [];
   String register = 'ok';
   bool canvas = true, refill = false;
@@ -308,6 +311,11 @@ class FakeCentauri {
         connection: connection,
       ));
       buffer = Uint8List(0);
+      if (cutAfter case final after? when pieces.length >= after) {
+        socket.destroy();
+        return;
+      }
+      if (deafAfter case final after? when pieces.length >= after) return;
       final reply = '{"error_code":$uploadError}';
       socket.write('HTTP/1.1 200 OK\r\nContent-Length: ${reply.length}\r\n\r\n$reply');
     }, onError: (_) {});

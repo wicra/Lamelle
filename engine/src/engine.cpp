@@ -107,6 +107,7 @@ json Engine::call(const std::string &method, const json &args)
     return m_workers.run([&] {
         std::unique_lock<std::recursive_mutex> lock(m_mutex);
         m_call_lock = &lock;
+        if (!args.value("glance", false)) m_give_way = false; // the one that waited
         return found->second(args);
     });
 }
@@ -255,6 +256,7 @@ int sc_progress(sc_engine *handle, char *text, int capacity)
 }
 
 void sc_cancel(sc_engine *handle) { handle->engine->cancel(); }
+void sc_give_way(sc_engine *handle) { handle->engine->give_way(); }
 
 int sc_view_window(sc_engine *handle, void *native_window, int width, int height)
 {

@@ -87,6 +87,40 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
+  testWidgets('tuning a filament does not lose the changes of another one', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await studio.addFilament();
+    await studio.setFilaments([studio.presets.filaments.first, studio.presets.filaments.last.copyWith(preset: 'Elegoo PETG @EC2')]);
+    await studio.engine.call('config.set', {
+      'type': 'filament',
+      'slot': 0,
+      'values': {
+        'nozzle_temperature': ['222'],
+      },
+    });
+    await studio.refreshPresets();
+    await phone.wait();
+    await phone.tap(find.byTooltip('Menu'));
+    await phone.tap('Calibrer');
+    await phone.tap(find.textContaining('. Rétraction'));
+    await phone.tap('Elegoo PETG');
+    await phone.tap('Créer l’objet');
+    await phone.until(() => studio.scene.calibration != null);
+    await phone.idle();
+    await phone.tap('Résultat');
+    await phone.type('Hauteur', '6');
+    final apply = find.textContaining('Régler Elegoo PETG sur 0,5');
+    await phone.tap(apply);
+    expect(find.text('Enregistrer vos réglages ?'), findsOneWidget);
+    await phone.tapAt(const Offset(200, 40)); // stays
+    expect([for (final f in studio.presets.filaments) f.dirty], [true, false]);
+    await phone.tap(apply);
+    await phone.tap('Abandonner');
+    expect([for (final f in studio.presets.filaments) f.dirty], [false, true]);
+    await phone.stop();
+  }, skip: noEngine != false);
+
   testWidgets('the printer is tuned with test prints', (tester) async {
     final phone = await Phone.ready(tester, folder);
     Future<ConfigValues> settings(String type) async => ConfigValues(await phone.studio.engine.call('config', {'type': type}) as Json);

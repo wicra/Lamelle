@@ -44,14 +44,16 @@ class _PaintBarState extends State<PaintBar> {
     _send();
   }
 
-  Widget _slider(String name, double value, double min, double max, String unit, ValueChanged<double> changed) => Row(
-    children: [
-      SizedBox(width: 62, child: Text(name)),
-      Expanded(
-        child: Slider(value: value, min: min, max: max, onChanged: (v) => _set(() => changed(v))),
-      ),
-      SizedBox(width: 62, child: Text('${formatNumber(value)} $unit', textAlign: TextAlign.right)),
-    ],
+  Widget _slider(String label, String name, double value, double min, double max, String unit, ValueChanged<double> changed) => SlideField(
+    label: label,
+    labelWidth: MediaQuery.textScalerOf(context).scale(62),
+    name: name,
+    unit: unit,
+    value: value,
+    min: min,
+    max: max,
+    digits: unit == '°' ? 0 : 1,
+    onChanged: (v) => _set(() => changed(v)),
   );
 
   @override
@@ -139,15 +141,26 @@ class _PaintBarState extends State<PaintBar> {
               ],
             ),
           ),
-          if (_tool == 'circle' || _tool == 'sphere') _slider('Taille', _radius, .4, 20, 'mm', (v) => _radius = v),
-          if (_tool == 'height') _slider('Hauteur', _height, .1, 20, 'mm', (v) => _height = v),
-          if (_tool == 'smart') _slider('Angle', _angle, 0, 90, '°', (v) => _angle = v),
+          if (_tool == 'circle' || _tool == 'sphere') _slider('Taille', 'Rayon de l’outil', _radius, .4, 20, 'mm', (v) => _radius = v),
+          if (_tool == 'height') _slider('Hauteur', 'Hauteur de la bande', _height, .1, 20, 'mm', (v) => _height = v),
+          if (_tool == 'smart') _slider('Angle', 'Angle entre les facettes', _angle, 0, 90, '°', (v) => _angle = v),
           if (widget.kind == PaintKind.support)
             Row(
               children: [
-                const SizedBox(width: 62, child: Text('Surplomb')),
+                SizedBox(
+                  width: MediaQuery.textScalerOf(context).scale(62),
+                  child: const FitText('Surplomb', alignment: Alignment.centerLeft),
+                ),
                 Expanded(
-                  child: Slider(value: _overhang, max: 89, onChanged: (v) => setState(() => _overhang = v)),
+                  child: Semantics(
+                    label: 'Pente des surplombs à peindre',
+                    child: Slider(
+                      value: _overhang,
+                      max: 89,
+                      semanticFormatterCallback: (v) => '${v.round()} °',
+                      onChanged: (v) => setState(() => _overhang = v),
+                    ),
+                  ),
                 ),
                 TextButton(onPressed: () => studio.paint('overhangs', {'angle': _overhang, 'state': _state}), child: Text('Peindre à ${_overhang.round()}°')),
               ],

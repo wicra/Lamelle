@@ -1743,6 +1743,30 @@ class Advisor(unittest.TestCase):
         reply = engine("model.add", path=str(path), name=pathlib.Path(path).name)
         return reply["objects"][0]
 
+    def test_a_first_glance_gives_way(self):
+        """What the assistant sees at first is only a help: the next call never waits for it."""
+        item = engine("shape.add", shape="torus", size=60, name="Ring")["objects"][0]["id"]
+        while engine("scene")["objects"][0]["volumes"][0]["triangles"] < 200000:
+            engine("smooth", objects=[item])
+        whole = engine("advice", object=item)
+        self.assertEqual(engine("advice", object=item, glance=True), whole)
+        # Asked to give way before it begins, as when both wait for the same work.
+        engine.give_way()
+        with self.assertRaisesRegex(EngineError, "canceled"):
+            engine("advice", object=item, glance=True)
+        # The call that came first is done now: nothing waits any more.
+        engine("scene")
+        self.assertEqual(engine("advice", object=item, glance=True), whole)
+        # While it works.
+        timer = threading.Timer(0.02, engine.give_way)
+        timer.start()
+        with self.assertRaisesRegex(EngineError, "canceled"):
+            engine("advice", object=item, glance=True)
+        timer.join()
+        # What the user asked for never does.
+        engine.give_way()
+        self.assertEqual(engine("advice", object=item), whole)
+
     def test_postures(self):
         # A T standing on its foot: it needs supports, unless it lies on its side or upside down.
         postures = engine("advice", object=self.add())

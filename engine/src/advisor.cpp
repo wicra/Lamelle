@@ -1,8 +1,11 @@
 // The best way to print an object: which side down, and what each choice costs.
 // The geometry finds the postures worth a try, then real slicings compare them.
 #include "util.hpp"
+#include "workers.hpp"
 
 #include <chrono>
+#include <functional>
+#include <optional>
 
 #include <boost/filesystem.hpp>
 #include <tbb/parallel_for.h>
@@ -188,8 +191,9 @@ public:
     }
 
     // threshold: the steepest overhang that needs a support, in degrees from the horizontal.
-    Posture measure(const Vec3d &direction, double threshold) const
+    Posture measure(const Vec3d &direction, double threshold, const std::function<void()> &pause = [] {}) const
     {
+        pause();
         Posture posture;
         posture.up     = direction;
         const Vec3f up = direction.cast<float>();
@@ -226,9 +230,11 @@ public:
 
         const float steep = -float(std::cos(radians(threshold)));
         const Vec3d down  = -direction;
+        size_t      seen_from_below = 0;
         for (const Sample &sample : m_samples) {
             const float facing = sample.normal.dot(up);
             if (facing > steep) continue;
+            if (++seen_from_below % 64 == 0) pause();
             const double above = double(sample.at.dot(up)) - low;
             if (above < TOO_LOW) continue;
             const auto [gap, on_object] = space_below(sample.at.cast<double>(), down, above);
@@ -495,20 +501,27 @@ double leave_bridges_free(ModelObject &object, View &view)
 }
 } // namespace
 
-// {object} -> the present posture first, then those worth a try, the most promising first.
+// {object, glance?} -> the present posture first, then those worth a try, the most promising first.
+// glance: only to say something about it. Works behind everything else, and gives way to the next call: see sc_give_way().
 json Engine::postures(const json &args)
 {
+    const bool            glance = args.value("glance", false);
+    std::optional<Humble> behind;
+    if (glance) behind.emplace();
+    const std::function<void()> pause = [&] { if (glance && m_give_way) throw CanceledException(); };
     const ModelObject &object = *object_by_id(args.at("object").get<size_t>());
     if (object.instances.empty()) throw UserError("Object without a place on the plate");
     const DynamicPrintConfig &config    = m_presets->prints.get_edited_preset().config;
     const double              threshold = overhang_threshold(object, config), layer_height = std::max(0.05, config.opt_float("layer_height"));
     const Vec3d               room      = m_volume.bounding_volume().size();
 
-    Shape                    shape(object, *object.instances.front(), view);
+    pause();
+    Shape shape(object, *object.instances.front(), view);
+    pause();
     const std::vector<Vec3d> directions = shape.directions();
     std::vector<Posture>     all(directions.size());
     tbb::parallel_for(size_t(0), directions.size(), [&](size_t i) {
-        Posture posture = shape.measure(directions[i], threshold);
+        Posture posture = shape.measure(directions[i], threshold, pause);
         posture.fits    = posture.width <= std::max(room.x(), room.y()) && posture.depth <= std::min(room.x(), room.y()) && posture.height <= room.z();
         weigh(posture, layer_height);
         all[i] = posture;

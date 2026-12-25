@@ -6,6 +6,7 @@ import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../state/calibration.dart';
 import '../state/studio.dart';
+import 'profiles_view.dart';
 import 'widgets.dart';
 
 const _icons = {
@@ -168,6 +169,10 @@ class _CalibrationTestPageState extends State<CalibrationTestPage> {
   }
 
   Future<void> _apply(Calibration made, List<double> values) async {
+    // The engine keeps the changes of one filament at a time: those of another one are not lost without a word.
+    if (!made.test.ofPrinter && !(_studio.presets.filaments.elementAtOrNull(made.slot)?.dirty ?? false)) {
+      if (await leaveChanges(context, 'filament') == null) return;
+    }
     if (await _studio.applyCalibration(made, values) && mounted) Navigator.pop(context);
   }
 

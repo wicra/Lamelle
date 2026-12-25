@@ -22,6 +22,7 @@ class Engine:
         lib.sc_free.argtypes = [ctypes.c_void_p]
         lib.sc_progress.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
         lib.sc_cancel.argtypes = [ctypes.c_void_p]
+        lib.sc_give_way.argtypes = [ctypes.c_void_p]
         d, p, i = ctypes.c_double, ctypes.c_void_p, ctypes.c_int
         lib.sc_view_resize.argtypes = [p, i, i]
         lib.sc_view_read.argtypes = [p, i, i, ctypes.c_char_p]
@@ -65,6 +66,9 @@ class Engine:
 
     def cancel(self):
         self.lib.sc_cancel(self.handle)
+
+    def give_way(self):
+        self.lib.sc_give_way(self.handle)
 
     # ---- view
     def picture(self, width=900, height=1200, file=None):

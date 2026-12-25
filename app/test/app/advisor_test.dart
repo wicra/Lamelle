@@ -22,7 +22,9 @@ void main() {
     final studio = phone.studio;
     phone.device.picked = [tshape];
     await phone.tap('Ouvrir un fichier');
+    await phone.until(() => studio.hint != null); // found while the user looks at the object
     expect(studio.hint!.gain, true);
+    await phone.wait();
     expect(find.textContaining('se passerait de supports'), findsOneWidget);
     await phone.shoot('80-hint');
 

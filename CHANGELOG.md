@@ -15,7 +15,11 @@
 **Mélanger des matières**
 - Des filaments faits pour des températures différentes, comme le PLA et le PETG, s'impriment ensemble si vous le voulez : l'app prévient du risque et demande.
 
+**Plus rapide à l'ouverture**
+- Une pièce qui vient de s'ouvrir se manipule tout de suite. Le conseil sur sa posture se cherche en arrière-plan, et s'efface devant ce que vous faites.
+
 **Corrigé**
+- La barre de peinture tient à l'écran avec de grandes lettres, et ses tailles se tapent au clavier.
 - Ouvrir un G-code avec le téléphone couché, ou sur un petit écran, pouvait afficher une erreur à la place des couches.
 
 ## 0.11.0
