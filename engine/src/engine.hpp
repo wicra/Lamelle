@@ -174,6 +174,7 @@ private:
     void                remove_filament(size_t slot, size_t instead);
     // Objects cannot use more filaments than there are.
     void                limit_filaments();
+    void                check_filament(const std::string &key, const DynamicPrintConfig &config) const; // throws when it names one that is not there
     FilamentSlots       filament_slots() const;
     void                set_filament_slots(const FilamentSlots &slots);
     // what is purged between filaments (flush.cpp)

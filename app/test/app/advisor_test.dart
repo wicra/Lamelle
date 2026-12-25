@@ -61,6 +61,34 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
+  testWidgets('a piece longer than the plate is laid across it', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    // A bar of 330 mm, standing: too high, and too long to lie along a side.
+    await studio.engine.call('shape.add', {
+      'shape': 'cube',
+      'size': [20, 20, 330],
+    });
+    await studio.engine.call('export.stl', {'path': '${folder.path}/barre.stl'});
+    await studio.newProject();
+    phone.device.picked = [(path: '${folder.path}/barre.stl', name: 'Barre.stl')];
+    await phone.wait();
+    await phone.tap('Ouvrir un fichier');
+    await phone.until(() => studio.hint != null);
+    await phone.wait();
+    expect(studio.hint!.text, 'Posée autrement, cette pièce tient sur le plateau en diagonale.');
+    await phone.shoot('86-too-long');
+    await tester.tap(find.text('Comparer'));
+    await finished(phone);
+    await phone.wait();
+    expect(find.text('Couchée, en diagonale'), findsWidgets);
+    await phone.shoot('87-across');
+    await phone.tap(find.text('Appliquer').first);
+    expect(studio.scene.instances.single.inside, true);
+    await phone.shoot('88-across-applied');
+    await phone.stop();
+  }, skip: noEngine != false);
+
   testWidgets('a profile can be chosen, and undone', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;

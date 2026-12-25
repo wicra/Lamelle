@@ -113,6 +113,8 @@ struct Posture
     double scars   = 0.; // the supports that would stand on the object itself
     double shallow = 0.; // gentle slopes, where the layers show
     bool   fits    = true;
+    bool   diagonal = false; // the only way to fit
+    bool   spun    = false; // the side it already rests on, turned to fit
     double cost    = 0.; // see weigh()
     double risk    = 0.;
 
@@ -414,8 +416,23 @@ double straight(const ModelInstance &instance, const Points &outline)
     return size.x() * size.y() <= box.size.x() * box.size.y() * 1.5 ? angle : box.angle;
 }
 
-// Turns an object around until this direction points up, with its sides along those of the plate.
-void stand(ModelInstance &instance, const Vec3d &up)
+// How far a rectangle has to be turned to be on the bed, in radians: the least, or the one that leaves the most room.
+std::optional<double> turn_to_fit(double width, double depth, const Vec3d &room)
+{
+    auto spare = [&](double angle) {
+        const double c = std::cos(angle), s = std::sin(angle);
+        return std::min(room.x() - width * c - depth * s, room.y() - width * s - depth * c);
+    };
+    double best = 0.;
+    for (const double angle : {0., PI / 2.})
+        if (spare(angle) >= -EPSILON) return angle;
+    for (int degrees = 5; degrees < 90; degrees += 5)
+        if (spare(radians(degrees)) > spare(best)) best = radians(degrees);
+    return spare(best) >= 0. ? std::optional<double>(best) : std::nullopt;
+}
+
+// Turns an object around until this direction points up, with its sides along those of the plate, unless it only fits another way.
+void stand(ModelInstance &instance, const Vec3d &up, const Vec3d &room)
 {
     auto turn = [&instance](const Eigen::Quaterniond &by) {
         const auto &placed = instance.get_transformation();
@@ -425,6 +442,8 @@ void stand(ModelInstance &instance, const Vec3d &up)
     const Polygon outline = instance.get_object()->convex_hull_2d(instance.get_matrix());
     if (const double angle = std::remainder(-straight(instance, outline.points), PI / 2.); std::abs(angle) > radians(0.5))
         turn(Eigen::Quaterniond(Eigen::AngleAxisd(angle, Vec3d::UnitZ())));
+    const Vec2d size = unscaled(instance.get_object()->convex_hull_2d(instance.get_matrix()).bounding_box().size());
+    if (const auto angle = turn_to_fit(size.x(), size.y(), room); angle && *angle > 0.) turn(Eigen::Quaterniond(Eigen::AngleAxisd(*angle, Vec3d::UnitZ())));
     instance.get_object()->invalidate_bounding_box();
     instance.get_object()->ensure_on_bed();
 }
@@ -522,26 +541,35 @@ json Engine::postures(const json &args)
     std::vector<Posture>     all(directions.size());
     tbb::parallel_for(size_t(0), directions.size(), [&](size_t i) {
         Posture posture = shape.measure(directions[i], threshold, pause);
-        posture.fits    = posture.width <= std::max(room.x(), room.y()) && posture.depth <= std::min(room.x(), room.y()) && posture.height <= room.z();
+        const auto turned = turn_to_fit(posture.width, posture.depth, room);
+        posture.fits      = posture.height <= room.z() + EPSILON && turned;
+        posture.diagonal  = turned && *turned > 0. && *turned < PI / 2.;
         weigh(posture, layer_height);
         all[i] = posture;
     });
 
-    std::vector<Posture> kept{all.front()};
+    // How it is now is not only the side it rests on.
+    Posture    now  = all.front();
+    const Vec3d size = object.instance_bounding_box(0).size();
+    now.fits     = size.x() <= room.x() + EPSILON && size.y() <= room.y() + EPSILON && size.z() <= room.z() + EPSILON;
+    now.diagonal = false;
+    all.front().spun = !now.fits;
+
+    std::vector<Posture> kept{now};
     const bool           stands = std::any_of(all.begin(), all.end(), [](const Posture &posture) { return posture.contact >= EDGE; });
-    std::stable_sort(all.begin() + 1, all.end(), [](const Posture &a, const Posture &b) { return a.cost < b.cost; });
-    for (size_t i = 1; i < all.size() && kept.size() < 9; ++i) {
+    std::stable_sort(all.begin() + (now.fits ? 1 : 0), all.end(), [](const Posture &a, const Posture &b) { return a.cost < b.cost; });
+    for (size_t i = now.fits ? 1 : 0; i < all.size() && kept.size() < 9; ++i) {
         const Posture &posture = all[i];
         if (!posture.fits || (stands && posture.contact < EDGE)) continue;
         // Symmetrical objects have many equal postures.
-        if (std::none_of(kept.begin(), kept.end(), [&](const Posture &known) { return known.same_as(posture); })) kept.push_back(posture);
+        if (std::none_of(kept.begin() + (now.fits ? 0 : 1), kept.end(), [&](const Posture &known) { return known.same_as(posture); })) kept.push_back(posture);
     }
 
     json list = json::array();
     for (const Posture &posture : kept)
         list.push_back({{"up", to_json(posture.up)}, {"height", posture.height}, {"width", posture.width}, {"depth", posture.depth}, {"contact", posture.contact},
                         {"base", posture.base}, {"hanging", posture.hanging}, {"bridged", posture.bridged}, {"support", posture.support / 1000.}, {"scars", posture.scars},
-                        {"shallow", posture.shallow}, {"fits", posture.fits}, {"needed", posture.needs_supports()}, {"risk", posture.risk}, {"cost", posture.cost}});
+                        {"shallow", posture.shallow}, {"fits", posture.fits}, {"diagonal", posture.diagonal}, {"spun", posture.spun}, {"needed", posture.needs_supports()}, {"risk", posture.risk}, {"cost", posture.cost}});
     return list;
 }
 
@@ -566,7 +594,7 @@ double Engine::apply_plan(const json &plan)
         // The same side of every copy goes down, however each one is turned.
         const Vec3d  side   = object.instances.front()->get_matrix_no_offset().linear().transpose() * up;
         for (ModelInstance *instance : object.instances) {
-            stand(*instance, (instance->get_matrix_no_offset().linear().inverse().transpose() * side).normalized());
+            stand(*instance, (instance->get_matrix_no_offset().linear().inverse().transpose() * side).normalized(), m_volume.bounding_volume().size());
             turned.push_back(instance);
         }
         object.layer_height_profile.clear(); // was made for the other posture
@@ -652,8 +680,10 @@ json Engine::try_plan(const json &plan)
         for (const ModelObject *object : m_model.objects)
             for (const ModelInstance *instance : object->instances) {
                 if (!instance->printable) continue;
-                if (instance->print_volume_state != ModelInstancePVS_Inside)
-                    throw UserError(object->name + ": " + tr("An object is laid over the boundary of plate or exceeds the height limit.\nPlease solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume."));
+                if (instance->print_volume_state != ModelInstancePVS_Inside) {
+                    const std::string why = tr("An object is laid over the boundary of plate or exceeds the height limit.\nPlease solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume.");
+                    throw UserError(object->name + ": " + why.substr(0, why.find('\n')));
+                }
                 around.merge(object->instance_bounding_box(*instance));
             }
         size   = around.size();

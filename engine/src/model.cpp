@@ -853,6 +853,7 @@ void Engine::set_own_option(ModelConfig &target, const std::string &key, const j
         config.set_key_value(key, global->clone());
     }
     assign_option(config, key, value);
+    check_filament(key, config);
     if (key == "layer_height") { // what the nozzle can do, as the desktop checks it for a height range
         const DynamicPrintConfig &printer = m_presets->printers.get_edited_preset().config;
         const double              low = printer.opt_float("min_layer_height", 0u), most = printer.opt_float("max_layer_height", 0u), nozzle = printer.opt_float("nozzle_diameter", 0u);

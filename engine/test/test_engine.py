@@ -72,6 +72,18 @@ class Presets(unittest.TestCase):
     def setUp(self):
         reset()
 
+    def test_a_filament_that_is_not_there(self):
+        reset()
+        object = engine("shape.add", shape="cube", size=20)["objects"][0]["id"]
+        for key in ("sparse_infill_filament_id", "support_filament"):
+            with self.assertRaisesRegex(EngineError, "Invalid value"):
+                engine("config.set", type="print", values={key: 2})
+            with self.assertRaisesRegex(EngineError, "Invalid value"):
+                engine("object.config", object=object, key=key, value=2)
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": c} for c in ("#FFFFFF", "#000000")])
+        engine("object.config", object=object, key="sparse_infill_filament_id", value=2)
+        self.assertEqual(engine("scene")["usedFilaments"], [1, 2])
+
     def test_nothing_is_not_a_value(self):
         """An empty field for each filament or extruder used to make everything after it fail."""
         reset()
@@ -1879,6 +1891,36 @@ class Advisor(unittest.TestCase):
         first, *others = engine("advice", object=self.add(f"{work}/spike.stl"))
         self.assertLess(first["contact"], 0.2)
         self.assertGreater(first["cost"], min(p["cost"] for p in others))
+
+    def test_a_long_piece_fits_from_corner_to_corner(self):
+        def bar(*size):
+            reset()
+            return engine("shape.add", shape="cube", size=list(size))["objects"][0]["id"]
+
+        def applied(object):
+            now, *others = engine("advice", object=object)
+            self.assertFalse(now["fits"])
+            self.assertTrue(others and all(p["fits"] for p in others))
+            turns = [{"object": object, "up": others[0]["up"]}]
+            self.assertGreater(engine("advice.try", turns=turns)["time"], 0)
+            item = engine("advice.apply", turns=turns)["objects"][0]
+            self.assertEqual(item["instances"][0]["state"], "inside")
+            self.assertTrue(engine("advice", object=object)[0]["fits"])
+            return others[0], item["instances"][0]
+
+        # Standing, it is too high: it lies down, across the bed.
+        best, there = applied(bar(20, 20, 330))
+        self.assertTrue(best["diagonal"])
+        self.assertAlmostEqual(there["max"][2], 20, places=2)
+        # Already lying on the right side.
+        best, there = applied(bar(330, 20, 10))
+        self.assertEqual([best["diagonal"], best["spun"], best["up"]], [True, True, [0, 0, 1]])
+        # Too high, but short enough to lie along a side.
+        best, there = applied(bar(20, 30, 257))
+        self.assertAlmostEqual(there["max"][2], 20, delta=10.01)
+        # Nothing to do for these.
+        for size in ((350, 40, 40), (260, 260, 260)):
+            self.assertEqual([p["fits"] for p in engine("advice", object=bar(*size))], [False], size)
 
     def test_equal_postures_are_not_repeated(self):
         self.assertEqual(len(engine("advice", object=self.add(CUBE))), 1)

@@ -22,7 +22,9 @@ class Posture {
       risk = _number(j['risk']),
       cost = _number(j['cost']),
       needed = j['needed'] == true,
-      fits = j['fits'] != false;
+      fits = j['fits'] != false,
+      diagonal = j['diagonal'] == true,
+      spun = j['spun'] == true;
 
   /// What will point up. [0, 0, 1] is how the object stands now.
   final List<double> up;
@@ -35,19 +37,29 @@ class Posture {
   final double risk, cost;
   final bool needed, fits;
 
+  /// Only fits from one corner of the plate to the other.
+  final bool diagonal;
+
+  /// Rests on the same side, but turned to fit on the plate.
+  final bool spun;
+
   /// In degrees.
   double get turn => math.acos(up[2].clamp(-1.0, 1.0)) * 180 / math.pi;
-  bool get current => turn < .5;
+  bool get current => turn < .5 && !spun;
 
   /// The traces of the supports and of the layers. In minutes too: how long one would print to avoid them.
   double get marks => .02 * (hanging + scars) + .005 * shallow;
 
-  String get words => switch (turn) {
-    < 1 => '',
-    > 178 => 'Retournée',
-    > 85 && < 95 => 'Couchée',
-    final angle => 'Basculée de ${angle.round()}°',
-  };
+  String get words {
+    final side = switch (turn) {
+      < 1 => '',
+      > 178 => 'Retournée',
+      > 85 && < 95 => 'Couchée',
+      final angle => 'Basculée de ${angle.round()}°',
+    };
+    if (diagonal) return side.isEmpty ? 'En diagonale' : '$side, en diagonale';
+    return side.isEmpty && spun ? 'Tournée sur le plateau' : side;
+  }
 }
 
 /// What would change: the side some objects rest on, the profile, a few settings.
@@ -451,6 +463,18 @@ class Advisor extends ChangeNotifier {
 /// What to say about objects that were just added.
 ({String text, bool gain}) firstLook(List<List<Posture>> objects, {required bool supportsOn}) {
   final many = objects.length > 1;
+  final outside = objects.where((list) => !list.first.fits).toList();
+  final inside = outside.where((list) => list.length > 1).toList();
+  if (inside.isNotEmpty) {
+    final diagonal = inside.every((list) => list[1].diagonal) ? ' en diagonale' : '';
+    return (
+      text: many
+          ? 'Posé${inside.length > 1 ? 's' : ''} autrement, ${inside.length} objet${inside.length > 1 ? 's' : ''} trop grand${inside.length > 1 ? 's' : ''} tiendrai${inside.length > 1 ? 'en' : ''}t sur le plateau$diagonal.'
+          : 'Posée autrement, cette pièce tient sur le plateau$diagonal.',
+      gain: true,
+    );
+  }
+  if (!many && outside.isNotEmpty) return (text: 'Trop grande pour ce plateau dans tous les sens : réduisez-la ou coupez-la.', gain: false);
   final turned = objects.where((list) => list.length > 1 && worthTurning(list.first, list[1])).toList();
   final freed = turned.where((list) => list.first.needed && !list[1].needed).length;
   if (freed > 0) {

@@ -92,6 +92,13 @@ void Engine::remove_filament(size_t slot, size_t instead)
     keep_flush([&] { change_filaments(slots); });
 }
 
+void Engine::check_filament(const std::string &key, const DynamicPrintConfig &config) const
+{
+    if (key != "extruder" && std::find(std::begin(ROLES), std::end(ROLES), key) == std::end(ROLES)) return;
+    if (const ConfigOption *option = config.option(key); option != nullptr && option->getInt() > int(m_presets->filament_presets.size()))
+        throw UserError(tr("Invalid value") + ": " + std::to_string(option->getInt()));
+}
+
 void Engine::limit_filaments()
 {
     const int count = int(m_presets->filament_presets.size());

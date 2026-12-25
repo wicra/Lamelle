@@ -13,7 +13,20 @@ Posture posture({
   double bridged = 0,
   double cost = 20,
   bool fits = true,
-}) => Posture({'up': up, 'height': height, 'support': support, 'hanging': hanging, 'bridged': bridged, 'cost': cost, 'fits': fits, 'needed': hanging > 60});
+  bool diagonal = false,
+  bool spun = false,
+}) => Posture({
+  'up': up,
+  'height': height,
+  'support': support,
+  'hanging': hanging,
+  'bridged': bridged,
+  'cost': cost,
+  'fits': fits,
+  'diagonal': diagonal,
+  'spun': spun,
+  'needed': hanging > 60,
+});
 
 const down = [0.0, 0.0, -1.0], side = [1.0, 0.0, 0.0], leaning = [0.6, 0.0, 0.8];
 
@@ -203,6 +216,29 @@ void main() {
         [free],
       ], supportsOn: false).gain,
       false,
+    );
+    expect(posture(up: side, diagonal: true).words, 'Couchée, en diagonale');
+    expect(posture(diagonal: true, spun: true).words, 'En diagonale');
+    expect(posture(spun: true).words, 'Tournée sur le plateau');
+    final outside = posture(fits: false), diagonal = posture(diagonal: true, spun: true);
+    expect(
+      look([
+        [outside, free],
+      ]),
+      'Posée autrement, cette pièce tient sur le plateau.',
+    );
+    expect(
+      look([
+        [outside, diagonal],
+        [free],
+      ]),
+      'Posé autrement, 1 objet trop grand tiendrait sur le plateau en diagonale.',
+    );
+    expect(
+      look([
+        [outside],
+      ]),
+      startsWith('Trop grande'),
     );
   });
 }

@@ -117,7 +117,7 @@ class Studio extends ChangeNotifier {
   /// What the engine says, or only has a code for.
   static String words(String text) => _words[text] ?? text;
   static const _words = {
-    'too-large': 'Le modèle est plus grand que le plateau : réduisez-le ou coupez-le.',
+    'too-large': 'Le modèle dépasse du plateau : posez-le autrement, réduisez-le ou coupez-le.',
     'no-corner': 'Cet objet n’a pas d’angle vif. Touchez son bord là où il faut le tenir.',
     'ears-lost': 'Les oreilles de bordure qui ne touchent plus le plateau ont été enlevées.',
     'layers-lost': 'Les couches variables de cet objet ont été enlevées : elles passeraient avant cette hauteur de couche.',

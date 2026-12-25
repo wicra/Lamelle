@@ -22,6 +22,9 @@
 **Plus rapide à l'ouverture**
 - Une pièce qui vient de s'ouvrir se manipule tout de suite. Le conseil sur sa posture se cherche en arrière-plan, et s'efface devant ce que vous faites.
 
+**Une pièce plus longue que le plateau**
+- « Comparer » dit tout de suite si une pièce trop grande tient posée autrement, y compris en diagonale : une barre de 33 cm entre sur un plateau de 25,6 cm.
+
 **Couper une pièce peinte, sans attendre**
 - Couper, séparer ou réunir une pièce peinte est bien plus rapide quand la peinture couvre de grandes faces : jusqu'à dix fois dans nos essais.
 
