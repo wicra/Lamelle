@@ -117,20 +117,9 @@ struct Engine::Painter
             selector.seed_fill_apply_on_triangles(s.state);
             break;
         case Tool::Height: {
-            // A slice of the whole part, starting from every face that touches it.
-            const float z = float(dab.to.hit.z());
-            const auto &its = part.mesh->its;
-            for (int facet = 0; facet < int(its.indices.size()); ++facet) {
-                float low = FLT_MAX, high = -FLT_MAX;
-                for (int i = 0; i < 3; ++i) {
-                    const float vz = float((part.world * its.vertices[its.indices[facet][i]].cast<double>()).z());
-                    low = std::min(low, vz);
-                    high = std::max(high, vz);
-                }
-                if (high < z - s.height / 2 || low > z + s.height / 2) continue;
-                auto cursor = TriangleSelector::SinglePointCursor::cursor_factory(z - s.height / 2, eye, s.height, part.world, clip);
-                selector.select_patch(facet, std::move(cursor), s.state, part.world_no_offset, true, only);
-            }
+            // A slice of the whole part: wherever it starts, every face that touches it is found.
+            auto cursor = TriangleSelector::SinglePointCursor::cursor_factory(float(dab.to.hit.z()) - s.height / 2, eye, s.height, part.world, clip);
+            selector.select_patch(dab.to.facet, std::move(cursor), s.state, part.world_no_offset, true, only);
             break;
         }
         default: {

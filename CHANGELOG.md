@@ -1,6 +1,6 @@
 # Nouveautés
 
-## À venir
+## 0.12.0
 
 **Toutes les calibrations du PC**
 - L'imprimante a ses propres tests : fréquence et amortissement des vibrations, vitesse dans les angles, vitesses qui laissent de fines rides.
@@ -25,11 +25,13 @@
 **Une pièce plus longue que le plateau**
 - « Comparer » dit tout de suite si une pièce trop grande tient posée autrement, y compris en diagonale : une barre de 33 cm entre sur un plateau de 25,6 cm.
 
-**Couper une pièce peinte, sans attendre**
+**Peindre et couper sans attendre**
+- Le pinceau « Hauteur » est immédiat, même sur une pièce détaillée. Deux touches sur un Benchy pouvaient prendre 18 secondes.
 - Couper, séparer ou réunir une pièce peinte est bien plus rapide quand la peinture couvre de grandes faces : jusqu'à dix fois dans nos essais.
 
 **Corrigé**
 - La barre de peinture tient à l'écran avec de grandes lettres, et ses tailles se tapent au clavier.
+- Un message ne recouvre plus le conseil ou les boutons qui apparaissent juste après lui : il remonte.
 - Ouvrir un G-code avec le téléphone couché, ou sur un petit écran, pouvait afficher une erreur à la place des couches.
 - Une pièce mise en miroir puis tournée d'un quart de tour s'aplatissait avec « Ajuster au plateau », et son échelle affichait 0 %.
 - « Fusionner les parties » fermait l'app quand un modificateur avait absorbé la dernière partie pleine de l'objet.

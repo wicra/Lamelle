@@ -49,9 +49,12 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 
 | Où | Quoi | Nombre |
 |---|---|---|
-| `engine/test/test_engine.py` | Chaque fonction du moteur, et la comparaison du G-code avec ElegooSlicer | 248 |
-| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | APP |
+| `engine/test/test_engine.py` | Chaque fonction du moteur, et la comparaison du G-code avec ElegooSlicer | 249 |
+| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 192 |
 | `app/integration_test/` | L'app installée sur un téléphone Android simulé : parcours, mise à jour, grosse pièce | 3 parcours |
+
+Avant une version, deux programmes agissent au hasard pendant des heures : `engine/test/monkey.py` appelle toutes les fonctions du moteur, vérifie
+qu'un refus ne change rien et que chaque action s'annule ; `app/test/app/monkey_test.dart` touche l'écran n'importe où.
 
 Les tests ne parlent jamais à une vraie imprimante.
 

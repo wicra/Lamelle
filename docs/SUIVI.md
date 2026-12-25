@@ -9,13 +9,13 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 | 0.9.0 | 24 décembre 2026 | Première version installable : tout le parcours, du fichier à l'imprimante, en Wi-Fi ou par Home Assistant. |
 | 0.10.0 | 25 décembre 2026 | Nouvel accueil, « Comparer », plusieurs plateaux, coupe avec tenons, STEP, profils du PC, mises à jour depuis l'app. |
 | 0.11.0 | 25 décembre 2026 | Ne fige plus sur les grosses pièces. Pièces tournées au doigt. L'imprimante au complet. Nom et logo « Lamelle ». |
-| à venir | | Aperçu net pendant qu'on le tourne, toutes les calibrations, pièces d'essai, matières mélangées. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
+| 0.12.0 | 25 décembre 2026 | Aperçu net pendant qu'on le tourne, toutes les calibrations, pièces d'essai, matières mélangées, pièces plus longues que le plateau. Des milliers d'actions au hasard, et les défauts qu'elles ont montrés corrigés. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
 
 ## Ce qui reste
 
 | Sujet | État |
 |---|---|
-| Revue complète du code et des écrans | en cours |
+| Essais au hasard du moteur et de l'app | en place, à relancer avant chaque version : [`RECETTE.md`](RECETTE.md) |
 | Performances | mesurées face au PC : [`PERFORMANCES.md`](PERFORMANCES.md). Reste à mesurer sur un vrai téléphone. |
 | Version iPhone | à étudier : moteur et vue 3D à compiler sur les Mac de GitHub |
 | Fichiers DRC, vue assemblée, logo depuis une photo | idées, sans date |

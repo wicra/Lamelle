@@ -76,7 +76,43 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
         }),
       );
       unawaited(_studio.approach());
+      // What came with it, like an advice, must not be under what is being told.
+      if (_told case final told? when _panelSize.height > told.above) {
+        final left = told.until.difference(DateTime.now());
+        if (left > const Duration(milliseconds: 300)) _tell(told.notice, left: left);
+      }
     });
+  }
+
+  /// What is on the screen now, over a panel of this height.
+  ({Notice notice, DateTime until, double above})? _told;
+
+  /// Above the buttons, which the user may want at once. left: it was already there, lower.
+  void _tell(Notice notice, {Duration? left}) {
+    final screen = MediaQuery.sizeOf(context), low = isLowScreen(context);
+    final side = math.max(16.0, (screen.width - 560) / 2);
+    final above = MediaQuery.paddingOf(context).bottom + 22 + _panelSize.height;
+    final duration = left ?? Duration(milliseconds: (2500 + notice.text.length * 45).clamp(3000, 9000));
+    final messenger = ScaffoldMessenger.of(context);
+    left == null ? messenger.hideCurrentSnackBar() : messenger.removeCurrentSnackBar();
+    final told = _told = (notice: notice, until: DateTime.now().add(duration), above: _panelSize.height);
+    final shown = messenger.showSnackBar(
+      SnackBar(
+        content: Text(notice.text),
+        duration: duration,
+        persist: false,
+        actionOverflowThreshold: .5,
+        action: notice.action == null ? null : SnackBarAction(label: notice.action!.label, onPressed: notice.action!.onTap),
+        showCloseIcon: true,
+        margin: EdgeInsets.fromLTRB(side, 0, side, low || above > screen.height * .7 ? 16 : above),
+      ),
+      snackBarAnimationStyle: left == null ? null : AnimationStyle.noAnimation,
+    );
+    unawaited(
+      shown.closed.then((_) {
+        if (_told == told) _told = null;
+      }),
+    );
   }
 
   @override
@@ -177,24 +213,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     }
     _notices = _studio.notices.listen((notice) async {
       await _settled();
-      if (!mounted) return;
-      final screen = MediaQuery.sizeOf(context), low = isLowScreen(context);
-      final side = math.max(16.0, (screen.width - 560) / 2);
-      // Above the buttons, which the user may want at once.
-      final above = MediaQuery.paddingOf(context).bottom + 22 + _panelSize.height;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(notice.text),
-            duration: Duration(milliseconds: (2500 + notice.text.length * 45).clamp(3000, 9000)),
-            persist: false,
-            actionOverflowThreshold: .5,
-            action: notice.action == null ? null : SnackBarAction(label: notice.action!.label, onPressed: notice.action!.onTap),
-            showCloseIcon: true,
-            margin: EdgeInsets.fromLTRB(side, 0, side, low || above > screen.height * .7 ? 16 : above),
-          ),
-        );
+      if (mounted) _tell(notice);
     });
     if (_studio.welcome case final String text) {
       _studio.welcome = null;

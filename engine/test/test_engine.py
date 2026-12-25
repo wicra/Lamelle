@@ -1336,6 +1336,26 @@ class Handles(unittest.TestCase):
                     return held
         self.fail("never there")
 
+    def test_a_band_around_a_detailed_piece(self):
+        """The height brush did its work again for each triangle it touched: 18 s for two touches on this one."""
+        reset()
+        item = engine("model.add", ready="benchy", name="Benchy")["scene"]["objects"][0]
+        engine("view.look", direction="front")
+        engine("view.frame")
+        picture("band-before")
+        time.sleep(0.4)
+        engine("paint.begin", instance=item["instances"][0]["id"], kind="seam")
+        engine("paint.tool", tool="height", height=5, state=1)
+        middle = [sum(item["instances"][0][side][i] for side in ("min", "max")) / 2 for i in range(3)]
+        since = time.time()
+        for z in (15, 25):
+            spot = engine.project(middle[0], middle[1], z)
+            engine.paint(0, *spot)
+            engine.paint(2, *spot)
+        engine("paint.end")
+        self.assertLess(time.time() - since, 5)
+        self.assertTrue(engine("scene")["objects"][0]["volumes"][0]["seamPainted"])
+
     def test_which_ones(self):
         self.assertEqual(self.grips(), {})
         box = self.add()

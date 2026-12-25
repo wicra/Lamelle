@@ -77,6 +77,18 @@ void main() {
     await phone.until(() => studio.hint != null);
     await phone.wait();
     expect(studio.hint!.text, 'Posée autrement, cette pièce tient sur le plateau en diagonale.');
+    // The two messages are told one above the other, whichever came first.
+    await phone.wait(300);
+    final advice = tester.getRect(find.text('Comparer')), told = find.textContaining('Le modèle dépasse du plateau');
+    if (told.evaluate().isNotEmpty) expect(tester.getRect(told).bottom, lessThan(advice.top - 20));
+    studio.notify('Un message, puis un conseil.');
+    studio.dropHint();
+    await phone.wait(900);
+    final before = tester.getRect(find.text('Un message, puis un conseil.')).bottom;
+    studio.hint = (text: 'Posée autrement, cette pièce tient sur le plateau en diagonale.', gain: true);
+    await studio.select(studio.selection);
+    await phone.wait(900);
+    expect(tester.getRect(find.text('Un message, puis un conseil.')).bottom, lessThan(before - 40));
     await phone.shoot('86-too-long');
     await tester.tap(find.text('Comparer'));
     await finished(phone);
