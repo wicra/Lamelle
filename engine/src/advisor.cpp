@@ -445,7 +445,7 @@ void stand(ModelInstance &instance, const Vec3d &up, const Vec3d &room)
     const Vec2d size = unscaled(instance.get_object()->convex_hull_2d(instance.get_matrix()).bounding_box().size());
     if (const auto angle = turn_to_fit(size.x(), size.y(), room); angle && *angle > 0.) turn(Eigen::Quaterniond(Eigen::AngleAxisd(*angle, Vec3d::UnitZ())));
     instance.get_object()->invalidate_bounding_box();
-    instance.get_object()->ensure_on_bed();
+    to_bed(*instance.get_object());
 }
 
 // The supports of a sliced plate as blocks, for a picture.

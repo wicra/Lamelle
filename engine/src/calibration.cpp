@@ -524,7 +524,7 @@ void Engine::start_calibration(const json &args)
         object->center_around_origin();
         const Vec2d center = m_volume.bed_center();
         object->instances.front()->set_offset(Vec3d(center.x(), center.y(), 0.) + pattern.handle_pos_offset());
-        object->ensure_on_bed();
+        to_bed(*object);
         added.push_back(object);
     } else if (kind == "flow") {
         const bool fine   = test["fine"];
@@ -547,7 +547,7 @@ void Engine::start_calibration(const json &args)
                 instance->set_offset(Vec3d(m_volume.bed_center().x() + from.x() * wide, m_volume.bed_center().y() + from.y() * wide, 0.));
             }
             object->invalidate_bounding_box();
-            object->ensure_on_bed();
+            to_bed(*object);
             std::ostringstream label;
             label.imbue(std::locale::classic());
             label << name << (modifier > 0 ? " +" : " ") << modifier;

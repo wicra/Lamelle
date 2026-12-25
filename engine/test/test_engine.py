@@ -93,6 +93,8 @@ class Presets(unittest.TestCase):
                 with self.subTest(key=key, nothing=nothing), self.assertRaises(EngineError):
                     engine("config.set", type=type, values={key: nothing})
                 self.assertEqual(engine("config", type=type)["values"], before)
+        with self.assertRaises(EngineError):
+            engine("config.set", type="printer", values={"printer_technology": "SLA"})
         for flat in ("0x0", "0x0,100x0", "0x0,100x0,200x0"):
             with self.assertRaises(EngineError):
                 engine("config.set", type="printer", values={"printable_area": flat})
@@ -482,6 +484,21 @@ class Plate(unittest.TestCase):
         self.assertGreater(len(scene["objects"][0]["instances"]), 30)
         self.assert_inside(scene)
         picture("fill")
+
+    def test_copies_that_lean_differently(self):
+        """Each one is on the bed. They were lowered together: one of them was in the air, or below the bed on the next plate."""
+        item = engine("shape.add", shape="cube", size=[20, 30, 60])["objects"][0]
+        copies = engine("duplicate", objects=[item["id"]], copies=2)["objects"][0]["instances"]
+        for scene in (
+            engine("layflat", instance=copies[1]["id"], normal=[1, 0, 0]),
+            engine("rotate", instances=[copies[2]["id"]], axis=[0, 1, 0], angle=40),
+            engine("duplicate", objects=[item["id"]], copies=40),
+        ):
+            for plate in range(len(scene["plates"])):
+                for instance in engine("plate.select", plate=plate)["objects"][0]["instances"]:
+                    self.assertAlmostEqual(instance["min"][2], 0, places=3)
+            engine("plate.select", plate=0)
+        self.assertEqual({round(i["max"][2]) for i in scene["objects"][0]["instances"]} | {60, 20, 59}, {60, 20, 59})
 
     def test_different_objects_never_overlap(self):
         def gap(a, b):
@@ -3837,6 +3854,28 @@ class Filaments(unittest.TestCase):
     def setUp(self):
         reset()
         engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": color} for color in self.COLORS])
+
+    def test_painted_and_below_the_bed(self):
+        """Without bottom layers, or without top ones, the desktop stops there too."""
+        item = engine("shape.add", shape="cube", size=20)["objects"][0]
+        engine("drop", instances=[item["instances"][0]["id"]], auto=False)
+        low = engine("move", instances=[item["instances"][0]["id"]], delta=[0, 0, -3])["objects"][0]["instances"][0]
+        self.assertEqual((low["min"][2], low["max"][2]), (-3, 17))
+        engine("view.look", direction="iso")
+        engine("view.frame")
+        picture("painted-low")
+        time.sleep(0.4)
+        engine("paint.begin", kind="color")
+        engine("paint.tool", tool="fill", state=2, angle=30)
+        spot = engine.project(128, 128, 17)
+        engine.paint(0, *spot)
+        engine.paint(2, *spot)
+        engine("paint.end")
+        self.assertEqual(engine("scene")["usedFilaments"], [1, 2])
+        engine("config.set", type="print", values={"bottom_shell_layers": 0})
+        self.assertEqual(len(engine("slice")["filaments"]), 2)
+        engine("config.set", type="print", values={"bottom_shell_layers": 3, "top_shell_layers": 0})
+        self.assertGreater(engine("slice")["time"], 0)
 
     def colors(self):
         return [f["color"] for f in engine("presets")["filaments"]]

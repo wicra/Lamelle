@@ -291,6 +291,7 @@ json Engine::set_options(const json &args)
     DynamicPrintConfig config = presets.get_edited_preset().config;
     const DynamicPrintConfig before = config;
     for (const auto &[key, value] : args.at("values").items()) {
+        if (key == "printer_technology") throw UserError(tr("Invalid value")); // nothing here knows about resin
         assign_option(config, key, value, args.value("index", -1));
         check_filament(key, config);
     }

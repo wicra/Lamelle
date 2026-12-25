@@ -504,7 +504,7 @@ void Engine::place_new(const std::vector<ModelObject *> &added)
         object->center_around_origin();
         ModelInstance *instance = object->add_instance();
         instance->set_offset(Vec3d(center.x(), center.y(), -object->origin_translation.z()));
-        object->ensure_on_bed();
+        to_bed(*object);
         moving.push_back(instance);
     }
     follow_plate(added);

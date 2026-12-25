@@ -37,6 +37,8 @@
 - « Fusionner les parties » fermait l'app quand un modificateur avait absorbé la dernière partie pleine de l'objet.
 - Ajouter une pièce fermait l'app quand une autre, sur le plateau, était devenue trop petite pour avoir un contour.
 - Convertir par erreur une pièce en mètres pouvait bloquer l'app sans fin (« Séparer en objets », peinture). Elle refuse maintenant de dépasser 10 m, et le dit.
+- Quand on couchait ou tournait une seule copie d'un objet, une autre pouvait se retrouver en l'air ou sous le plateau : chacune touche maintenant le plateau.
+- La découpe fermait l'app pour une pièce peinte, en partie sous le plateau, sans couches de fond.
 - Un champ laissé vide dans un réglage pouvait bloquer tous les calculs suivants : l'ancienne valeur reste.
 - « Couches variables » fermait l'app quand l'objet avait une tranche de hauteur réglée sans hauteur de couche à elle.
 

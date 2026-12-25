@@ -62,19 +62,33 @@ ModelInstance *Engine::instance_showing(const ModelVolume &volume, const json &a
     return object->instances.front();
 }
 
+// The core lowers all the copies together, until the lowest one is on the bed: here each one is, even when they do not lean the same way.
+void to_bed(ModelObject &object)
+{
+    object.ensure_on_bed();
+    for (size_t i = 0; object.instances.size() > 1 && i < object.instances.size(); ++i) {
+        const ModelInstance &instance = *object.instances[i];
+        if (!instance.auto_drop) continue;
+        if (const ModelInstance &last = *object.instances[i == 0 ? 0 : i - 1]; i > 0 && last.auto_drop && last.get_offset().z() == instance.get_offset().z() &&
+            last.get_matrix_no_offset().linear().row(2) == instance.get_matrix_no_offset().linear().row(2))
+            continue; // as high as the one before
+        if (const double low = object.instance_bounding_box(i).min.z(); std::abs(low) > 1e-4) object.translate_instance(i, -low * Vec3d::UnitZ());
+    }
+}
+
 // What moved stands on the plate again.
 void Engine::settle(ModelInstance &instance)
 {
     ModelObject *object = instance.get_object();
     object->invalidate_bounding_box();
-    if (instance.auto_drop) object->ensure_on_bed();
+    if (instance.auto_drop) to_bed(*object);
     forget_lost_ears(*object);
 }
 
 void Engine::settle(ModelObject &object)
 {
     object.invalidate_bounding_box();
-    if (object.instances.front()->auto_drop) object.ensure_on_bed();
+    if (object.instances.front()->auto_drop) to_bed(object);
     forget_lost_ears(object);
 }
 
@@ -191,7 +205,7 @@ void Engine::register_transform()
         const bool drop = a.value("auto", true);
         for (ModelInstance *instance : instances_of(a)) {
             instance->auto_drop = drop;
-            if (drop) instance->get_object()->ensure_on_bed();
+            if (drop) to_bed(*instance->get_object());
         }
     });
     m_methods["orient"] = edit("Auto orientation", [this](const json &a) {
@@ -207,7 +221,7 @@ void Engine::register_transform()
             item.setter                    = [this, instance](const orientation::OrientMesh &result) {
                 instance->rotate(result.rotation_matrix);
                 instance->get_object()->invalidate_bounding_box();
-                instance->get_object()->ensure_on_bed();
+                to_bed(*instance->get_object());
                 forget_lost_ears(*instance->get_object());
             };
             meshes.push_back(std::move(item));

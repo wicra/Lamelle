@@ -157,7 +157,8 @@ if (ENGINE_STEP)
     set_source_files_properties(src/desktop_only.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_WITH_STEP)
 endif ()
 
-list(REMOVE_ITEM _sources "${S}/GCode/GCodeProcessor.cpp" "${S}/GCode.cpp" "${S}/FaceDetector.cpp" "${S}/TriangleSelector.cpp")
+list(REMOVE_ITEM _sources "${S}/GCode/GCodeProcessor.cpp" "${S}/GCode.cpp" "${S}/FaceDetector.cpp" "${S}/TriangleSelector.cpp" "${S}/MultiMaterialSegmentation.cpp")
+patched_copy("${S}/MultiMaterialSegmentation.cpp" "${CMAKE_BINARY_DIR}/generated/color-regions" patches/color-regions.patch)
 patched_copy("${S}/TriangleSelector.cpp" "${CMAKE_BINARY_DIR}/generated/triangle-selector" patches/triangle-selector.patch)
 patched_copy("${S}/FaceDetector.cpp" "${CMAKE_BINARY_DIR}/generated/face-detector" patches/face-detector.patch)
 patched_copy("${S}/GCode.cpp" "${CMAKE_BINARY_DIR}/generated/gcode-export" patches/gcode-export.patch)
@@ -166,7 +167,8 @@ set(_reader "${CMAKE_BINARY_DIR}/generated/gcode-processor/GCodeProcessor.cpp")
 set_source_files_properties("${_reader}" PROPERTIES INCLUDE_DIRECTORIES "${S}/GCode")
 
 add_library(slic3r STATIC ${_sources} "${_reader}" "${CMAKE_BINARY_DIR}/generated/gcode-export/GCode.cpp" "${CMAKE_BINARY_DIR}/generated/face-detector/FaceDetector.cpp"
-    "${CMAKE_BINARY_DIR}/generated/triangle-selector/TriangleSelector.cpp" src/desktop_only.cpp src/nanosvg.cpp "${ELEGOO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp")
+    "${CMAKE_BINARY_DIR}/generated/triangle-selector/TriangleSelector.cpp" "${CMAKE_BINARY_DIR}/generated/color-regions/MultiMaterialSegmentation.cpp"
+    src/desktop_only.cpp src/nanosvg.cpp "${ELEGOO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp")
 target_compile_definitions(slic3r PUBLIC USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
 target_include_directories(slic3r PUBLIC ${_engine_includes} "${DEPS_INCLUDE_DIR}")
 target_link_libraries(slic3r PUBLIC Eigen3::Eigen admesh libigl libnest2d miniz slic3r_cgal

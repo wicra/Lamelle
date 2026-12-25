@@ -63,6 +63,7 @@ What the patches correct:
   former slicing. It also draws a long print in lighter pieces: fewer lines while the view moves, then all of them, in several
   steps between which the screen can be refreshed.
 - `face-detector.patch`: splitting an object of several metres never ended.
+- `color-regions.patch`: slicing stopped the program for a painted piece partly below the bed, without top or bottom layers.
 - `triangle-selector.patch`: cutting or splitting a piece painted on a large face took minutes.
 - `gcode-export.patch`: at the end of a slicing the moves were held twice, which is a gigabyte for a long print.
 - `step-progress.patch`: the reading of a STEP file tells how far it is, stops at any time, and survives a broken file.

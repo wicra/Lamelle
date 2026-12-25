@@ -245,7 +245,7 @@ std::vector<ModelObject *> Engine::cut(const json &a)
         ModelObject *object = m_model.add_object(*piece);
         object->invalidate_cut();
         object->sort_volumes(true);
-        object->ensure_on_bed();
+        to_bed(*object);
         added.push_back(object);
     }
     if (added.empty() || (grooved && added.size() < 2)) throw UserError(tr("Invalid cut plane"));

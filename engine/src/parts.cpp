@@ -386,7 +386,7 @@ void Engine::register_parts()
             ModelObject *added = m_model.add_object(*piece);
             same_unit(*added->volumes.front(), file);
             added->sort_volumes(true);
-            added->ensure_on_bed();
+            to_bed(*added);
         }
     });
     // {object} or {volume}
@@ -426,7 +426,7 @@ void Engine::register_parts()
         result->instances.front()->set_offset(shift);
         result->invalidate_bounding_box();
         for (ModelObject *source : sources) m_model.delete_object(source);
-        result->ensure_on_bed();
+        to_bed(*result);
     });
     // All its parts in one: {object}
     m_methods["fuse"] = edit("Fuse parts", [this](const json &a) {
