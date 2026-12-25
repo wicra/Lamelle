@@ -74,10 +74,13 @@ abstract interface class UpdateSource {
   Future<({int start, Stream<List<int>> content})> open(Release release, {int from = 0});
 }
 
-/// The releases of a GitHub repository. A private one needs a [token] that may read its content.
+/// The releases of a GitHub [repository]. A private one needs a [token] that may read its content.
 class GitHubReleases implements UpdateSource {
-  GitHubReleases({Uri? api, this.repository = 'wicra/MobileSlicer', this.token = '', this.timeout = const Duration(seconds: 20)})
+  GitHubReleases({Uri? api, this.repository = home, this.token = '', this.timeout = const Duration(seconds: 20)})
     : api = api ?? Uri.parse('https://api.github.com');
+
+  /// Where this app is published: https://github.com/wicra/Lamelle, by its number, which stays when the name changes.
+  static const home = '/repositories/1510678191';
 
   final Uri api;
   final String repository, token;
@@ -128,7 +131,7 @@ class GitHubReleases implements UpdateSource {
   Future<Map<String, dynamic>?> _release(String which, {bool maybe = false}) async {
     final http = HttpClient()..connectionTimeout = timeout;
     try {
-      final response = await _get(http, api.replace(path: '${api.path}/repos/$repository/releases/$which'), 'application/vnd.github+json');
+      final response = await _get(http, api.replace(path: '${api.path}$repository/releases/$which'), 'application/vnd.github+json');
       if (response.statusCode == 404 && maybe) return null;
       if (response.statusCode != 200) throw _refusal(response.statusCode);
       return jsonDecode(await utf8.decodeStream(response).timeout(timeout)) as Map<String, dynamic>;

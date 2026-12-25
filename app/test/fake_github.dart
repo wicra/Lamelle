@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:slicer_mobile/update/source.dart';
 
 /// A stand-in GitHub with one published version, kept private or not. Files are on another server, as those of GitHub.
 class FakeGitHub {
@@ -29,7 +30,10 @@ class FakeGitHub {
   final ranges = <String?>[];
   int leaks = 0;
 
-  static const _repository = '/repos/wicra/MobileSlicer';
+  static const _repository = GitHubReleases.home;
+
+  /// Another address of the repository: a name it had before.
+  static const formerly = '/repos/wicra/Ancien-nom';
 
   Future<void> start() async {
     _api = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
@@ -58,6 +62,12 @@ class FakeGitHub {
     final path = request.uri.path, response = request.response;
     asked.add(path);
     if (request.headers.value('user-agent') != 'Lamelle') leaks++;
+    if (path.startsWith(formerly)) {
+      response
+        ..statusCode = 301
+        ..headers.set('location', '$address${path.replaceFirst(formerly, _repository)}');
+      return response.close();
+    }
     final known = token == null || request.headers.value('authorization') == 'Bearer $token';
     if (refusal != null || !known) {
       response.statusCode = refusal ?? (request.headers.value('authorization') == null ? 404 : 401);

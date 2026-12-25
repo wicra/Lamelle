@@ -4,6 +4,8 @@ name: Clé de signature
 on:
   schedule: [{ cron: '17 4 */3 * *' }]
   workflow_dispatch:
+    inputs:
+      give: { description: 'Remettre la clé, pour la copier dans le secret SIGNING_KEY', type: boolean, default: true }
 permissions: { contents: read }
 jobs:
   key:
@@ -11,10 +13,17 @@ jobs:
     steps:
       - uses: actions/cache/restore@v4
         with: { path: app/android/app/shared.keystore, key: apk-debug-key-v1 }
-      # Anyone could take it from a public repository.
-      - if: github.event_name == 'workflow_dispatch' && github.event.repository.private
+      # Without it, nobody could update their app any more: GitHub then warns the owner of the project by e-mail.
+      - env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
         run: |
-          [ -f app/android/app/shared.keystore ] || { echo "::error::Le cache est vide : la clé est déjà dans le secret SIGNING_KEY, ou elle est perdue."; exit 1; }
+          [ -n "$SIGNING_KEY" ] && echo "La clé est dans le secret SIGNING_KEY." && exit 0
+          [ -f app/android/app/shared.keystore ] && echo "La clé est dans le cache." && exit 0
+          echo "::error title=Clé de signature::Elle n'est ni dans le cache, ni dans le secret SIGNING_KEY. Voir app/README.md, « Signature »."
+          exit 1
+      # Anyone could take it from a public repository.
+      - if: inputs.give && github.event.repository.private
+        run: |
+          [ -f app/android/app/shared.keystore ] || { echo "::error::Le cache est vide : la clé est déjà dans le secret SIGNING_KEY."; exit 1; }
           base64 -w 0 app/android/app/shared.keystore > SIGNING_KEY.txt
           cat >> "$GITHUB_STEP_SUMMARY" <<'END'
           1. Téléchargez **cle-de-signature** ci-dessous, et ouvrez `SIGNING_KEY.txt`.
@@ -22,6 +31,6 @@ jobs:
           3. Dans *Settings › Secrets and variables › Actions*, **New repository secret** : nom `SIGNING_KEY`, valeur ce que vous avez copié.
           4. Gardez aussi ce fichier en lieu sûr. Sans cette clé, l'app installée ne pourrait plus être mise à jour.
           END
-      - if: github.event_name == 'workflow_dispatch' && github.event.repository.private
+      - if: inputs.give && github.event.repository.private
         uses: actions/upload-artifact@v4
         with: { name: cle-de-signature, path: SIGNING_KEY.txt, retention-days: 1 }

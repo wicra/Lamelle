@@ -233,7 +233,7 @@ class _KeyDialogState extends State<_KeyDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Le dépôt de l’app est privé : GitHub ne montre ses versions qu’avec un jeton. Créez-en un pour le seul dépôt « MobileSlicer », avec le '
+            'Le dépôt de l’app est privé : GitHub ne montre ses versions qu’avec un jeton. Créez-en un pour le seul dépôt « $appName », avec le '
             'droit « Contents : Read-only », et collez-le ici. Il reste sur ce téléphone.',
           ),
           TextButton.icon(

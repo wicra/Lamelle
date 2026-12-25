@@ -79,7 +79,7 @@ jobs:
       - if: steps.key.outputs.given != 'true'
         uses: actions/cache/restore@v4
         with: { path: app/android/app/shared.keystore, key: apk-debug-key-v1 }
-      - if: github.repository == 'wicra/MobileSlicer'
+      - if: github.repository_id == '1510678191' # not in a copy of the project, which has a key of its own
         run: |
           keytool -list -keystore android/app/shared.keystore -storepass android | grep SHA-256 | tee key.txt
           grep -qF "$(cat android/app/certificate.sha256)" key.txt || {
@@ -168,3 +168,6 @@ jobs:
           git fetch -q --depth=1 origin "$GITHUB_SHA"
           if git diff --quiet "$target" "$GITHUB_SHA" -- engine app ':!app/integration_test' CHANGELOG.md; then target="$GITHUB_SHA"; fi
           gh release create "v$version" "Lamelle-$version.apk" --target "$target" --title "Lamelle $version" --notes-file notes.md
+          # The installed apps look for it there.
+          home="$(sed -n "s#.*static const home = '/\(.*\)';#\1#p" app/lib/update/source.dart)"
+          [ "$(gh api "$home/releases/latest" --jq .tag_name)" = "v$version" ]

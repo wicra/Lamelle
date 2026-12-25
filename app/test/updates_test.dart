@@ -204,6 +204,13 @@ void main() {
     expect(open().key, 'github_pat_secret');
   });
 
+  test('the repository may change its name', () async {
+    github.token = 'github_pat_secret';
+    final release = await GitHubReleases(api: github.address, repository: FakeGitHub.formerly, token: 'github_pat_secret').latest();
+    expect([release.version, github.leaks], ['0.11.0', 0]);
+    expect(github.asked, ['${FakeGitHub.formerly}/releases/latest', '${GitHubReleases.home}/releases/latest']);
+  });
+
   test('what may go wrong with GitHub is said clearly', () async {
     final updates = open();
     for (final (code, words) in [(403, 'trop de demandes'), (429, 'trop de demandes'), (503, 'HTTP 503')]) {

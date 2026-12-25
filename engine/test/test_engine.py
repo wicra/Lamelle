@@ -2184,7 +2184,7 @@ class Gcode(unittest.TestCase):
             start = time.time()
             engine.cancel()
             thread.join(20)
-            self.assertLess(time.time() - start, 2)
+            self.assertLess(time.time() - start, 10)  # one picture may be drawn meanwhile, slowly without a graphics chip
             return errors
 
         self.assertEqual(stop(lambda now, most: now >= 20), ["canceled"])
