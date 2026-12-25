@@ -43,7 +43,8 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/cut.cpp` | Cutting an object: any direction, tenons, pins, clips, dovetail. |
 | `src/ranges.cpp`, `src/ears.cpp` | Settings between two heights of an object. Brim ears. |
 | `src/paint.cpp` | Painting supports, seam, colours and fuzzy skin with the finger. |
-| `src/text.cpp` | Text raised from an object or carved into it. |
+| `src/emboss.cpp`, `fonts/` | Texts and drawings on an object, raised, carved or level: outlines, projection on the surface, place under the finger. |
+| `src/gcode_file.cpp` | A G-code made elsewhere, on a plate of its own: who made it and for what, its layers, its time. It translates the comments of the other slicers for the reader of the desktop. |
 | `src/calibration.cpp` | Test prints that tune a filament. |
 | `src/tower.cpp` | Size and place of the prime tower before slicing. |
 | `src/slicing.cpp`, `src/preview.cpp` | Slicing, statistics, thumbnails, layer preview. |
@@ -52,6 +53,14 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/gui/` | Stands in for wxWidgets so that `ConfigManipulation.cpp` of the desktop compiles unchanged. |
 | `src/desktop_only.cpp`, `shims/` | Replace OpenVDB, OpenSSL... and the headers of OpenCASCADE where they are not needed. |
 | `patches/` | Applied to a copy in the build folder. The upstream sources are never modified. |
+
+What the patches correct:
+
+- `cut-surface.patch`: a corner of a letter exactly on a corner of the model stopped the program.
+- `libvgcode-es.patch`: the preview of the layers with OpenGL ES. Numbers read with their full precision, the last row of a full texture
+  that was lost, the small shift that keeps two lines from fighting for the same depth, and colour scales that stayed those of the
+  former slicing.
+- `gcode-processor.patch`: the pressure advance of a printer that never sets it was whatever the memory held.
 | `scripts/extract-ui.py` | Reads the pages and groups of settings out of `Tab.cpp`, so the app shows them in the same order. |
 
 ## Upgrade ElegooSlicer

@@ -45,7 +45,7 @@ class StartCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(6, 6, 6, 10),
           child: Text(
-            modelFormats,
+            '$modelFormats, G-code',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12.5, color: context.colors.onSurfaceVariant),
           ),

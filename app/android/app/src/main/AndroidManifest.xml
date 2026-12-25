@@ -19,7 +19,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="Strate"
+        android:label="Lamelle"
         android:largeHeap="true">
         <activity
             android:name=".MainActivity"
@@ -35,7 +35,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- "Open with": few apps give a precise type to 3D files. -->
-            <intent-filter android:label="Strate">
+            <intent-filter android:label="Lamelle">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -48,9 +48,12 @@
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/step" />
+                <data android:mimeType="text/x.gcode" />
+                <data android:mimeType="text/x-gcode" />
+                <data android:mimeType="application/x-gcode" />
                 <data android:mimeType="image/svg+xml" />
             </intent-filter>
-            <intent-filter android:label="Strate">
+            <intent-filter android:label="Lamelle">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -63,6 +66,9 @@
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/json" />
                 <data android:mimeType="application/step" />
+                <data android:mimeType="text/x.gcode" />
+                <data android:mimeType="text/x-gcode" />
+                <data android:mimeType="application/x-gcode" />
                 <data android:mimeType="image/svg+xml" />
             </intent-filter>
         </activity>

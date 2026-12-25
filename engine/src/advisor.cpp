@@ -505,7 +505,7 @@ json Engine::try_plan(const json &plan)
         write_png(view.thumbnail(480, 360, &shot), picture);
     });
 
-    json   reply   = summarize(result, run.notes());
+    json   reply   = summarize(result, config, run.notes());
     double support = 0., contact = 0.;
     size_t layers  = 0;
     for (const json &filament : reply["filaments"]) support += filament["support"].get<double>();

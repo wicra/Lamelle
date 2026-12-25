@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Up to Android 11. printers.json holds the keys of the printers and of Home Assistant, updates.json that of GitHub. -->
+<!-- Up to Android 11. The same as in data_extraction_rules.xml. -->
 <full-backup-content>
     <exclude domain="file" path="printers.json" />
     <exclude domain="file" path="printers.json.new" />
     <exclude domain="file" path="updates.json" />
     <exclude domain="file" path="updates.json.new" />
+    <exclude domain="file" path="engine" />
+    <exclude domain="file" path="engine.stamp" />
+    <exclude domain="file" path="gcode" />
 </full-backup-content>

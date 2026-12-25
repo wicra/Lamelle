@@ -2,11 +2,24 @@
 
 ## À venir
 
+**L'app s'appelle maintenant Lamelle**
+- Un nouveau nom et un nouveau logo. C'est la même app : elle se met à jour toute seule, avec vos projets, vos réglages et vos imprimantes.
+
+**Ouvrir un G-code**
+- Un fichier déjà découpé s'ouvre comme un objet : ses couches se voient, avec le temps, la matière et les filaments, puis il part vers l'imprimante. ElegooSlicer, OrcaSlicer, Bambu Studio, PrusaSlicer, Cura, Simplify3D, ideaMaker.
+- Aussi les plateaux déjà découpés d'un fichier `.gcode.3mf`. Chaque G-code a son plateau, à côté des autres.
+- L'app demande votre accord quand le fichier est fait pour une autre imprimante ou une autre buse.
+
 **Textes et logos sur les objets**
 - Un texte s'écrit directement sur l'objet : il suit le clavier, puis le doigt. En relief, gravé, ou à fleur dans une autre couleur.
 - À plat, le long d'une surface, tout autour d'un vase, ou lettre par lettre. Onze polices, et les vôtres.
 - Un dessin SVG se pose de la même façon. Un texte ou un logo peut aussi former un objet à lui seul.
 - Tout reste modifiable, ici comme sur le PC. L'app prévient quand un trait est trop fin pour la buse, ou quand un texte dépasse de l'objet.
+
+**Corrigé**
+- Après une nouvelle découpe, les couleurs de l'aperçu (vitesse, temps de couche…) suivaient l'échelle de la découpe d'avant.
+- Un avertissement sur la température du plateau revenait à chaque impression en PLA. C'est maintenant un simple conseil, et seulement pour une imprimante fermée.
+- La sauvegarde d'Android pouvait dépasser sa limite et ne rien garder. Vos projets y ont maintenant toute la place.
 
 ## 0.10.0
 

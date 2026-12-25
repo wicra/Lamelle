@@ -19,6 +19,7 @@ namespace fs = boost::filesystem;
 namespace sc {
 namespace {
 constexpr size_t MAX_UNDO          = 30;
+// In the projects. The app was once called Strate: the name of a key must never change.
 constexpr char   CALIBRATION_KEY[] = "StrateCalibration";
 
 const char *instance_state(ModelInstanceEPrintVolumeState state)
@@ -681,10 +682,10 @@ json Engine::add_file(const json &args)
     size_t first = 0; // the plate where the user will look
     for (Part &part : parts) {
         if (parts.size() > 1) { // each on its own, after the others
-            const Plate &last = m_plates.back();
-            if (first != 0 || last.locked || !last.name.empty() || !last.config.empty() || !model_of(m_plates.size() - 1).objects.empty()) add_plate(m_plates.size());
+            if (first != 0 || !blank(m_plates.size() - 1)) add_plate(m_plates.size());
             show_plate(m_plates.size() - 1);
-        }
+        } else
+            leave_file();
         touch(shown());
         const bool alone = m_model.objects.empty();
         if (alone && is_3mf) {
@@ -820,21 +821,25 @@ void Engine::set_own_option(ModelConfig &target, const std::string &key, const j
     target.assign_config(std::move(config));
 }
 
-// All the plates side by side, as the desktop has them.
+// All the plates side by side, as the desktop has them. Those with a G-code are not in a project: it is a file of its own.
 void Engine::save_project(const std::string &path)
 {
+    std::vector<size_t> kept;
+    for (size_t i = 0; i < m_plates.size(); ++i)
+        if (!m_plates[i].file) kept.push_back(i);
+    if (kept.empty()) throw UserError("only-gcode");
     update_volume_states();
     place_tower_inside();
-    const PlateGrid              grid(BoundingBoxf(m_volume.printable_area()), int(m_plates.size()));
+    const PlateGrid              grid(BoundingBoxf(m_volume.printable_area()), int(kept.size()));
     DynamicPrintConfig           config = m_presets->full_config_secure();
     auto                         tower_x = new ConfigOptionFloats(), tower_y = new ConfigOptionFloats();
     Model                        all;
-    std::vector<PlateData>       plates(m_plates.size());
+    std::vector<PlateData>       plates(kept.size());
     std::vector<ThumbnailData *> pictures;
     json                         beside = json::array(), tests = json::array();
-    for (size_t p = 0; p < m_plates.size(); ++p) {
-        const Plate &plate = m_plates[p];
-        const Model &model = model_of(p);
+    for (size_t p = 0; p < kept.size(); ++p) {
+        const Plate &plate = m_plates[kept[p]];
+        const Model &model = model_of(kept[p]);
         plates[p].plate_index = int(p);
         plates[p].plate_name  = plate.name;
         plates[p].locked      = plate.locked;
@@ -848,7 +853,7 @@ void Engine::save_project(const std::string &path)
                 ModelInstance *instance = object->instances[size_t(i)];
                 plates[p].objects_and_instances.emplace_back(o, i);
                 Vec3d to = grid.origin(int(p));
-                if (m_plates.size() > 1 && instance->print_volume_state != ModelInstancePVS_Inside) {
+                if (kept.size() > 1 && instance->print_volume_state != ModelInstancePVS_Inside) {
                     const Vec3d center = source->instance_bounding_box(size_t(i)).center();
                     to                 = grid.origin(int(p), center);
                     if (grid.plate_at(center + to) != int(p)) beside.push_back({o, i, p});
@@ -862,7 +867,7 @@ void Engine::save_project(const std::string &path)
             tests.push_back(*test);
             tests.back()["plate"] = p;
         }
-        pictures.push_back(&picture_of(p).image);
+        pictures.push_back(&picture_of(kept[p]).image);
         if (pictures.back()->is_valid()) plates[p].plate_thumbnail.set(1, 1); // only tells the writer to name the file of the picture
     }
     config.set_key_value("wipe_tower_x", tower_x);
@@ -899,9 +904,9 @@ Engine::Method Engine::edit(const char *name, std::function<void(const json &)> 
             throw;
         }
         if ((also & ONLY_PLATES) == 0) touch(shown());
-        // more: goes on with the last one, as when typing. They are undone together.
+        // more: goes on with the last one, as when typing. They are undone together. restore: as it was the last time, nothing is to be undone.
         if (args.value("more", false) && !m_undo.empty() && m_undo.back().name == name) m_redo.clear();
-        else remember(std::move(before));
+        else if (!args.value("restore", false)) remember(std::move(before));
         forget_results();
         json result = scene();
         if ((also & (ALSO_PRINT | ALSO_FILAMENTS)) != 0) result["presets"] = true;
@@ -950,7 +955,10 @@ void Engine::register_model()
         }
     });
     m_methods["clear"]      = edit("Delete all", [this](const json &) { start_over(); }, ONLY_PLATES);
-    m_methods["layer.code"] = edit("Layer", [this](const json &a) { set_layer_code(a); });
+    m_methods["layer.code"] = edit("Layer", [this](const json &a) {
+        if (shown().file) throw UserError("gcode-plate");
+        set_layer_code(a);
+    });
     m_methods["rename"] = edit("Rename", [this](const json &a) {
         if (a.contains("volume")) volume_by_id(a["volume"].get<size_t>())->name = a.at("name").get<std::string>();
         else object_by_id(a.at("object").get<size_t>())->name = a.at("name").get<std::string>();

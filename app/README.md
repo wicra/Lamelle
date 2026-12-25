@@ -1,4 +1,4 @@
-# Strate: a slicer on the phone
+# Lamelle: a slicer on the phone
 
 A complete slicer for Elegoo printers that runs entirely on the phone: no server, no account, nothing sent to the
 Internet. It uses ElegooSlicer's own engine ([`../engine`](../engine/README.md)), so it produces the same G-code.

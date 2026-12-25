@@ -1,6 +1,6 @@
 # AGENTS.md: guide for AI coding agents
 
-Strate: a slicer for Elegoo printers that works entirely on the phone, without a server.
+Lamelle: a slicer for Elegoo printers that works entirely on the phone, without a server.
 
 - `engine/` is ElegooSlicer's libslic3r without its windows, plus the 3D view, behind a small C API. Read `engine/README.md`.
   Never modify the upstream sources: patch the copies (`engine/patches/`). `SameAsDesktop` in `engine/test/test_engine.py`

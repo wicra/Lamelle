@@ -101,6 +101,8 @@ public:
     Shot capture();
     // Another scene, that only thumbnails will show. What it shares with the one on the screen is not computed again.
     Shot prepare(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette);
+    // The layers of the preview in the colours of their filaments, as a thumbnail. box: of what is to be seen.
+    ThumbnailData layers_picture(const BoundingBoxf3 &box, int width, int height);
 
     // ---- content
     void set_bed(const BuildVolume &volume, const std::string &model_file, const std::string &texture_file);

@@ -76,7 +76,12 @@ class PlateChoice extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontWeight: FontWeight.w600),
                             ),
-                            Text(p.objects > 1 ? '${p.objects} objets' : '1 objet', style: TextStyle(fontSize: 12.5, color: context.colors.onSurfaceVariant)),
+                            Text(
+                              p.gcode != null ? 'G-code, déjà découpé' : '${p.objects} objet${p.objects > 1 ? 's' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12.5, color: context.colors.onSurfaceVariant),
+                            ),
                           ],
                         ),
                       ),
@@ -91,7 +96,7 @@ class PlateChoice extends StatelessWidget {
   );
 }
 
-/// Which models of an archive to put on the plate: all of them, unless the user takes some away.
+/// Which files of an archive to put on the plates: all of them, unless the user takes some away.
 class ModelsChoice extends StatefulWidget {
   const ModelsChoice({super.key, required this.name, required this.models});
 
@@ -107,7 +112,7 @@ class _ModelsChoiceState extends State<ModelsChoice> {
 
   @override
   Widget build(BuildContext context) {
-    final all = _chosen.length == widget.models.length;
+    final all = _chosen.length == widget.models.length, only = widget.models.every((m) => m.kind == 'model');
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -120,8 +125,11 @@ class _ModelsChoiceState extends State<ModelsChoice> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Quels modèles ajouter ?', style: context.texts.titleLarge),
-                    Text('${widget.name} contient ${widget.models.length} modèles.', style: TextStyle(color: context.colors.onSurfaceVariant)),
+                    Text(only ? 'Quels modèles ajouter ?' : 'Que faut-il ouvrir ?', style: context.texts.titleLarge),
+                    Text(
+                      '${widget.name} contient ${widget.models.length} ${only ? 'modèles' : 'fichiers'}.',
+                      style: TextStyle(color: context.colors.onSurfaceVariant),
+                    ),
                   ],
                 ),
               ),

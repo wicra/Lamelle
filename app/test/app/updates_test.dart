@@ -52,7 +52,7 @@ void main() {
     final studio = phone.studio;
     await studio.updates.begin();
     await phone.wait(600);
-    expect(find.text('Strate 0.11.0 est prête.'), findsOneWidget); // on the card of the empty plate
+    expect(find.text('Lamelle 0.11.0 est prête.'), findsOneWidget); // on the card of the empty plate
     expect(find.byType(SnackBar), findsNothing);
     await phone.shoot('150-update-ready');
     await phone.add('Cube');
@@ -145,7 +145,7 @@ void main() {
     await studio.updates.begin();
     await phone.wait(600);
     await phone.shoot('161-updated');
-    expect(find.text('Strate 0.10.0 est installée.'), findsOneWidget);
+    expect(find.text('Lamelle 0.10.0 est installée.'), findsOneWidget);
     await phone.tap('Nouveautés');
     await phone.until(() => find.text('Ce que la version 0.10.0 a apporté').evaluate().isNotEmpty);
     expect(find.text('L’app est à jour'), findsOneWidget);

@@ -1,0 +1,14 @@
+The reader of G-code: without a command for it, the pressure advance of the preview was whatever was in memory.
+
+diff --git a/GCodeProcessor.cpp b/GCodeProcessor.cpp
+index 618dbe2..f064645 100644
+--- a/GCodeProcessor.cpp
++++ b/GCodeProcessor.cpp
+@@ -2535,6 +2535,7 @@ void GCodeProcessor::reset()
+     m_travel_dist = 0.0f;
+     m_fan_speed = 0.0f;
+     m_z_offset = 0.0f;
++    m_pressure_advance = 0.0f; // Mobile: the preview showed what was in memory
+ 
+     m_extrusion_role = erNone;
+ 

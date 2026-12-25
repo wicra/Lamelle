@@ -223,18 +223,25 @@ View::Shot View::prepare(std::vector<SceneVolume> volumes, std::vector<ColorRGBA
     return shot;
 }
 
-// Same angle and framing as the desktop: seen from the front right corner, on a transparent background.
+// Same angle and framing as the desktop: seen from the front right corner.
+static void aim(Camera &camera, const BoundingBoxf3 &box, int width, int height)
+{
+    camera.width     = width;
+    camera.height    = height;
+    camera.azimuth   = -45.;
+    camera.elevation = 35.;
+    camera.frame(box, 1.08);
+    camera.reach = std::max(10., box.size().norm() * 2.);
+}
+
+// On a transparent background.
 ThumbnailData View::thumbnail(int width, int height, const Shot *given)
 {
     const Shot shot = given == nullptr ? capture() : *given;
 
     Frame frame;
-    frame.thumbnail        = true;
-    frame.bed              = false;
-    frame.camera.width     = width;
-    frame.camera.height    = height;
-    frame.camera.azimuth   = -45.;
-    frame.camera.elevation = 35.;
+    frame.thumbnail = true;
+    frame.bed       = false;
     BoundingBoxf3 box;
     for (const Volume &volume : shot.volumes) {
         const SceneVolume &source = volume.source;
@@ -269,11 +276,40 @@ ThumbnailData View::thumbnail(int width, int height, const Shot *given)
     }
     ThumbnailData data;
     if (!box.defined) return data;
-    frame.camera.frame(box, 1.08);
-    frame.camera.reach = std::max(10., box.size().norm() * 2.);
+    aim(frame.camera, box, width, height);
     try {
         on_gl([&](Renderer &renderer) {
             const std::vector<uint8_t> pixels = renderer.draw_offscreen(frame, width, height);
+            data.set(unsigned(width), unsigned(height));
+            data.pixels.assign(pixels.begin(), pixels.end());
+        });
+    } catch (const std::exception &) {
+        data.reset();
+    }
+    return data;
+}
+
+ThumbnailData View::layers_picture(const BoundingBoxf3 &box, int width, int height)
+{
+    ThumbnailData data;
+    if (!box.defined) return data;
+    Frame frame;
+    frame.thumbnail = frame.gcode = true;
+    frame.bed                     = false;
+    aim(frame.camera, box, width, height);
+    try {
+        on_gl([&](Renderer &renderer) {
+            libvgcode::Viewer &viewer = renderer.viewer();
+            if (viewer.get_layers_count() == 0) return;
+            // Nor what the printer draws beside to clean its nozzle.
+            const auto apart = libvgcode::EGCodeExtrusionRole::Custom;
+            const auto type  = viewer.get_view_type();
+            const bool shown = viewer.is_extrusion_role_visible(apart);
+            if (shown) viewer.toggle_extrusion_role_visibility(apart);
+            viewer.set_view_type(libvgcode::EViewType::ColorPrint);
+            const std::vector<uint8_t> pixels = renderer.draw_offscreen(frame, width, height);
+            viewer.set_view_type(type);
+            if (shown) viewer.toggle_extrusion_role_visibility(apart);
             data.set(unsigned(width), unsigned(height));
             data.pixels.assign(pixels.begin(), pixels.end());
         });

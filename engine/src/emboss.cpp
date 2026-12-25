@@ -579,6 +579,7 @@ void Engine::emboss(const json &a)
     ModelVolume *volume   = old;
     if (volume == nullptr) {
         if (object == nullptr) {
+            leave_file();
             object       = m_model.add_object();
             object->config.set("extruder", given("extruder") ? std::max(1, a["extruder"].get<int>()) : 1);
         }

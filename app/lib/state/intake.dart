@@ -8,6 +8,9 @@ import 'studio.dart';
 /// What the app can put on the plate.
 const modelFormats = 'STL, STEP, 3MF, OBJ, AMF, SVG';
 
+/// What it opens to look at and to print, already sliced. The binary one is there to be explained.
+final gcodeFile = RegExp(r'\.(gcode|gco|g|bgcode)$', caseSensitive: false);
+
 /// What only the user can tell about the files being opened. The home screen asks.
 abstract interface class FileQuestions {
   /// Its index in the file, or -1 for all of them. Null gives up.
@@ -42,8 +45,8 @@ class Intake {
     final models = <PickedFile>[], profiles = <PickedFile>[], unknown = <String>[];
     await _cleared();
     for (var file in files) {
-      if (![_models, _bundles, _archives].any((kind) => kind.hasMatch(file.name))) file = await _recognised(file);
-      if (_models.hasMatch(file.name)) {
+      if (![_models, gcodeFile, _bundles, _archives].any((kind) => kind.hasMatch(file.name))) file = await _recognised(file);
+      if (_models.hasMatch(file.name) || gcodeFile.hasMatch(file.name)) {
         models.add(file);
       } else if (_bundles.hasMatch(file.name)) {
         profiles.add(file);
@@ -53,7 +56,7 @@ class Intake {
         if (found.profiles) profiles.add(file);
         if (found.empty) unknown.add('« ${file.name} » ne contient ni modèle ni profil.');
       } else {
-        unknown.add('« ${file.name} » : format inconnu. L’app ouvre les fichiers $modelFormats, ZIP, et les profils d’ElegooSlicer.');
+        unknown.add('« ${file.name} » : format inconnu. L’app ouvre les fichiers $modelFormats, G-code, ZIP, et les profils d’ElegooSlicer.');
       }
     }
     if (unknown.isNotEmpty) studio.notify(unknown.join('\n'), error: true);
@@ -76,6 +79,8 @@ class Intake {
       _ when text.startsWith('PK') => 'zip',
       _ when text.startsWith('ISO-10303-21') => 'step',
       _ when text.startsWith('{') => 'json',
+      _ when text.startsWith('GCDE') => 'bgcode',
+      _ when RegExp(r'^(;|[GM]\d+\b)').hasMatch(text) => 'gcode',
       _ when text.contains('<svg') => 'svg',
       _ when text.contains('<amf') => 'amf',
       _ when binaryStl() || text.startsWith('solid') && text.contains('facet') => 'stl',
@@ -96,7 +101,7 @@ class Intake {
       return (models: [(path: copy.path, name: name)], profiles: false, empty: false);
     }
     final all = [for (final f in reply['files'] as List) ArchiveFile(f as Json)];
-    final models = [...all.where((f) => f.model)], profiles = all.length > models.length;
+    final models = [...all.where((f) => f.goesOnPlate)], profiles = all.length > models.length;
     var chosen = models;
     if (models.length > 1) chosen = await studio.ask(() async => await questions?.whichModels(file.name, models) ?? const []);
     if (chosen.isEmpty) return (models: const <PickedFile>[], profiles: profiles, empty: all.isEmpty);

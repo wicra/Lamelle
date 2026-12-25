@@ -50,14 +50,14 @@ class FakeGitHub {
     'published_at': '2027-01-03T09:30:00Z',
     'assets': [
       {'name': 'sommes.txt', 'size': 80, 'url': '$address$_repository/releases/assets/1', 'digest': null},
-      {'name': 'Strate-$version.apk', 'size': file.length, 'url': '$address$_repository/releases/assets/2', 'digest': 'sha256:${sha256.convert(file)}'},
+      {'name': 'Lamelle-$version.apk', 'size': file.length, 'url': '$address$_repository/releases/assets/2', 'digest': 'sha256:${sha256.convert(file)}'},
     ],
   };
 
   Future<void> _answer(HttpRequest request) async {
     final path = request.uri.path, response = request.response;
     asked.add(path);
-    if (request.headers.value('user-agent') != 'Strate') leaks++;
+    if (request.headers.value('user-agent') != 'Lamelle') leaks++;
     final known = token == null || request.headers.value('authorization') == 'Bearer $token';
     if (refusal != null || !known) {
       response.statusCode = refusal ?? (request.headers.value('authorization') == null ? 404 : 401);

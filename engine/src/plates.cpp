@@ -17,7 +17,6 @@ namespace fs = boost::filesystem;
 namespace sc {
 namespace {
 constexpr size_t MAX_PLATES = 36; // PartPlateList::MAX_PLATES_COUNT
-constexpr int    PICTURE    = 512;
 
 // The gap between two plates of the desktop, as a part of their size: LOGICAL_PART_PLATE_GAP in PartPlate.cpp.
 constexpr double PLATE_GAP = 1. / 5.;
@@ -108,12 +107,16 @@ int PlateGrid::plate_at(const Vec3d &point) const
     return column < 0 || column >= across || row < 0 || plate >= count ? -1 : plate;
 }
 
-// The plates of a 3MF file that hold something: [{index, name, objects, picture?}]. Quick: the models are not read.
+// The plates of a 3MF file that hold something: [{index, name, objects, picture?, gcode?}]. Quick: the models are not read.
+// gcode: the plate has no objects but is already sliced. The number of the file in the archive, for zip.extract.
 json file_plates(const std::string &path, const std::string &folder)
 {
     json    plates = json::array();
     Archive archive(path);
     if (!archive) return plates;
+    std::map<std::string, unsigned> sliced;
+    for (const Archive::Entry &entry : archive.files())
+        if (boost::iends_with(entry.path, ".gcode")) sliced[entry.path] = entry.index;
     const std::string settings = archive.text("Metadata/model_settings.config");
     if (settings.empty()) return plates;
     boost::property_tree::ptree tree;
@@ -127,7 +130,7 @@ json file_plates(const std::string &path, const std::string &folder)
     for (const auto &[tag, plate] : tree.get_child("config")) {
         if (tag != "plate") continue;
         int         index = 0, objects = 0;
-        std::string name, picture;
+        std::string name, picture, gcode;
         for (const auto &[kind, item] : plate) {
             if (kind == "model_instance") ++objects;
             if (kind != "metadata") continue;
@@ -135,9 +138,12 @@ json file_plates(const std::string &path, const std::string &folder)
             if (key == "plater_id") index = std::atoi(value.c_str()) - 1;
             else if (key == "plater_name") name = value;
             else if (key == "thumbnail_file") picture = value;
+            else if (key == "gcode_file") gcode = boost::trim_left_copy_if(value, boost::is_any_of("/"));
         }
-        if (objects == 0 || index < 0) continue;
+        const auto file = objects == 0 ? sliced.find(gcode) : sliced.end();
+        if ((objects == 0 && file == sliced.end()) || index < 0) continue;
         json found = {{"index", index}, {"name", name}, {"objects", objects}};
+        if (file != sliced.end()) found["gcode"] = file->second;
         if (const std::string image = picture.empty() || folder.empty() ? std::string() : archive.text(picture); !image.empty()) {
             const std::string target = folder + "/plate-" + std::to_string(index) + ".png";
             fs::ofstream(target, std::ios::binary | std::ios::trunc).write(image.data(), std::streamsize(image.size()));
@@ -242,8 +248,14 @@ size_t Engine::plate_of(const json &args) const
 bool Engine::empty_project() const
 {
     for (size_t i = 0; i < m_plates.size(); ++i)
-        if (!model_of(i).objects.empty()) return false;
+        if (m_plates[i].file || !model_of(i).objects.empty()) return false;
     return true;
+}
+
+bool Engine::blank(size_t index) const
+{
+    const Plate &plate = m_plates[index];
+    return !plate.file && !plate.locked && plate.name.empty() && plate.config.empty() && model_of(index).objects.empty();
 }
 
 void Engine::show_plate(size_t plate)
@@ -295,6 +307,7 @@ void Engine::duplicate_plate(size_t plate)
     Plate &source = m_plates[plate], &added = m_plates[plate + 1];
     added.config = source.config;
     added.tower  = source.tower;
+    added.file   = source.file;
     added.model  = std::make_shared<const Model>(std::move(copy));
 }
 
@@ -385,6 +398,7 @@ void Engine::arrange_on(std::vector<size_t> plates, bool rotate, double distance
 void Engine::move_to_plate(const std::vector<ModelInstance *> &instances, std::optional<size_t> plate)
 {
     if (instances.empty() || plate == m_plate) return;
+    if (plate && m_plates[*plate].file) throw UserError("gcode-plate");
     const size_t here  = shown().id;
     Model        moved = take_away(instances);
     if (!plate) {
@@ -409,7 +423,7 @@ void Engine::arrange_all(bool rotate, double distance)
     const size_t        here = shown().id;
     std::vector<size_t> plates;
     for (const Plate &plate : m_plates)
-        if (!plate.locked && plate.config.empty()) plates.push_back(plate.id);
+        if (!plate.locked && plate.config.empty() && !plate.file) plates.push_back(plate.id);
     if (plates.empty()) throw UserError("locked-plate");
 
     std::vector<Model> taken;
@@ -447,6 +461,7 @@ DynamicPrintConfig Engine::plate_config() const
 void Engine::set_plate_option(size_t index, const std::string &key, const json &value)
 {
     if (!of_plate(key) || key == OTHER_LAYERS_COUNT) throw UserError("Unknown option: " + key);
+    if (m_plates[index].file) throw UserError("gcode-plate");
     const int           count  = int(m_presets->filament_presets.size());
     DynamicPrintConfig &config = m_plates[index].config;
     if (key == OTHER_LAYERS) {
@@ -509,7 +524,7 @@ void Engine::follow_filaments(DynamicPrintConfig &plate, int count, int gone) co
 
 // ---- What the app shows of them ----------------------------------------------------------------
 
-// [{id, name, objects, locked, config, result: null, or {fresh, time, grams}}]
+// [{id, name, objects, locked, config, file: the name of a G-code or null, result: null, or {fresh, time, grams}}]
 json Engine::plates_state() const
 {
     json              list   = json::array();
@@ -518,9 +533,11 @@ json Engine::plates_state() const
         const Plate &plate   = m_plates[i];
         size_t       objects = 0;
         for (const ModelObject *object : model_of(i).objects) objects += object->instances.size();
-        json item = {{"id", plate.id}, {"name", plate.name}, {"objects", objects}, {"locked", plate.locked}, {"config", own_settings(plate.config)}, {"result", nullptr}};
+        json item = {{"id", plate.id}, {"name", plate.name}, {"objects", objects}, {"locked", plate.locked}, {"config", own_settings(plate.config)},
+                     {"file", nullptr}, {"result", nullptr}};
+        if (plate.file) item["file"] = {{"name", plate.file->summary["name"]}, {"path", plate.file->gcode_path}};
         if (const auto result = result_of(i))
-            item["result"] = {{"fresh", result->revision == plate.revision && result->settings == settings_stamp(i, common)},
+            item["result"] = {{"fresh", plate.file || (result->revision == plate.revision && result->settings == settings_stamp(i, common))},
                               {"time", result->summary["time"]}, {"grams", result->summary["grams"]}};
         list.push_back(std::move(item));
     }
@@ -534,7 +551,7 @@ Engine::Picture &Engine::picture_of(size_t index)
     std::vector<ColorRGBA> colors  = palette();
     if (picture.revision != plate.revision || picture.palette != colors) {
         const View::Shot shot = view.prepare(scene_volumes(model_of(index)), colors);
-        picture               = {plate.revision, colors, view.thumbnail(PICTURE, PICTURE, &shot), {}};
+        picture               = {plate.revision, colors, view.thumbnail(PLATE_PICTURE, PLATE_PICTURE, &shot), {}};
     }
     return picture;
 }
@@ -546,6 +563,10 @@ json Engine::plate_pictures(const std::string &folder)
     json                  paths = json::array();
     std::set<std::string> kept;
     for (size_t i = 0; i < m_plates.size(); ++i) {
+        if (m_plates[i].file) {
+            paths.push_back(m_plates[i].file->picture);
+            continue;
+        }
         Picture &picture = picture_of(i);
         if (picture.path.empty() && picture.image.is_valid()) {
             const std::string path = folder + "/plate-" + std::to_string(++m_pictures_made) + ".png";

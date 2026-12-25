@@ -60,6 +60,7 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
     register_emboss();
     register_paint();
     register_slicing();
+    register_gcode();
     register_advisor();
     register_preview();
     m_methods["version"] = [](const json &) { return json({{"engine", SLIC3R_VERSION}, {"name", SLIC3R_APP_NAME}}); };
@@ -85,6 +86,8 @@ Engine::~Engine()
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     end_paint(false);
     view.stop();
+    for (const Plate &plate : m_plates)
+        if (plate.file && plate.file->lasting) plate.file->gcode_path.clear();
 }
 
 json Engine::call(const std::string &method, const json &args)
@@ -106,6 +109,7 @@ int Engine::progress(std::string &text) const
 void Engine::cancel()
 {
     std::lock_guard<std::mutex> lock(m_status_mutex);
+    m_stop = true;
     if (m_running != nullptr) m_running->cancel();
 }
 } // namespace sc

@@ -22,7 +22,7 @@ class GitHub(BaseHTTPRequestHandler):
         # As the phone sees this computer.
         address = f"http://10.0.2.2:{self.server.server_port}"
         if self.path.endswith("/releases/latest"):
-            file = {"name": "Strate-99.0.0.apk", "size": len(FILE), "url": f"{address}/file", "digest": "sha256:" + hashlib.sha256(FILE).hexdigest()}
+            file = {"name": "Lamelle-99.0.0.apk", "size": len(FILE), "url": f"{address}/file", "digest": "sha256:" + hashlib.sha256(FILE).hexdigest()}
             release = {"tag_name": "v99.0.0", "body": "- Une version d'essai.", "published_at": "2099-01-01T00:00:00Z", "assets": [file]}
             content = json.dumps(release).encode()
         elif self.path == "/file":

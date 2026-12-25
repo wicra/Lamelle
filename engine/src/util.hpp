@@ -25,8 +25,9 @@ Transform3d             place_of(const ModelVolume &volume); // of a text or a d
 std::string             checked_name(std::string name); // for a file
 // preview.cpp
 bool                    write_png(const ThumbnailData &image, const std::string &path);
-// plates.cpp
+// plates.cpp (the app was once called Strate: the name of a key must never change)
 constexpr char          BESIDE_KEY[] = "StratePlates"; // in a project: [object, copy, plate] of what lies beside its plate
+constexpr int           PLATE_PICTURE = 512; // pixels
 json                    file_plates(const std::string &path, const std::string &folder);
 std::vector<Model>      split_plates(const Model &model, const PlateDataPtrs &plates, const DynamicPrintConfig &config);
 DynamicPrintConfig      plate_settings(const PlateData &plate);

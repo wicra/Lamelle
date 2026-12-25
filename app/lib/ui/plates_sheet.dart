@@ -261,7 +261,7 @@ class _PlateDestinationState extends State<PlateDestination> with _Pictures {
             gridDelegate: _grid(context),
             children: [
               for (final (i, plate) in studio.plates.all.indexed)
-                if (i != studio.scene.plate) _PlateCard(index: i, picture: _pictures[plate.id], onTap: () => Navigator.pop(context, i)),
+                if (i != studio.scene.plate && plate.file == null) _PlateCard(index: i, picture: _pictures[plate.id], onTap: () => Navigator.pop(context, i)),
               _NewPlate(text: 'Un nouveau plateau', onTap: () => Navigator.pop(context, -1)),
             ],
           ),
@@ -361,7 +361,9 @@ class _PlateCard extends StatelessWidget {
                             if (fresh && !working)
                               Padding(
                                 padding: const EdgeInsets.only(right: 4),
-                                child: Icon(Icons.check_circle, size: 14, color: context.colors.tertiary, semanticLabel: 'découpé'),
+                                child: plate.file != null
+                                    ? Icon(Icons.description_outlined, size: 14, color: quiet, semanticLabel: 'G-code')
+                                    : Icon(Icons.check_circle, size: 14, color: context.colors.tertiary, semanticLabel: 'découpé'),
                               ),
                             Expanded(
                               child: Text(
@@ -387,9 +389,10 @@ class _PlateCard extends StatelessWidget {
                     onSelected: onMenu,
                     itemBuilder: (_) => [
                       item('rename', Icons.edit_outlined, 'Renommer'),
-                      item('settings', Icons.tune, 'Réglages du plateau'),
+                      // A G-code is as it was made.
+                      if (plate.file == null) item('settings', Icons.tune, 'Réglages du plateau'),
                       item('duplicate', Icons.copy_all_outlined, 'Dupliquer'),
-                      item('lock', plate.locked ? Icons.lock_open : Icons.lock_outline, plate.locked ? 'Déverrouiller' : 'Verrouiller'),
+                      if (plate.file == null) item('lock', plate.locked ? Icons.lock_open : Icons.lock_outline, plate.locked ? 'Déverrouiller' : 'Verrouiller'),
                       if (index > 0) item('before', Icons.arrow_back, 'Placer avant'),
                       if (index < plates.all.length - 1) item('after', Icons.arrow_forward, 'Placer après'),
                       if (plates.several || !plate.isEmpty) item('delete', Icons.delete_outline, plates.several ? 'Supprimer' : 'Vider'),
@@ -435,7 +438,11 @@ class SlicingProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final studio = context.studio;
-    final step = studio.step.isEmpty ? 'Préparation' : studio.step;
+    final step = studio.reading
+        ? 'Lecture du G-code'
+        : studio.step.isEmpty
+        ? 'Préparation'
+        : studio.step;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
       child: Row(
@@ -448,7 +455,7 @@ class SlicingProgress extends StatelessWidget {
                 Text('${(studio.progress * 100).floor()} %', style: context.texts.titleMedium!.copyWith(fontWeight: FontWeight.w700)),
                 Text(
                   switch (studio.series) {
-                    (:final at, :final of) when of > 1 => 'Plateau $at sur $of · $step',
+                    (:final at, :final of) when of > 1 => '${studio.reading ? 'Fichier' : 'Plateau'} $at sur $of · $step',
                     _ => step,
                   },
                   maxLines: 1,

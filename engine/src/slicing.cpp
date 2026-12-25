@@ -14,6 +14,8 @@ namespace fs = boost::filesystem;
 namespace sc {
 namespace {
 // Texts of Plater::get_slice_warning_string().
+constexpr int ANY_NOZZLE_HRC = 3; // what the profiles ask for when the filament wears nothing
+
 std::string warning_text(const GCodeProcessorResult::SliceWarning &warning)
 {
     if (warning.msg == BED_TEMP_TOO_HIGH_THAN_FILAMENT)
@@ -26,6 +28,21 @@ std::string warning_text(const GCodeProcessorResult::SliceWarning &warning)
     if (warning.msg == SMOOTH_TIMELAPSE_WITHOUT_PRIME_TOWER)
         return tr("Smooth mode for timelapse is enabled, but the prime tower is off, which may cause print defects. Please enable the prime tower, re-slice and print again.");
     return warning.msg;
+}
+
+// 0 for an advice, 2 for what spoils the print, -1 for nothing. The desktop only tells some of them, when it sends to a Bambu Lab printer.
+int level_of(const GCodeProcessorResult::SliceWarning &warning, const GCodeProcessorResult &gcode, bool closed)
+{
+    if (warning.msg == BED_TEMP_TOO_HIGH_THAN_FILAMENT) return closed ? 0 : -1; // of any PLA: it only matters behind a door
+    if (warning.msg == NOZZLE_HRC_CHECKER) {
+        // Any nozzle does for most filaments, which ask for a bit more than brass has.
+        const bool hard = std::any_of(warning.params.begin(), warning.params.end(), [&](const std::string &slot) {
+            const size_t index = size_t(std::atoi(slot.c_str()));
+            return index < gcode.required_nozzle_HRC.size() && gcode.required_nozzle_HRC[index] > ANY_NOZZLE_HRC;
+        });
+        return hard ? 2 : -1;
+    }
+    return warning.error_code == "1000C003" ? -1 : warning.level; // said twice, for older printers
 }
 
 std::string message_of(const StringObjectException &e)
@@ -60,11 +77,14 @@ bool only_a_name(const std::string &key) { return key == "inherits_group" || key
 SliceResult::~SliceResult()
 {
     boost::system::error_code ignored;
-    if (!gcode_path.empty()) fs::remove(gcode_path, ignored);
+    if (!gcode_path.empty())
+        for (const char *beside : {"", ".png", ".json"}) fs::remove(gcode_path + beside, ignored);
 }
 
-json Engine::summarize(const SliceResult &result, json warnings)
+json Engine::summarize(const SliceResult &result, const ConfigBase &config, json warnings)
 {
+    const auto *structure = config.option<ConfigOptionEnum<PrinterStructure>>("printer_structure");
+    const bool  closed    = structure != nullptr && structure->value == psCoreXY;
     const GCodeProcessorResult     &gcode = result.gcode;
     const PrintEstimatedStatistics &stats = gcode.print_statistics;
     json   filaments = json::array();
@@ -89,7 +109,7 @@ json Engine::summarize(const SliceResult &result, json warnings)
     }
     for (const auto &warning : gcode.warnings) {
         const std::string text = warning_text(warning);
-        if (!text.empty()) warnings.push_back({{"level", warning.level}, {"text", text}});
+        if (const int level = level_of(warning, gcode, closed); level >= 0 && !text.empty()) warnings.push_back({{"level", level}, {"text", text}});
     }
     if (gcode.toolpath_outside) warnings.push_back({{"level", 2}, {"text", tr("A G-code path goes beyond the plate boundaries.")}});
     if (gcode.conflict_result.has_value()) {
@@ -229,6 +249,7 @@ size_t Engine::settings_stamp(size_t index, const std::string &common) const
 
 std::shared_ptr<SliceResult> Engine::result_of(size_t plate) const
 {
+    if (m_plates[plate].file) return m_plates[plate].file;
     const auto found = m_results.find(m_plates[plate].id);
     return found == m_results.end() ? nullptr : found->second;
 }
@@ -244,6 +265,12 @@ json Engine::result_state(size_t index) const
 {
     const auto result = result_of(index);
     if (!result) return nullptr;
+    if (m_plates[index].file) { // it keeps its name, but the printer may have changed since
+        json state = result->summary;
+        if (!m_volume.all_paths_inside(GCodeProcessorResult(), result->box))
+            state["warnings"].push_back({{"level", 2}, {"text", tr("A G-code path goes beyond the plate boundaries.")}});
+        return state;
+    }
     std::string mark = m_plates[index].name;
     for (char &c : mark)
         if (std::strchr("<>:/\\|?*\"", c) != nullptr) c = '_';
@@ -277,20 +304,16 @@ void Engine::show_layers()
 {
     const std::shared_ptr<SliceResult> result = result_shown();
     if (m_layers.lock() == result) return;
-    GCodeProcessor::s_IsBBLPrinter = m_presets->is_bbl_vendor();
-    GCodeProcessor processor;
-    processor.init_filament_maps_and_nozzle_type_when_import_only_gcode();
-    processor.process_file(result->gcode_path);
-    GCodeProcessorResult &&read = processor.extract_result();
-    result->gcode.moves         = std::move(read.moves);
-    result->gcode.lines_ends    = std::move(read.lines_ends);
+    m_layers.reset(); // room for them
     view.clear_preview();
+    read_gcode(result->gcode_path, result->gcode);
     keep_layers(result);
 }
 
 json Engine::slice()
 {
     if (m_slicing) throw UserError(tr("Slicing"));
+    if (shown().file) return result_state(m_plate);
     end_paint(true);
 
     update_volume_states();
@@ -337,6 +360,7 @@ json Engine::slice()
 
     const View::Shot shot = view.capture();
     view.clear_preview();
+    m_layers.reset();
     m_results.erase(shown().id);
     auto result        = std::make_shared<SliceResult>();
     result->gcode_path = m_temp + "/sliced-" + std::to_string(++m_slices) + ".gcode";
@@ -359,7 +383,7 @@ json Engine::slice()
         file = file_name();
     });
 
-    result->summary         = summarize(*result, run.notes());
+    result->summary         = summarize(*result, config, run.notes());
     result->summary["name"] = file;
     try {
         keep_layers(result);

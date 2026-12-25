@@ -365,20 +365,29 @@ class LayerCode {
 
 /// One plate of a project of the desktop, before it is opened.
 class FilePlate {
-  FilePlate(Json j) : index = j['index'] as int, name = j['name'] as String? ?? '', objects = j['objects'] as int, picture = j['picture'] as String?;
+  FilePlate(Json j)
+    : index = j['index'] as int,
+      name = j['name'] as String? ?? '',
+      objects = j['objects'] as int,
+      picture = j['picture'] as String?,
+      gcode = j['gcode'] as int?;
 
   final int index, objects;
   final String name;
   final String? picture;
+
+  /// Its place in the archive, when the plate is already sliced and has no objects any more.
+  final int? gcode;
 }
 
-/// Something that can be opened in an archive: a model, or a profile.
+/// Something that can be opened in an archive: a "model", a "gcode", or a "profile".
 class ArchiveFile {
-  ArchiveFile(Json j) : index = j['index'] as int, name = j['name'] as String, bytes = j['bytes'] as int, model = j['kind'] == 'model';
+  ArchiveFile(Json j) : index = j['index'] as int, name = j['name'] as String, bytes = j['bytes'] as int, kind = j['kind'] as String;
 
   final int index, bytes;
-  final String name;
-  final bool model;
+  final String name, kind;
+
+  bool get goesOnPlate => kind != 'profile';
 }
 
 /// The filaments of some layers, from the first printed to the last. Everything counts from 1.
@@ -392,6 +401,10 @@ class PlateInfo {
       objects = j['objects'] as int,
       locked = j['locked'] == true,
       config = j['config'] as Json,
+      file = switch (j['file']) {
+        final Json f => (name: f['name'] as String, path: f['path'] as String),
+        _ => null,
+      },
       sliced = switch (j['result']) {
         final Json r => (fresh: r['fresh'] == true, time: Duration(seconds: _double(r['time']).round()), grams: _double(r['grams'])),
         _ => null,
@@ -412,10 +425,16 @@ class PlateInfo {
   /// The settings it does not share with the others.
   final Json config;
 
+  /// A G-code that was opened: it has the plate for itself.
+  final ({String name, String path})? file;
+
   /// Its last slicing. Not fresh: something changed since.
   final ({bool fresh, Duration time, double grams})? sliced;
 
-  bool get isEmpty => objects == 0;
+  bool get isEmpty => objects == 0 && file == null;
+
+  /// The name the user gave, or that of its file.
+  String get title => name.isEmpty ? file?.name ?? '' : name;
   List<int> get firstLayerOrder => (config['first_layer_print_sequence'] as List? ?? const []).cast();
   List<LayerOrder> get otherLayersOrder => [
     for (final o in config['other_layers_print_sequence'] as List? ?? const [])
@@ -465,9 +484,10 @@ class Scene {
   /// What the test print on the plate is for, see calibration.dart.
   final Json? calibration;
 
-  /// Nothing on this plate, or on any.
+  /// No object on this plate, and nothing on any. A project is made of the objects, whatever the plate they are on.
   bool get isEmpty => objects.isEmpty;
   bool get isBlank => plates.every((p) => p.isEmpty);
+  bool get hasProject => plates.any((p) => p.objects > 0);
   Iterable<SceneInstance> get instances => objects.expand((o) => o.instances);
   SceneVolume? volume(int id) => objects.expand((o) => o.volumes).where((v) => v.id == id).firstOrNull;
   SceneObject? objectWith(int volume) => objects.where((o) => o.volumes.any((v) => v.id == volume)).firstOrNull;
@@ -541,6 +561,29 @@ class FilamentUse {
   final double grams, meters, cost, model, support, wasted;
 }
 
+/// What a G-code made elsewhere says of itself. Some say nothing: empty texts, and 0.
+class Origin {
+  Origin(Json j)
+    : producer = j['producer'] as String,
+      printer = j['printer'] as String,
+      bed = j['bed'] as String,
+      nozzle = _double(j['nozzle']),
+      layerHeight = _double(j['layerHeight']),
+      filaments = _list(
+        j['filaments'],
+        (f) => FilamentSlot.of(preset: f['name'] as String, label: f['name'] as String, type: f['type'] as String, color: parseColor(f['color'] as String)),
+      );
+
+  /// "Cura 5.9.0", "Elegoo Centauri 2", and the kind of plate.
+  final String producer, printer, bed;
+
+  /// In mm.
+  final double nozzle, layerHeight;
+  final List<FilamentSlot> filaments;
+
+  String get shortPrinter => printer.replaceFirst('Elegoo ', '');
+}
+
 class SliceResult {
   SliceResult(Json j)
     : time = Duration(seconds: _double(j['time']).round()),
@@ -553,6 +596,7 @@ class SliceResult {
       bytes = j['bytes'] as int,
       name = j['name'] as String,
       path = j['path'] as String,
+      origin = j['file'] == null ? null : Origin(j['file'] as Json),
       filaments = _list(j['filaments'], FilamentUse.new),
       warnings = [for (final w in j['warnings'] as List) (level: w['level'] as int, text: w['text'] as String, remedy: w['remedy'] as String? ?? '')];
 
@@ -560,6 +604,9 @@ class SliceResult {
   final double grams, meters, cost;
   final int layers, filamentChanges, bytes;
   final String name, path;
+
+  /// Of a file that was opened. Null: it was sliced here.
+  final Origin? origin;
   final List<FilamentUse> filaments;
 
   /// The remedy names what the app can do about it: "supports", or nothing.

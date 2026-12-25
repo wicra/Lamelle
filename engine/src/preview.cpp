@@ -123,7 +123,8 @@ void Engine::register_preview()
     // ---- camera and display
     // PNG of the plate: {path, width, height}
     m_methods["view.snapshot"] = [this](const json &a) {
-        return json(write_png(view.thumbnail(a.at("width"), a.at("height")), a.at("path")));
+        const int width = a.at("width"), height = a.at("height");
+        return json(write_png(shown().file ? view.layers_picture(shown().file->box, width, height) : view.thumbnail(width, height), a.at("path")));
     };
     m_methods["view.look"] = [this](const json &a) {
         view.look(a.at("direction"));

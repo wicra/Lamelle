@@ -54,7 +54,8 @@ class PreviewModel extends ChangeNotifier {
     single = false;
     hiddenRoles.clear();
     shownOptions.clear();
-    final colors = studio.presets.filaments.length > 1;
+    // By filament when there are several, or when a file does not tell what its lines are for.
+    final colors = studio.printedWith.length > 1 || (studio.result?.origin != null && next.roles.length < 2);
     unawaited(setMode(colors ? 2 : 1));
     _apply();
   }

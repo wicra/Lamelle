@@ -18,8 +18,8 @@ class Plates {
   Iterable<PlateInfo> get filled => all.where((p) => !p.isEmpty);
   Iterable<PlateInfo> get waiting => filled.where((p) => p.sliced?.fresh != true);
 
-  /// "Plateau 2", unless the user gave it a name.
-  String nameOf(int index) => all[index].name.isEmpty ? 'Plateau ${index + 1}' : all[index].name;
+  /// "Plateau 2", unless the user gave it a name, or it holds a G-code.
+  String nameOf(int index) => all[index].title.isEmpty ? 'Plateau ${index + 1}' : all[index].title;
 
   /// Puts another plate on the screen: its layers, if the ones of this plate are there and it is sliced.
   Future<void> show(int index) async {

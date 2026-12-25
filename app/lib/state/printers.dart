@@ -71,12 +71,15 @@ class SavedPrinter {
 extension PrintersOfStudio on Studio {
   List<SavedPrinter> get savedPrinters => [for (final p in printerData) SavedPrinter.fromJson(p)];
 
-  /// The printers that take the G-code of this plate, the last one used first.
-  List<SavedPrinter> get suitablePrinters {
+  /// The printers that take what is sliced here.
+  List<SavedPrinter> get suitablePrinters => printersFor(presets.printerModel);
+
+  /// The printers that take the G-code made for this model, or all of them, the last one used first.
+  List<SavedPrinter> printersFor(String? model) {
     final last = prefs['lastPrinter'];
     final list = [
       for (final p in savedPrinters)
-        if (p.suits(presets.printerModel)) p,
+        if (model == null || p.suits(model)) p,
     ];
     return [
       for (final p in list)

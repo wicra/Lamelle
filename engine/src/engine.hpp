@@ -47,6 +47,8 @@ struct FilamentSlots
     DynamicPrintConfig       project;
 };
 
+struct SliceResult;
+
 /// One of the plates of the project. The objects of the one shown are in Engine::m_model.
 struct Plate
 {
@@ -57,6 +59,7 @@ struct Plate
     DynamicPrintConfig           config;           // what only this plate changes, see PLATE_KEYS in plates.cpp
     Vec2d                        tower    = Vec2d(165., 250.); // where the desktop first puts it, before it is brought back inside
     std::shared_ptr<const Model> model;            // null for the one shown
+    std::shared_ptr<SliceResult> file;             // a G-code that was opened: it takes the whole plate, in place of objects
 };
 
 /// The project before an edit.
@@ -73,7 +76,7 @@ struct Snapshot
 /// What an edit changes besides the objects of the plate shown. ONLY_PLATES: the plates themselves, and not these objects.
 enum Also : unsigned { ALSO_NOTHING = 0, ALSO_PRINT = 1, ALSO_FILAMENTS = 2, ONLY_PLATES = 4 };
 
-/// The G-code of a plate. Its file lasts as long.
+/// The G-code of a plate, sliced here or opened. Its file lasts as long, with what is beside it.
 struct SliceResult
 {
     SliceResult() = default;
@@ -86,6 +89,10 @@ struct SliceResult
     json                     summary;
     std::vector<std::string> colors;
     size_t                   revision = 0, settings = 0; // of the plate, and of all the settings, when it was sliced
+    // Of one that was opened.
+    BoundingBoxf3            box;             // of what it prints
+    std::string              picture;         // the path of a PNG
+    bool                     lasting = false; // the app opens it again the next time: it stays when the engine closes
 };
 
 /// Several plates of the desktop are side by side, in rows. The first one is where the plate shown is here.
@@ -135,6 +142,7 @@ private:
     void                          register_emboss();
     void                          register_paint();
     void                          register_slicing();
+    void                          register_gcode();
     void                          register_advisor();
     void                          register_preview();
 
@@ -248,6 +256,7 @@ private:
     void                       duplicate_plate(size_t plate);
     void                       start_over(); // with a single empty plate
     bool                       empty_project() const;
+    bool                       blank(size_t plate) const; // nothing was done with it
     // Changes the objects of every plate. The action tells whether it did something.
     void                       each_plate(const std::function<bool(Model &)> &action);
     void                       set_plate_option(size_t plate, const std::string &key, const json &value);
@@ -343,7 +352,7 @@ private:
         std::set<std::tuple<int, std::string, std::string>> warnings; // level, text, what the app can do about it
     };
     json slice();
-    static json summarize(const SliceResult &result, json warnings);
+    static json summarize(const SliceResult &result, const ConfigBase &config, json warnings);
     // Everything the G-code depends on, besides what is on the plate.
     std::string                  settings_text() const;
     size_t                       settings_stamp(size_t plate, const std::string &common) const;
@@ -354,6 +363,18 @@ private:
     void                         forget_results(); // of the plates that are gone
     void                         keep_layers(const std::shared_ptr<SliceResult> &result); // gives them to the view, in place of the others
     void                         show_layers(); // of the plate shown, read again from its file when the view has others
+
+    // ---- a G-code made here, or by another slicer (gcode_file.cpp)
+    struct GcodeFile
+    {
+        DynamicPrintConfig config;        // complete, for as many filaments as it uses
+        bool               known = false; // the file has its own
+        std::string        producer;
+    };
+    GcodeFile read_gcode(const std::string &path, GCodeProcessorResult &gcode);
+    void      find_out(const std::shared_ptr<SliceResult> &result);
+    void      open_gcode(const json &args);
+    void      leave_file(); // what is new does not go on the plate of a G-code
 
     // ---- the best way to print an object (advisor.cpp)
     json postures(const json &args);
@@ -411,7 +432,7 @@ private:
     std::map<size_t, Picture>     m_pictures; // of each plate, by its id
     size_t                        m_pictures_made = 0;
     Print                        *m_running = nullptr; // the one at work, under m_status_mutex
-    std::atomic<bool>             m_slicing{false};
+    std::atomic<bool>             m_slicing{false}, m_stop{false}; // m_stop: for what is not a print at work
     std::atomic<int>              m_percent{-1};
     mutable std::mutex            m_status_mutex;
     std::string                   m_status;

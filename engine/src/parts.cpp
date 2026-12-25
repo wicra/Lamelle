@@ -316,6 +316,7 @@ void Engine::register_parts()
     m_methods["shape.add"] = edit("Add shape", [this](const json &a) {
         const std::string shape = a.value("shape", std::string()), name = a.value("name", shape);
         if (!a.contains("object")) {
+            leave_file();
             ModelObject *object = m_model.add_object();
             object->name        = name;
             ModelVolume *volume = object->add_volume(primitive(shape, size_in(a.value("size", json(20.)))));

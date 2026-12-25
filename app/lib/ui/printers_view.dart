@@ -11,6 +11,7 @@ import '../printer/link.dart';
 import '../state/printers.dart';
 import '../state/studio.dart';
 import 'camera_view.dart';
+import 'gcode_bar.dart';
 import 'widgets.dart';
 
 String stateName(PrinterState state) => switch (state) {
@@ -702,7 +703,24 @@ class PrintSheet extends StatefulWidget {
 
 class _PrintSheetState extends State<PrintSheet> {
   late final Studio _studio = context.readStudio;
-  late final List<SavedPrinter> _printers = _studio.suitablePrinters;
+
+  /// Where the G-code comes from, if not from here.
+  late final Origin? _origin = _studio.result!.origin;
+
+  /// The printers it was made for. Those of other brands are not known here, nor what a file does not tell: the user has to be sure.
+  late final List<SavedPrinter> _made = switch (_origin?.printer) {
+    null => _studio.suitablePrinters,
+    final model when model.startsWith('Elegoo ') => _studio.printersFor(model),
+    _ => const [],
+  };
+  late final List<SavedPrinter> _printers = _made.isEmpty && _origin != null ? _studio.printersFor(null) : _made;
+  late final String? _doubt = switch (_origin) {
+    null => null,
+    // Another printer than the one on the screen, but one of the user's.
+    final origin when _made.isNotEmpty && origin.printer != _studio.presets.printerModel => null,
+    final origin => originDoubt(origin, _studio.presets),
+  };
+  bool _agreed = false;
 
   /// The plate, as it is on the screen.
   Uint8List? _picture;
@@ -739,7 +757,8 @@ class _PrintSheetState extends State<PrintSheet> {
   Future<void> _draw() async {
     try {
       final path = '${Directory.systemTemp.path}/print.png';
-      await _studio.engine.call('view.snapshot', {'path': path, 'width': 320, 'height': 240});
+      // False: nothing was drawn, and the file is still the one of another print.
+      if (await _studio.engine.call('view.snapshot', {'path': path, 'width': 320, 'height': 240}) != true) return;
       final picture = await File(path).readAsBytes();
       if (mounted) setState(() => _picture = picture);
     } catch (e) {
@@ -781,7 +800,7 @@ class _PrintSheetState extends State<PrintSheet> {
     }
   }
 
-  FilamentSlot _filament(int slot) => _studio.presets.filaments[slot];
+  FilamentSlot _filament(int slot) => _studio.printedWith.elementAtOrNull(slot) ?? const FilamentSlot.of(preset: '', color: Colors.grey);
 
   Future<void> _send({required bool start}) async {
     setState(() {
@@ -858,7 +877,6 @@ class _PrintSheetState extends State<PrintSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final model = _studio.presets.shortPrinter;
     if (_printers.isEmpty) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
@@ -866,7 +884,11 @@ class _PrintSheetState extends State<PrintSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Aucune imprimante enregistrée ne correspond à « $model », pour laquelle ce plateau est découpé.'),
+            Text(
+              _origin != null
+                  ? 'Aucune imprimante n’est enregistrée.'
+                  : 'Aucune imprimante enregistrée ne correspond à « ${_studio.presets.shortPrinter} », pour laquelle ce plateau est découpé.',
+            ),
             const SizedBox(height: 16),
             FilledButton(
               onPressed: () {
@@ -922,6 +944,16 @@ class _PrintSheetState extends State<PrintSheet> {
             ),
           ),
         if (_status != null) ..._changerPart(),
+        if (_doubt != null) ...[
+          const SizedBox(height: 12),
+          Advice(text: _doubt, margin: EdgeInsets.zero),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Il convient à cette imprimante'),
+            value: _agreed,
+            onChanged: _sending ? null : (value) => setState(() => _agreed = value ?? false),
+          ),
+        ],
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Mesurer le plateau avant'),
@@ -954,7 +986,7 @@ class _PrintSheetState extends State<PrintSheet> {
           FilledButton.icon(onPressed: _look, icon: const Icon(Icons.refresh), label: const Text('Réessayer'))
         else ...[
           FilledButton.icon(
-            onPressed: _empty && obstacle == null ? () => _send(start: true) : null,
+            onPressed: _empty && (_doubt == null || _agreed) && obstacle == null ? () => _send(start: true) : null,
             icon: const Icon(Icons.play_arrow),
             label: const Text('Envoyer et imprimer'),
           ),
@@ -1022,7 +1054,7 @@ class _PrintSheetState extends State<PrintSheet> {
           Text(
             _changer[tray].isEmpty
                 ? 'L’emplacement A${tray + 1} est vide.'
-                : 'L’emplacement A${tray + 1} contient du ${_changer[tray].type}, et ce plateau est découpé pour du ${_filament(slot).type}.',
+                : 'L’emplacement A${tray + 1} contient du ${_changer[tray].type}, et ce ${_origin == null ? 'plateau est découpé' : 'fichier est fait'} pour du ${_filament(slot).type}.',
             style: TextStyle(color: context.colors.error),
           ),
       ],

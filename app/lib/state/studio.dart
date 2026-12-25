@@ -95,11 +95,14 @@ class Studio extends ChangeNotifier {
   /// Something changed since: what is shown is no longer what would be printed.
   bool get outdated => scene.shown?.sliced?.fresh != true;
 
+  /// What [result] is printed with: the filaments of the project, or those a file tells.
+  List<FilamentSlot> get printedWith => result?.origin?.filaments ?? presets.filaments;
+
   bool slicing = false;
   int percent = 0;
   String step = '';
 
-  /// Which plate is being sliced, out of how many, when several were asked for.
+  /// Which plate is being sliced or read, out of how many, when there are several.
   ({int at, int of})? series;
 
   Json prefs = {};
@@ -128,6 +131,12 @@ class Studio extends ChangeNotifier {
     'repair-first': 'Cette forme a des trous. Réparez-la d’abord.',
     'empty-drawing': 'Ce dessin est vide : il ne contient ni forme remplie ni trait.',
     'no-drawing': 'Le fichier de ce dessin n’est pas dans le projet. Choisissez-le de nouveau.',
+    'other-plate': 'Placé sur un autre plateau : le précédent contient un G-code.',
+    'gcode-plate': 'Ce plateau contient un G-code : il est déjà découpé et ne se modifie plus.',
+    'gcode-empty': 'Ce fichier n’imprime rien : aucun de ses déplacements ne dépose de matière.',
+    'gcode-binary': 'Ce G-code est au format binaire de Prusa, que les imprimantes Elegoo ne lisent pas. Exportez-le en texte (.gcode).',
+    'gcode-unreadable': 'Ce fichier n’a pas pu être lu.',
+    'only-gcode': 'Il n’y a pas d’objet à enregistrer : un G-code ne fait pas partie d’un projet.',
   };
 
   /// What the printer of the user is doing.
@@ -205,36 +214,69 @@ class Studio extends ChangeNotifier {
       debugPrint('Session not restored: $e');
       presets = Presets(await engine.call('presets') as Json);
     }
-    await (File(_autosave).existsSync() ? _reopen() : adoptScene(await engine.call('scene') as Json, changed: false));
+    await _reopen();
     unawaited(engine.call('view.look', {'direction': 'iso'}));
   }
 
-  /// The project of the last time.
+  /// The project of the last time, and the G-codes that were beside it.
   Future<void> _reopen() async {
-    // Still set when the file made the app crash, which must not happen again at each start.
-    var refused = prefs['opening'] == true;
-    if (!refused) {
-      await setPref('opening', true);
-      try {
-        final reply = await engine.call('project.open', {
-          'path': _autosave,
-          'settings': false,
-          'restore': true,
-          'show': (prefs['session'] as Json)['shown'] ?? 0,
-        }) as Json;
-        await adoptScene(reply['scene'] as Json, changed: false);
-        projectName = prefs['project'] as String? ?? '';
-      } on EngineException catch (e) {
-        debugPrint('Plate not restored: $e');
-        refused = true;
+    // Still set when one of them made the app crash, which must not happen again at each start.
+    final guilty = prefs['opening'], shown = (prefs['session'] as Json)['shown'] ?? 0;
+    if (File(_autosave).existsSync()) {
+      var refused = guilty == true;
+      if (!refused) {
+        await setPref('opening', true);
+        try {
+          await engine.call('project.open', {'path': _autosave, 'settings': false, 'restore': true, 'show': shown});
+          projectName = prefs['project'] as String? ?? '';
+        } on EngineException catch (e) {
+          debugPrint('Plate not restored: $e');
+          refused = true;
+        }
+      }
+      if (refused) {
+        await projects.create(recursive: true);
+        await File(_autosave).rename('${projects.path}/Plateau récupéré.3mf');
+        welcome = 'Le dernier plateau n’a pas pu être rouvert. Il est gardé dans vos projets, sous le nom « Plateau récupéré ».';
       }
     }
-    if (refused) {
-      await projects.create(recursive: true);
-      await File(_autosave).rename('${projects.path}/Plateau récupéré.3mf');
-      welcome = 'Le dernier plateau n’a pas pu être rouvert. Il est gardé dans vos projets, sous le nom « Plateau récupéré ».';
+    final files = [for (final f in prefs['gcodes'] as List? ?? const []) f as Json];
+    if (files.isNotEmpty && guilty != 'gcodes') {
+      await setPref('opening', 'gcodes');
+      var blank = Scene(await engine.call('scene') as Json).isBlank;
+      for (final f in files) {
+        try {
+          await engine.call('gcode.open', {
+            'path': '${gcodes.path}/${f['file']}',
+            'name': f['name'],
+            'own': true,
+            'restore': true,
+            // Alone, it has the first plate.
+            if (!blank) 'at': f['at'],
+          });
+          blank = false;
+        } on EngineException catch (e) {
+          debugPrint('G-code not restored: $e');
+          welcome ??= 'Le G-code « ${f['name']} » n’a pas pu être rouvert.';
+        }
+      }
     }
     await setPref('opening', false);
+    var json = await engine.call('scene') as Json;
+    if (files.isNotEmpty && shown as int < (json['plates'] as List).length) json = await engine.call('plate.select', {'plate': shown}) as Json;
+    await adoptScene(json, changed: false);
+    await _forgetGcodes();
+  }
+
+  /// The G-codes that were opened, as long as a plate has them. The engine deletes them after that, unless the app is closed first.
+  Directory get gcodes => Directory('${folders.data}/gcode');
+
+  Future<void> _forgetGcodes() async {
+    if (!gcodes.existsSync()) return;
+    final used = [for (final p in scene.plates) ?p.file?.path];
+    for (final file in gcodes.listSync()) {
+      if (!used.any(file.path.startsWith)) await file.delete();
+    }
   }
 
   /// What happened during the start, told once the screen is there.
@@ -308,7 +350,11 @@ class Studio extends ChangeNotifier {
       try {
         prefs['session'] = await engine.call('session');
         prefs['project'] = projectName;
-        if (scene.isBlank) {
+        prefs['gcodes'] = [
+          for (final (i, plate) in scene.plates.indexed)
+            if (plate.file case final file?) {'at': i, 'name': file.name, 'file': file.path.split('/').last},
+        ];
+        if (!scene.hasProject) {
           if (File(_autosave).existsSync()) await File(_autosave).delete();
         } else if (_changed) {
           await engine.call('project.save', {'path': '$_autosave.new.3mf'});
@@ -345,14 +391,15 @@ class Studio extends ChangeNotifier {
     return null;
   }
 
-  /// Something only the user knows, needed in the middle of an action: the app does not look busy meanwhile.
+  /// Something only the user knows, needed in the middle of an action, or of one inside another: the app does not look busy meanwhile.
   Future<T> ask<T>(Future<T> Function() question) async {
-    _running--;
+    final waiting = _running;
+    _running = 0;
     notifyListeners();
     try {
       return await question();
     } finally {
-      _running++;
+      _running += waiting;
       notifyListeners();
     }
   }
@@ -374,7 +421,7 @@ class Studio extends ChangeNotifier {
     final before = scene.shown;
     scene = Scene(json);
     _changed |= changed;
-    final now = scene.shown!, moved = before?.id != now.id;
+    final now = scene.shown!, moved = before?.id != now.id || before?.file != now.file;
     final kept = selection.where((id) => scene.instance(id) != null).toSet();
     if (_part != null && part == null) {
       // Another one took its place, or it is gone.
@@ -410,8 +457,12 @@ class Studio extends ChangeNotifier {
     await _showStage();
   }
 
-  /// Puts the objects on the screen, or the layers.
+  /// Puts the objects on the screen, or the layers. A G-code has nothing but its layers: they come when they are read.
   Future<void> _showStage() async {
+    if (stage == Stage.prepare && scene.shown?.file != null) {
+      unawaited(run(() => engine.call('preview.show', {'on': true})));
+      return;
+    }
     await engine.call('preview.show', {'on': stage == Stage.preview});
     if (stage == Stage.preview) preview ??= PreviewInfo(await engine.call('preview.info') as Json);
     notifyListeners();
@@ -498,26 +549,33 @@ class Studio extends ChangeNotifier {
     if (files != null && files.isNotEmpty) await intake.open(files);
   }
 
-  /// See [Intake.open], which gives them.
+  /// See [Intake.open], which gives them. Those already sliced have plates of their own.
   Future<void> addModels(List<PickedFile> files) => run(() async {
-    final added = <int>[], told = <String>{};
+    final added = <int>[], told = <String>{}, sliced = <PickedFile>[];
     var decided = false, failed = false;
     for (final file in files) {
-      final blank = scene.isBlank;
+      final blank = !scene.hasProject;
       final Json reply;
       try {
+        if (gcodeFile.hasMatch(file.name)) {
+          sliced.add(file);
+          continue;
+        }
         int? plate = -1;
         if (file.name.toLowerCase().endsWith('.3mf')) {
-          final plates = await engine.call('file.plates', {'path': file.path, 'folder': folders.cache}) as List;
+          final plates = [
+            for (final p in await engine.call('file.plates', {'path': file.path, 'folder': folders.cache}) as List) FilePlate(p as Json),
+          ];
           final questions = intake.questions;
-          if (plates.length > 1 && questions != null) {
-            plate = await ask<int?>(() => questions.whichPlate(file.name, [for (final p in plates) FilePlate(p as Json)]));
-          }
+          if (plates.length > 1 && questions != null) plate = await ask<int?>(() => questions.whichPlate(file.name, plates));
           if (plate == null) continue;
+          final chosen = plates.where((p) => plate == -1 || p.index == plate), ready = [...chosen.where((p) => p.gcode != null)];
+          if (ready.isNotEmpty) sliced.addAll(await _slicedIn(file, ready));
+          if (ready.isNotEmpty && ready.length == chosen.length) continue;
         }
         reply = await engine.call('model.add', {'path': file.path, 'name': file.name, 'settings': blank, 'plate': plate}) as Json;
       } on EngineException catch (e) {
-        told.add('${file.name} : ${e.message}');
+        told.add('${file.name} : ${words(e.message)}');
         failed = true;
         continue;
       }
@@ -533,6 +591,11 @@ class Studio extends ChangeNotifier {
         told.add('Les réglages du fichier ont été repris.');
       }
     }
+    if (sliced.isNotEmpty) {
+      final wrong = await _openSliced(sliced);
+      told.addAll(wrong);
+      failed |= wrong.isNotEmpty;
+    }
     if (told.isNotEmpty) notify(told.join('\n'), error: failed);
     // Some may be on other plates.
     final here = [...scene.objects.where((o) => added.contains(o.id))];
@@ -542,6 +605,53 @@ class Studio extends ChangeNotifier {
     await engine.call('view.frame');
     await _lookAt([for (final o in here.take(20)) o.id], decided: decided);
   });
+
+  /// The G-codes of these plates, in an archive that the desktop made of what it sliced.
+  Future<List<PickedFile>> _slicedIn(PickedFile file, List<FilePlate> plates) async {
+    final files = await engine.call('zip.extract', {
+      'path': file.path,
+      'folder': '${folders.cache}/given/${file.path.hashCode}',
+      'files': [for (final p in plates) p.gcode],
+    }) as List;
+    final name = file.name.replaceFirst(RegExp(r'(\.gcode)?\.3mf$', caseSensitive: false), '');
+    String suffix(FilePlate p) => plates.length == 1 ? '' : ' ${p.name.isEmpty ? 'plateau ${p.index + 1}' : p.name}';
+    return [for (final (i, p) in plates.indexed) (path: files[i]['path'] as String, name: '$name${suffix(p)}.gcode')];
+  }
+
+  /// Opens G-codes, and shows the layers of the last one. Answers with what went wrong.
+  Future<List<String>> _openSliced(List<PickedFile> files) async {
+    final wrong = <String>[];
+    var opened = false;
+    reading = true;
+    await _following(() async {
+      for (final (i, file) in files.indexed) {
+        series = (at: i + 1, of: files.length);
+        percent = 0;
+        try {
+          await gcodes.create(recursive: true);
+          final kept = await File(file.path).copy('${gcodes.path}/${DateTime.now().microsecondsSinceEpoch}.gcode');
+          final name = file.name.replaceFirst(gcodeFile, '.gcode');
+          final reply = await engine.call('gcode.open', {'path': kept.path, 'name': name, 'own': true, 'more': opened}) as Json;
+          opened = true;
+          await adoptScene(reply);
+        } on EngineException catch (e) {
+          if (e.canceled) rethrow;
+          wrong.add('${file.name} : ${words(e.message)}');
+        }
+      }
+      return true;
+    }, saying: 'Lecture du G-code');
+    reading = false;
+    series = null;
+    if (opened) {
+      await show(Stage.preview);
+      await engine.call('view.frame');
+    } else {
+      // The layers of this plate, if they were on the screen.
+      await _showStage();
+    }
+    return wrong;
+  }
 
   /// Would the objects just added be better otherwise?
   Future<void> _lookAt(List<int> objects, {required bool decided}) async {
@@ -631,7 +741,7 @@ class Studio extends ChangeNotifier {
       await File('$path.3mf.new.3mf').rename('$path.3mf');
       await engine.call('view.snapshot', {'path': '$path.png', 'width': 480, 'height': 360});
       projectName = clean;
-      notify('Projet « $clean » enregistré.');
+      notify('Projet « $clean » enregistré${scene.plates.any((p) => p.file != null) ? ', sans les G-code' : ''}.');
       return true;
     });
     return done ?? false;
@@ -845,7 +955,7 @@ class Studio extends ChangeNotifier {
           await _slice();
         } on EngineException catch (e) {
           if (e.canceled) rethrow;
-          failed.add('${plates.nameOf(index)} : ${e.message}');
+          failed.add('${plates.nameOf(index)} : ${words(e.message)}');
         }
       }
       return true;
@@ -870,8 +980,13 @@ class Studio extends ChangeNotifier {
   /// How far the slicing is, from 0 to 1.
   double get progress => series == null ? percent / 100 : (series!.at - 1 + percent / 100) / series!.of;
 
-  /// Follows the engine while it works.
-  Future<T?> _slicing<T>(Future<T> Function() work) async {
+  /// The engine reads a G-code: like slicing, it takes a while and can be stopped.
+  bool reading = false;
+
+  Future<T?> _slicing<T>(Future<T> Function() work) => _following(work, saying: 'Découpe en cours', done: 'Découpe terminée');
+
+  /// Follows the engine during a long work, which the user can stop. The phone tells it when the app is not on the screen.
+  Future<T?> _following<T>(Future<T> Function() work, {required String saying, String done = ''}) async {
     slicing = true;
     hint = null;
     percent = 0;
@@ -887,15 +1002,15 @@ class Studio extends ChangeNotifier {
       if (now.step.isNotEmpty) step = now.step;
       // Short jobs do not deserve a notification.
       final long = DateTime.now().difference(since) > const Duration(milliseconds: 1500), part = (progress * 100).floor();
-      if (long && part != told) unawaited(device.working('Découpe en cours', told = part));
+      if (long && part != told) unawaited(device.working(saying, told = part));
       notifyListeners();
     });
-    final done = await run(work);
+    final reply = await run(work);
     timer.cancel();
     slicing = false;
-    unawaited(device.working(done == null ? '' : 'Découpe terminée', null));
+    unawaited(device.working(reply == null ? '' : done, null));
     notifyListeners();
-    return done;
+    return reply;
   }
 
   void cancelSlicing() => engine.cancel();

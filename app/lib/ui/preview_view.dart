@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/preview_model.dart';
 import '../state/studio.dart';
 import 'export.dart';
+import 'gcode_bar.dart';
 import 'layer_sheet.dart';
 import 'glass.dart';
 import 'widgets.dart';
@@ -38,11 +39,12 @@ class LayerSlider extends StatelessWidget {
         tooltip: model.single ? 'Montrer les couches du dessous' : 'Montrer une seule couche',
         onTap: () => model.setSingle(!model.single),
       ),
-      _RoundButton(
-        icon: Icons.more_time,
-        tooltip: 'Pause ou changement à cette couche',
-        onTap: () => openSheet<void>(context, LayerSheet(model: model), height: .6),
-      ),
+      if (model.studio.result?.origin == null)
+        _RoundButton(
+          icon: Icons.more_time,
+          tooltip: 'Pause ou changement à cette couche',
+          onTap: () => openSheet<void>(context, LayerSheet(model: model), height: .6),
+        ),
     ];
     return LayoutBuilder(
       builder: (context, box) {
@@ -511,13 +513,14 @@ class ResultSheet extends StatelessWidget {
     final studio = context.studio;
     final result = studio.result;
     if (result == null) return const SizedBox.shrink();
-    final slots = studio.presets.filaments;
+    final slots = studio.printedWith, about = result.origin == null ? '' : describeOrigin(result.origin!);
     return ListView(
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
       children: [
         Text(result.name, style: context.texts.titleMedium),
         const SizedBox(height: 4),
+        if (about.isNotEmpty) Text(about),
         Text(
           '${formatDuration(result.time)}, dont ${formatDuration(result.prepareTime)} de préparation · ${result.layers} couches · ${formatBytes(result.bytes)}'
           '${result.filamentChanges > 0 ? ' · ${result.filamentChanges} changements de filament' : ''}',

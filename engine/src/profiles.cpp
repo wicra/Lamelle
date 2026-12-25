@@ -269,7 +269,7 @@ void Engine::rename_profile(const std::string &type, const std::string &from, co
     m_presets->update_compatible(PresetSelectCompatibleType::Never);
 }
 
-// What an archive holds that can be opened: {project, files: [{index, name, bytes, kind: "model" | "profile"}]}.
+// What an archive holds that can be opened: {project, files: [{index, name, bytes, kind: "model" | "gcode" | "profile"}]}.
 // A project of a slicer is an archive too, which web browsers sometimes rename to .zip.
 json archive_files(const std::string &path)
 {
@@ -280,7 +280,7 @@ json archive_files(const std::string &path)
     bool project = false;
     for (const Archive::Entry &entry : archive.files()) {
         const std::string name = Archive::name_of(entry), extension = boost::to_lower_copy(fs::path(name).extension().string());
-        const char       *kind = models.count(extension) != 0 ? "model" : extension == ".json" ? "profile" : nullptr;
+        const char       *kind = models.count(extension) != 0 ? "model" : extension == ".gcode" ? "gcode" : extension == ".json" ? "profile" : nullptr;
         if (kind != nullptr) found.push_back({{"index", entry.index}, {"name", name}, {"bytes", entry.bytes}, {"kind", kind}});
         project = project || entry.path == "[Content_Types].xml";
     }

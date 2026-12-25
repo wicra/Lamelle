@@ -275,7 +275,7 @@ void Engine::start_calibration(const json &args)
     if (slot >= m_presets->filament_presets.size()) throw UserError("Unknown filament");
 
     // On a plate of its own. The settings are read once the one before is gone: it had its own.
-    if (calibration() == nullptr && !m_model.objects.empty()) {
+    if (shown().file || (calibration() == nullptr && !m_model.objects.empty())) {
         add_plate(m_plates.size());
         show_plate(m_plates.size() - 1);
     }

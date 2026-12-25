@@ -1,5 +1,6 @@
 libvgcode in OpenGL ES mode: follow the switch of the desktop shaders to four components (it no longer compiled), use
-high precision samplers (phones would round the coordinates) and send the last texture row when it is full.
+high precision samplers (phones would round the coordinates), send the last texture row when it is full, and forget the
+ranges of the colours with the G-code they come from.
 
 diff --git a/src/ShadersES.hpp b/src/ShadersES.hpp
 index e688fa7..f440899 100644
@@ -63,7 +64,7 @@ index e688fa7..f440899 100644
  "  vec3 color_base = decode_color(texelFetch(color_tex, tex_coord(color_tex, id), 0).r);\n"
  "  color = color_base * lighting(eye_position, eye_normal);\n"
 diff --git a/src/ViewerImpl.cpp b/src/ViewerImpl.cpp
-index 1c52ffe..0e14e30 100644
+index 1c52ffe..1bc817d 100644
 --- a/src/ViewerImpl.cpp
 +++ b/src/ViewerImpl.cpp
 @@ -349,7 +349,7 @@ void ViewerImpl::TextureData::init(size_t vertices_count)
@@ -165,6 +166,23 @@ index 1c52ffe..0e14e30 100644
                  }
              }
              m_enabled_options_size += m_tex_ids[curr_tex_id].enabled_options.second * sizeof(uint32_t);
+@@ -880,14 +880,14 @@ void ViewerImpl::reset()
+     m_cog_marker.reset();
+ #endif // VGCODE_ENABLE_COG_AND_TOOL_MARKERS
+ 
++    m_settings_used_for_ranges = std::nullopt;
++
+ #ifdef ENABLE_OPENGL_ES
+     m_texture_data.reset();
+ #else
+     m_enabled_segments_count = 0;
+     m_enabled_options_count = 0;
+ 
+-    m_settings_used_for_ranges = std::nullopt;
+-
+     delete_textures(m_enabled_options_tex_id);
+     delete_buffers(m_enabled_options_buf_id);
+     delete_textures(m_enabled_segments_tex_id);
 @@ -1880,7 +1880,7 @@ void ViewerImpl::update_color_ranges()
  void ViewerImpl::update_heights_widths()
  {

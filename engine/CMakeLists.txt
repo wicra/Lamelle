@@ -155,7 +155,12 @@ if (ENGINE_STEP)
     set_source_files_properties(src/desktop_only.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_WITH_STEP)
 endif ()
 
-add_library(slic3r STATIC ${_sources} src/desktop_only.cpp src/nanosvg.cpp "${ELEGOO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp")
+list(REMOVE_ITEM _sources "${S}/GCode/GCodeProcessor.cpp")
+patched_copy("${S}/GCode/GCodeProcessor.cpp" "${CMAKE_BINARY_DIR}/generated/gcode-processor" patches/gcode-processor.patch)
+set(_reader "${CMAKE_BINARY_DIR}/generated/gcode-processor/GCodeProcessor.cpp")
+set_source_files_properties("${_reader}" PROPERTIES INCLUDE_DIRECTORIES "${S}/GCode")
+
+add_library(slic3r STATIC ${_sources} "${_reader}" src/desktop_only.cpp src/nanosvg.cpp "${ELEGOO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp")
 target_compile_definitions(slic3r PUBLIC USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
 target_include_directories(slic3r PUBLIC ${_engine_includes} "${DEPS_INCLUDE_DIR}")
 target_link_libraries(slic3r PUBLIC Eigen3::Eigen admesh libigl libnest2d miniz slic3r_cgal
@@ -192,7 +197,7 @@ else ()
 endif ()
 
 add_library(slicer_engine SHARED
-    src/advisor.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/emboss.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/tower.cpp src/transform.cpp
+    src/advisor.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/emboss.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/gcode_file.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/tower.cpp src/transform.cpp
     src/gui/gui_shim.cpp src/view/renderer.cpp src/view/view.cpp
     "${_gui}/ConfigManipulation.cpp" "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp")
 target_compile_definitions(slicer_engine PRIVATE ENABLE_OPENGL_ES)

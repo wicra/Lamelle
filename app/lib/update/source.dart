@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../brand.dart';
+
 /// A version of the app that was published.
 class Release {
   const Release({required this.version, required this.notes, required this.date, required this.name, required this.size, required this.file, this.sha256});
@@ -90,7 +92,7 @@ class GitHubReleases implements UpdateSource {
         final request = await http.getUrl(uri).timeout(timeout);
         request
           ..followRedirects = false
-          ..headers.set(HttpHeaders.userAgentHeader, 'Strate')
+          ..headers.set(HttpHeaders.userAgentHeader, appName)
           ..headers.set(HttpHeaders.acceptHeader, accept);
         // The key is only for GitHub itself, not for where it keeps the files.
         if (token.isNotEmpty && uri.origin == api.origin) request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');

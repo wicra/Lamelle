@@ -18,6 +18,7 @@ import 'calibration_view.dart';
 import 'export.dart';
 import 'file_choice.dart';
 import 'filaments_view.dart';
+import 'gcode_bar.dart';
 import 'look_sheet.dart';
 import 'object_tools.dart';
 import 'objects_sheet.dart';
@@ -127,7 +128,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
 
     if (news == UpdateNews.resumed) return open();
     // An empty plate already says so.
-    if (news == UpdateNews.ready && _studio.scene.isEmpty) return;
+    if (news == UpdateNews.ready && (_studio.scene.shown?.isEmpty ?? true)) return;
     final (text, action) = switch (news) {
       UpdateNews.available => ('$appName $version est disponible.', 'Voir'),
       UpdateNews.ready => ('$appName $version est prête.', 'Installer'),
@@ -388,7 +389,7 @@ class _Menu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final studio = context.studio;
-    final empty = studio.scene.isEmpty, blank = studio.scene.isBlank;
+    final empty = studio.scene.isEmpty, project = studio.scene.hasProject;
     PopupMenuItem<String> item(String value, IconData icon, String text, {bool enabled = true}) => PopupMenuItem(
       value: value,
       enabled: enabled,
@@ -444,11 +445,11 @@ class _Menu extends StatelessWidget {
           const PopupMenuDivider(),
         ],
         item('projects', Icons.folder_open, 'Projets'),
-        item('save', Icons.save_outlined, 'Enregistrer le projet', enabled: !blank),
-        item('new', Icons.add_box_outlined, 'Nouveau projet', enabled: !blank || studio.plates.several),
+        item('save', Icons.save_outlined, 'Enregistrer le projet', enabled: project),
+        item('new', Icons.add_box_outlined, 'Nouveau projet', enabled: !studio.scene.isBlank || studio.plates.several),
         item('plates', Icons.filter_none, 'Plateaux'),
         const PopupMenuDivider(),
-        item('share', Icons.ios_share, 'Partager en 3MF', enabled: !blank),
+        item('share', Icons.ios_share, 'Partager en 3MF', enabled: project),
         item('stl', Icons.view_in_ar, 'Partager en STL', enabled: !empty),
         const PopupMenuDivider(),
         item('printers', Icons.print_outlined, 'Mes imprimantes'),
@@ -522,6 +523,7 @@ class _PrepareBar extends StatelessWidget {
     final presets = studio.presets;
     final empty = studio.scene.isEmpty;
     if (studio.selection.isNotEmpty) return const ObjectBar();
+    if (studio.scene.shown?.file != null) return const GcodeBar();
     final outside = studio.scene.instances.where((i) => !i.inside && i.printable).toList();
     // Arranging only helps what is not larger than the plate.
     final fits = outside.every((i) => i.size[0] <= presets.size[0] && i.size[1] <= presets.size[1] && i.size[2] <= presets.size[2]);

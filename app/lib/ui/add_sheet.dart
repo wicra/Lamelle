@@ -18,7 +18,7 @@ class AddSheet extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.file_open_outlined),
           title: const Text('Un fichier du téléphone'),
-          subtitle: const Text(modelFormats),
+          subtitle: const Text('$modelFormats, G-code'),
           onTap: () {
             Navigator.pop(context);
             studio.pickFiles();
