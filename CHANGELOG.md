@@ -38,6 +38,8 @@
 - L'app restait bloquée quand Android recréait son écran, par exemple après un changement de fond d'écran.
 - Les réglages d'un objet proposaient aussi ceux qui n'ont d'effet que sur tout le plateau, et gardaient grisés ceux de ses propres supports.
 - Changer la couleur d'un filament remettait à zéro les volumes de purge du projet.
+- Retirer un filament au milieu de la liste décalait les couleurs des objets. L'app demande aussi par lequel le remplacer.
+- Changer de buse ou d'imprimante faisait perdre la liste des bobines et leurs couleurs.
 
 **À savoir**
 - Pas encore essayée sur un vrai téléphone, ni avec une vraie impression : surveillez la première.

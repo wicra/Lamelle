@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/state/studio.dart';
+import 'package:slicer_mobile/ui/widgets.dart';
 
 import '../support.dart';
 
@@ -18,6 +19,8 @@ void main() {
     await phone.scrollTo(action);
     await phone.tap(action);
   }
+
+  Finder dot(int filament) => find.byWidgetPredicate((w) => w is DotButton && w.name.startsWith('Filament $filament,'));
 
   testWidgets('other settings between two heights', (tester) async {
     final phone = await Phone.ready(tester, folder);
@@ -119,7 +122,7 @@ void main() {
       studio.presets.filaments[1].copyWith(color: const Color(0xFFFFFFFF)),
     ]);
     await phone.wait();
-    await phone.tap(find.widgetWithText(ActionChip, 'PLA'));
+    await phone.tap(dot(1));
     await phone.tap('Purge entre couleurs');
     var purge = (await studio.purge()).nozzles.single;
     expect((purge.changed, purge.multiplier), (false, 1));
@@ -138,6 +141,37 @@ void main() {
     await phone.tap('Automatique');
     purge = (await studio.purge()).nozzles.single;
     expect(purge.changed, isFalse);
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('a filament goes, and the others keep their objects', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    for (var i = 0; i < 2; i++) {
+      await phone.tap(find.byTooltip('Ajouter un filament'));
+    }
+    final colors = [for (final f in studio.presets.filaments) f.color];
+    await phone.add('Cube');
+    await studio.edit('extruder', {...studio.targetObjects, 'extruder': 3});
+    await studio.select({});
+    await phone.wait();
+
+    // The second one is not used: nothing to ask.
+    await phone.shoot('70-three-filaments');
+    await phone.tap(dot(2));
+    await phone.tap('Retirer ce filament');
+    expect([for (final f in studio.presets.filaments) f.color], [colors[0], colors[2]]);
+    expect(studio.scene.objects.single.extruder, 2);
+
+    await phone.tap(find.byTooltip('Ajouter un filament'));
+    await phone.tap(dot(2));
+    await phone.tap('Retirer ce filament');
+    expect(find.text('Imprimer avec quoi à la place ?'), findsOneWidget);
+    await phone.shoot('71-remove-filament');
+    await phone.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.byType(ListTile)).last);
+    expect((studio.presets.filaments.length, studio.scene.objects.single.extruder), (2, 2));
+    await phone.tap(Icons.undo);
+    expect((studio.presets.filaments.length, studio.presets.filaments[1].color, studio.scene.objects.single.extruder), (3, colors[2], 2));
     await phone.stop();
   }, skip: noEngine != false);
 

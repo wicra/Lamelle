@@ -257,16 +257,13 @@ void Engine::end_paint(bool keep)
         painter = std::move(m_painter);
     }
     if (keep) {
-        const Snapshot before{"Painting", m_model};
+        Snapshot       before  = snapshot("Painting");
         bool           changed = false;
         for (ModelObject *object : m_model.objects)
             for (ModelVolume *volume : object->volumes)
                 if (const auto part = painter->parts.find(volume->id().id); part != painter->parts.end())
                     changed |= annotation(*volume, painter->kind).set(*part->second.selector);
-        if (changed) {
-            m_undo.push_back(before);
-            m_redo.clear();
-        }
+        if (changed) remember(std::move(before));
     }
     painter.reset();
     view.set_paint(PaintKind::None, 0.f);

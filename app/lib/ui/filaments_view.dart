@@ -83,13 +83,37 @@ class FilamentSheet extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.delete_outline),
             title: const Text('Retirer ce filament'),
-            onTap: () {
+            onTap: () async {
+              final instead = await _instead(context);
+              if (instead == null || !context.mounted) return;
               Navigator.pop(context);
-              studio.setFilaments([...slots]..removeAt(slot));
+              await studio.edit('filament.remove', {'slot': slot, 'instead': instead});
             },
           ),
         ],
       ],
+    );
+  }
+
+  /// What prints the objects that had this filament. Null: the user gave up.
+  Future<int?> _instead(BuildContext context) async {
+    final studio = context.readStudio, slots = studio.presets.filaments;
+    final others = [for (var i = 0; i < slots.length; i++) i]..remove(slot);
+    if (others.length == 1 || !studio.scene.uses(slot + 1)) return others.first;
+    return showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Imprimer avec quoi à la place ?'),
+        children: [
+          for (final i in others)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              leading: FilamentDot(color: slots[i].color, label: '${i + 1}', size: 32),
+              title: Text(slots[i].label),
+              onTap: () => Navigator.pop(context, i),
+            ),
+        ],
+      ),
     );
   }
 }

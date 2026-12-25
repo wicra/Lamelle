@@ -330,13 +330,21 @@ void Engine::select_printer(const std::string &name)
 {
     if (m_presets->printers.find_preset(name) == nullptr) throw UserError("Unknown printer: " + name);
     keep_flush([&] { change_printer(name); });
+    limit_filaments();
     after_printer_change();
 }
 
 void Engine::change_printer(const std::string &name)
 {
-    const Preset *preset = m_presets->printers.find_preset(name);
+    const Preset     *preset         = m_presets->printers.find_preset(name);
     const std::string previous_model = m_printer_chosen ? m_presets->printers.get_edited_preset().config.opt_string("printer_model") : "";
+    struct Spool { std::string preset, alias, type, color; };
+    std::vector<Spool> spools;
+    const auto         colors = m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values;
+    for (size_t i = 0; m_printer_chosen && i < m_presets->filament_presets.size(); ++i)
+        if (const Preset *filament = m_presets->filaments.find_preset(m_presets->filament_presets[i], false))
+            spools.push_back({filament->name, filament->alias, filament->config.opt_string("filament_type", 0u), i < colors.size() ? colors[i] : ""});
+
     if (preset->is_system) {
         // Also picks the printer's default print settings and filament.
         PresetBundle::PresetPreferences preferred;
@@ -348,45 +356,33 @@ void Engine::change_printer(const std::string &name)
         m_presets->update_compatible(PresetSelectCompatibleType::Always);
         m_presets->update_multi_material_filament_presets();
     }
-    // Keep one valid filament per slot.
-    for (std::string &slot : m_presets->filament_presets) {
-        const Preset *filament = m_presets->filaments.find_preset(slot, false);
-        if (filament == nullptr || !filament->is_compatible) slot = m_presets->filaments.get_selected_preset_name();
+
+    // The spools stay the same, each with the profile that this printer has for it.
+    json slots = json::array();
+    for (const Spool &spool : spools) {
+        const Preset *best      = nullptr;
+        int           best_rank = 4;
+        for (const Preset &filament : m_presets->filaments) {
+            if (!filament.is_visible || !filament.is_compatible || filament.is_default) continue;
+            const int rank = filament.name == spool.preset                                            ? 0
+                           : !spool.alias.empty() && filament.alias == spool.alias                    ? 1
+                           : filament.config.opt_string("filament_type", 0u) == spool.type            ? 2
+                           : filament.name == m_presets->filaments.get_selected_preset_name()         ? 3
+                                                                                                      : 4;
+            if (rank < best_rank) {
+                best      = &filament;
+                best_rank = rank;
+            }
+        }
+        if (best != nullptr) slots.push_back({{"preset", best->name}, {"color", spool.color}});
     }
+    if (!slots.empty()) change_filaments(slots);
+
     // The plate decides the bed temperature: start with the one sold with the printer, as the desktop does.
     Preset &printer = m_presets->printers.get_edited_preset();
     if (printer.config.opt_string("printer_model") != previous_model || !printer.config.opt_bool("support_multi_bed_types"))
         m_presets->project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(printer.get_default_bed_type(m_presets.get())));
     m_printer_chosen = true;
-}
-
-// slots: [{preset, color}]
-void Engine::set_filaments(const json &slots)
-{
-    if (!slots.is_array() || slots.empty() || slots.size() > 16) throw UserError("filaments: 1 to 16 slots");
-    for (const json &slot : slots) {
-        const std::string name = slot.at("preset");
-        if (m_presets->filaments.find_preset(name, false) == nullptr) throw UserError("Unknown filament: " + name);
-    }
-    keep_flush([&] { change_filaments(slots); });
-}
-
-void Engine::change_filaments(const json &slots)
-{
-    m_presets->set_num_filaments(unsigned(slots.size()));
-    auto &colors = m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values;
-    auto &multi  = m_presets->project_config.option<ConfigOptionStrings>("filament_multi_colour")->values;
-    colors.resize(slots.size());
-    multi.resize(slots.size());
-    for (size_t i = 0; i < slots.size(); ++i) {
-        m_presets->filament_presets[i] = slots[i].at("preset").get<std::string>();
-        colors[i] = multi[i] = slots[i].value("color", std::string("#36A8E1"));
-    }
-    // The first slot is the one whose edited values count when there is a single filament.
-    if (m_presets->filaments.get_selected_preset_name() != m_presets->filament_presets[0])
-        m_presets->filaments.select_preset_by_name(m_presets->filament_presets[0], false);
-    m_presets->update_compatible(PresetSelectCompatibleType::Never);
-    m_presets->update_multi_material_filament_presets();
 }
 
 // ---- Session: what was selected and modified, to find it again after the app was closed ----------
@@ -554,11 +550,6 @@ void Engine::register_presets()
         m_presets->prints.select_preset_by_name(name, true);
         m_presets->update_compatible(PresetSelectCompatibleType::Never);
         change_print(changes);
-        return presets_state();
-    };
-    m_methods["filaments.set"] = [this](const json &a) {
-        set_filaments(a.at("slots"));
-        sync_view();
         return presets_state();
     };
     m_methods["plate.set"] = [this](const json &a) {

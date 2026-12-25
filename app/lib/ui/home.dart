@@ -479,15 +479,24 @@ class _PrepareBar extends StatelessWidget {
                       onPressed: () => _openSettings(context),
                     ),
                   ),
+                // With their names, several would push the button that adds one off the screen.
                 for (final (i, f) in presets.filaments.indexed)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ActionChip(
-                      avatar: FilamentDot(color: f.color, label: presets.filaments.length > 1 ? '${i + 1}' : '', size: 24),
-                      label: Text(f.label.replaceFirst('Elegoo ', '')),
-                      onPressed: () => openSheet<void>(context, FilamentSheet(slot: i)),
-                    ),
-                  ),
+                  presets.filaments.length > (wide ? 3 : 1)
+                      ? DotButton(
+                          name: 'Filament ${i + 1}, ${f.label}',
+                          color: f.color,
+                          label: '${i + 1}',
+                          size: 32,
+                          onTap: () => openSheet<void>(context, FilamentSheet(slot: i)),
+                        )
+                      : Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ActionChip(
+                            avatar: FilamentDot(color: f.color, label: presets.filaments.length > 1 ? '${i + 1}' : '', size: 24),
+                            label: Text(f.label.replaceFirst('Elegoo ', '')),
+                            onPressed: () => openSheet<void>(context, FilamentSheet(slot: i)),
+                          ),
+                        ),
                 if (presets.filaments.length < 16)
                   IconButton(tooltip: 'Ajouter un filament', onPressed: studio.addFilament, icon: const Icon(Icons.add_circle_outline)),
               ],

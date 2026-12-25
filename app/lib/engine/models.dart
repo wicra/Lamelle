@@ -357,6 +357,9 @@ class Scene {
   /// What the test print on the plate is for, see calibration.dart.
   final Json? calibration;
 
+  /// Whether an object, or a part of one, has this filament.
+  bool uses(int filament) => usedFilaments.contains(filament) || objects.any((o) => o.extruder == filament || o.volumes.any((v) => v.extruder == filament));
+
   bool get isEmpty => objects.isEmpty;
   Iterable<SceneInstance> get instances => objects.expand((o) => o.instances);
   SceneObject? objectOf(int instance) => objects.where((o) => o.instances.any((i) => i.id == instance)).firstOrNull;

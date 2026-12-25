@@ -1272,6 +1272,99 @@ class Text(unittest.TestCase):
         self.assertEqual(len(engine("scene")["objects"][0]["volumes"]), 1)
 
 
+class Filaments(unittest.TestCase):
+    """Objects name their filament by its number: it follows when another one is taken away."""
+
+    COLORS = ["#E53935", "#43A047", "#1E88E5"]
+
+    def setUp(self):
+        reset()
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": color} for color in self.COLORS])
+
+    def colors(self):
+        return [f["color"] for f in engine("presets")["filaments"]]
+
+    def used(self):
+        scene = engine("scene")
+        return [o["extruder"] for o in scene["objects"]]
+
+    def three_cubes(self):
+        for i in range(3):
+            item = engine("shape.add", shape="cube", name=f"cube {i}", size=10)["objects"][-1]
+            engine("extruder", objects=[item["id"]], extruder=i + 1)
+        return engine("scene")["objects"]
+
+    def test_the_next_ones_move(self):
+        self.three_cubes()
+        engine("config.set", type="print", values={"support_filament": 3, "support_interface_filament": 2})
+        engine("layer.code", z=4, type="filament", filament=3)
+        scene = engine("filament.remove", slot=1, instead=2)
+        self.assertTrue(scene["presets"])
+        self.assertEqual(self.colors(), [self.COLORS[0], self.COLORS[2]])
+        self.assertEqual(self.used(), [1, 2, 2])
+        self.assertEqual([c["filament"] for c in scene["layerCodes"]], [2])
+        values = engine("config", type="print")["values"]
+        self.assertEqual((values["support_filament"], values["support_interface_filament"]), ("2", "2"))
+        self.assertGreater(engine("slice")["filamentChanges"], 0)
+
+        engine("undo")
+        self.assertEqual((self.colors(), self.used()), (self.COLORS, [1, 2, 3]))
+        values = engine("config", type="print")["values"]
+        self.assertEqual((values["support_filament"], values["support_interface_filament"]), ("3", "2"))
+        engine("redo")
+        self.assertEqual((self.colors(), self.used()), ([self.COLORS[0], self.COLORS[2]], [1, 2, 2]))
+        engine("config.set", type="print", values={"support_filament": 0, "support_interface_filament": 0})
+
+    def test_parts_and_paint(self):
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
+        part = engine("shape.add", shape="cube", size=6, object=item["id"], type="part")["objects"][0]["volumes"][-1]["id"]
+        engine("extruder", volume=part, extruder=3)
+        engine("range.put", object=item["id"], **{"from": 2, "to": 6})
+        engine("paint.begin", kind="color")
+        engine("paint.tool", tool="fill", state=3, angle=30)
+        engine.picture()
+        x, y = engine.project(128, 128, 30)
+        engine.paint(0, x, y)
+        engine.paint(2, x, y)
+        engine("paint.end", keep=True)
+        self.assertEqual(engine("scene")["usedFilaments"], [1, 3])
+        scene = engine("filament.remove", slot=0)
+        # What had the first one takes the next, by itself.
+        self.assertEqual((scene["objects"][0]["extruder"], scene["objects"][0]["volumes"][-1]["extruder"]), (1, 2))
+        self.assertEqual(scene["usedFilaments"], [1, 2])
+        self.assertTrue(scene["objects"][0]["volumes"][0]["colorPainted"])
+        scene = engine("filament.remove", slot=1, instead=0)
+        self.assertEqual(scene["usedFilaments"], [1])
+        self.assertEqual(engine("slice")["filamentChanges"], 0)
+
+    def test_fewer_filaments_than_the_objects_use(self):
+        self.three_cubes()
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#FFFFFF"}, {"preset": "Elegoo PLA @EC2", "color": "#000000"}])
+        self.assertEqual(self.used(), [1, 2, 1])
+        # Going back must not bring a filament that is no longer there.
+        engine("undo")
+        self.assertLessEqual(max(self.used()), 2)
+
+    def test_another_nozzle_keeps_them(self):
+        self.three_cubes()
+        engine("printer.select", preset="Elegoo Centauri 2 0.6 nozzle")
+        self.assertEqual(self.colors(), self.COLORS)
+        self.assertEqual(self.used(), [1, 2, 3])
+        engine("filaments.set", slots=[{"preset": "Elegoo PETG @EC2", "color": "#FFFFFF"}, {"preset": "Elegoo PLA @EC2", "color": "#000000"}])
+        engine("printer.select", preset="Elegoo Neptune 4 0.4 nozzle")
+        filaments = engine("presets")["filaments"]
+        self.assertEqual([(f["type"], f["color"]) for f in filaments], [("PETG", "#FFFFFF"), ("PLA", "#000000")])
+        self.assertNotIn("EC2", filaments[0]["preset"])
+
+    def test_refusals(self):
+        for wrong in ({"slot": 3}, {"slot": 1, "instead": 1}, {"slot": 0, "instead": 3}):
+            with self.subTest(wrong), self.assertRaises(EngineError):
+                engine("filament.remove", **wrong)
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#FFFFFF"}])
+        with self.assertRaises(EngineError):
+            engine("filament.remove", slot=0)
+
+
 class Purge(unittest.TestCase):
     """What is purged between two filaments."""
 

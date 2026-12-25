@@ -282,20 +282,35 @@ void Engine::remember(Snapshot before)
     m_redo.clear();
 }
 
+Snapshot Engine::snapshot(const std::string &name, unsigned also) const
+{
+    Snapshot now{name, m_model, std::nullopt, std::nullopt};
+    if ((also & ALSO_PRINT) != 0) now.settings = print_settings();
+    if ((also & ALSO_FILAMENTS) != 0) now.filaments = filament_slots();
+    return now;
+}
+
+void Engine::restore(const Snapshot &snapshot)
+{
+    m_model = snapshot.model;
+    if (snapshot.filaments) set_filament_slots(*snapshot.filaments);
+    if (snapshot.settings) set_print_settings(*snapshot.settings);
+    limit_filaments();
+}
+
 json Engine::step(std::vector<Snapshot> &from, std::vector<Snapshot> &to)
 {
-    bool settings = false;
+    unsigned also = ALSO_NOTHING;
     if (!from.empty()) {
-        Snapshot next = std::move(from.back());
+        const Snapshot next = std::move(from.back());
         from.pop_back();
-        settings = next.settings.has_value();
-        to.push_back({next.name, m_model, settings ? std::optional<PrintSettings>(print_settings()) : std::nullopt});
-        m_model = std::move(next.model);
-        if (settings) set_print_settings(*next.settings);
+        also = (next.settings ? ALSO_PRINT : 0u) | (next.filaments ? ALSO_FILAMENTS : 0u);
+        to.push_back(snapshot(next.name, also));
+        restore(next);
         sync_view();
     }
     json result = scene();
-    if (settings) result["presets"] = true;
+    if (also != ALSO_NOTHING) result["presets"] = true;
     return result;
 }
 
@@ -728,21 +743,20 @@ void Engine::save_project(const std::string &path)
     if (!store_bbs_3mf(params)) throw UserError(tr("Failed to save the project."));
 }
 
-Engine::Method Engine::edit(const char *name, std::function<void(const json &)> action, bool settings)
+Engine::Method Engine::edit(const char *name, std::function<void(const json &)> action, unsigned also)
 {
-    return [this, name, action = std::move(action), settings](const json &args) {
-        Snapshot before{name, m_model, settings ? std::optional<PrintSettings>(print_settings()) : std::nullopt};
+    return [this, name, action = std::move(action), also](const json &args) {
+        Snapshot before = snapshot(name, also);
         m_note.clear();
         try {
             action(args);
         } catch (...) {
-            m_model = before.model;
-            if (settings) set_print_settings(*before.settings);
+            restore(before);
             throw;
         }
         remember(std::move(before));
         json result = scene();
-        if (settings) result["presets"] = true;
+        if (also != ALSO_NOTHING) result["presets"] = true;
         if (!m_note.empty()) result["note"] = m_note;
         sync_view();
         return result;
@@ -759,12 +773,12 @@ void Engine::register_model()
 
     m_methods["scene"] = [this](const json &) { return scene(); };
     m_methods["model.add"] = [this](const json &args) {
-        Snapshot before{"Import", m_model, std::nullopt};
+        Snapshot before = snapshot("Import");
         json           result;
         try {
             result = add_file(args.at("path"), args.value("name", std::string()), args.value("settings", true), args.value("plate", -1));
         } catch (...) {
-            m_model = before.model;
+            restore(before);
             throw;
         }
         remember(std::move(before));
@@ -1115,7 +1129,7 @@ void Engine::register_model()
         m_note = "layers-lost";
     });
     // What the assistant proposed, see advisor.cpp.
-    m_methods["advice.apply"] = edit("Best settings", [this](const json &a) { apply_plan(a); }, true);
+    m_methods["advice.apply"] = edit("Best settings", [this](const json &a) { apply_plan(a); }, ALSO_PRINT);
     m_methods["layers.adaptive"] = edit("Variable layer height", [this](const json &a) {
         ModelObject *object = object_by_id(a.at("object").get<size_t>());
         if (a.value("off", false)) {

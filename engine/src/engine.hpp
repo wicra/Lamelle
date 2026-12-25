@@ -39,12 +39,24 @@ struct PrintSettings
     DynamicPrintConfig config;
 };
 
+/// The filaments of the plate: their profiles, and what the project says of them.
+struct FilamentSlots
+{
+    std::string              printer;
+    std::vector<std::string> presets;
+    DynamicPrintConfig       project;
+};
+
 struct Snapshot
 {
     std::string                  name;
     Model                        model;
     std::optional<PrintSettings> settings; // for the edits that also change them
+    std::optional<FilamentSlots> filaments;
 };
+
+/// What an edit changes besides the plate.
+enum Also : unsigned { ALSO_NOTHING = 0, ALSO_PRINT = 1, ALSO_FILAMENTS = 2 };
 
 struct SliceResult
 {
@@ -74,6 +86,7 @@ private:
     std::map<std::string, Method> m_methods;
     void                          register_presets();
     void                          register_profiles();
+    void                          register_filaments();
     void                          register_flush();
     void                          register_model();
     void                          register_cut();
@@ -96,10 +109,16 @@ private:
     json              set_options(const json &args);
     void              select_printer(const std::string &name);
     void              change_printer(const std::string &name);
-    void              set_filaments(const json &slots);
-    void              change_filaments(const json &slots);
     void              after_printer_change();
     DynamicPrintConfig full_config() const;
+    // the filaments of the plate (filaments.cpp)
+    void                set_filaments(const json &slots);
+    void                change_filaments(const json &slots);
+    void                remove_filament(size_t slot, size_t instead);
+    // Objects cannot use more filaments than there are.
+    void                limit_filaments();
+    FilamentSlots       filament_slots() const;
+    void                set_filament_slots(const FilamentSlots &slots);
     // what is purged between filaments (flush.cpp)
     std::vector<double> automatic_flush() const;
     void                keep_flush(const std::function<void()> &change);
@@ -119,12 +138,13 @@ private:
 
     // ---- model (model.cpp)
     // Runs an edit, records it for undo, refreshes the view and answers with the new scene.
-    // settings: it also changes the print settings.
-    Method         edit(const char *name, std::function<void(const json &)> action, bool settings = false);
+    Method         edit(const char *name, std::function<void(const json &)> action, unsigned also = ALSO_NOTHING);
     json           scene();
     std::vector<SceneVolume> scene_volumes() const;
     std::vector<ColorRGBA>   palette() const;
     void           sync_view();
+    Snapshot       snapshot(const std::string &name, unsigned also = ALSO_NOTHING) const;
+    void           restore(const Snapshot &snapshot);
     // Records what the plate was before an edit.
     void           remember(Snapshot before);
     // Goes back, and leaves in the other list how to come here again.
