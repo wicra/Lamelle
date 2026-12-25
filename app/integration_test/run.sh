@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs the app test on the connected phone or emulator, with pictures of the screen and the log in build/emulator. First:
-# flutter build apk --debug --target integration_test/app_test.dart
+# Tries the app on the connected phone or emulator, with pictures of the screen and the log in build/emulator. First:
+# flutter build apk --debug --target integration_test/app_test.dart, copied to phone/test.apk,
+# and flutter build apk --release, copied to phone/release.apk.
 # In the CI, PHONE has the options of the emulator, and PHONE_LOG what it says.
 set -uo pipefail
 out=build/emulator
@@ -18,19 +19,47 @@ prepare() {
   log=$!
 }
 
-# The emulator itself dies now and then on these busy machines. Only then, a test starts again on a new one, which draws in another
-# way: what fails on a phone that lives fails for good.
-others=(swangle lavapipe swiftshader)
+drawing() { grep -i 'graphics adapter\|vulkan device' "${PHONE_LOG:-/dev/null}" || true; }
+
+# What the emulator was doing when it died, from what the system kept of it.
+autopsy() {
+  local core
+  for _ in $(seq 60); do pgrep -f qemu-system > /dev/null || break; sleep 1; done # it may still be writing it
+  echo "---- The last lines of the phone:"
+  tail -40 "$out/logcat.txt" | cut -c1-220
+  echo "---- and of the emulator:"
+  tail -30 "$PHONE_LOG" | grep -v androidboot | cut -c1-300
+  free -m
+  core=$(ls -t /tmp/core.* 2>/dev/null | head -1)
+  [ -n "$core" ] || { echo "It left nothing."; return; }
+  command -v gdb > /dev/null || { sudo -n apt-get update -qq; sudo -n apt-get install -y -qq gdb; } > /dev/null 2>&1
+  sudo -n chmod a+r "$core"
+  echo "---- Where it was ($(du -h "$core" | cut -f1)):"
+  # Of a long line, the name of the function and, at its end, that of the library.
+  timeout 240 gdb -q -batch -ex 'set print frame-arguments none' -ex 'bt 40' -ex 'x/3i $pc' -ex 'info registers rip rsp' -ex 'info threads' \
+    "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless" "$core" 2>&1 \
+    | grep -v '^\[New LWP\|^warning' | awk '{ print length > 230 ? substr($0, 1, 150) " … " substr($0, length - 75) : $0 }' | head -120
+  sudo -n rm -f "$core"
+}
+
+# The emulator itself dies now and then. Only then, a test starts again on a new one, which draws in another way: what fails on a
+# phone that lives fails for good. "host" draws with the library of the computer (Mesa), which wants a screen.
+others=(host swiftshader host)
 reborn() {
   [ -n "${PHONE:-}" ] && [ ${#others[@]} -gt 0 ] && [ "$(timeout 20 adb get-state 2>/dev/null)" != device ] || return 1
-  echo "---- The emulator died. Its last words:"
-  tail -30 "$PHONE_LOG"
-  uptime && free -m && df -h / | tail -1
-  sudo -n dmesg 2>/dev/null | tail -5
+  echo "---- The emulator died."
+  autopsy
   pkill -f qemu-system
   sleep 3
+  if [ "${others[0]}" = host ] && [ -z "${DISPLAY:-}" ]; then
+    { sudo -n apt-get update -qq; sudo -n apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libegl-mesa0; } > /dev/null 2>&1
+    export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
+    Xvfb :99 -screen 0 1280x1024x24 > /dev/null 2>&1 &
+    sleep 2
+  fi
+  echo "---- The same test on a new one, that draws with: ${others[0]}"
   # shellcheck disable=SC2086
-  "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test ${PHONE/-gpu software/-gpu ${others[0]}} -wipe-data >> "$PHONE_LOG" 2>&1 &
+  "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test ${PHONE/-gpu swiftshader/-gpu ${others[0]}} -wipe-data > "$PHONE_LOG" 2>&1 &
   others=("${others[@]:1}")
   timeout 300 adb wait-for-device || return 1
   for _ in $(seq 100); do
@@ -39,7 +68,7 @@ reborn() {
   done
   for scale in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $scale 0.0; done
   prepare
-  echo "---- The same test on a new one"
+  drawing
 }
 
 try() {
@@ -50,19 +79,14 @@ try() {
   done
 }
 
-debug_build() {
-  timeout -k 20 600 flutter drive --driver test_driver/integration_test.dart --use-application-binary build/app/outputs/flutter-apk/app-debug.apk \
-    -d "$(adb devices | awk 'NR == 2 { print $1 }')"
-}
-
-# The app that people install is compiled and shrunk differently: its first screen needs the engine and its profiles.
-release=build/app/outputs/flutter-apk/app-x86_64-release.apk
-release_build() {
-  timeout -k 20 900 python3 integration_test/release.py "$release" && timeout -k 20 600 python3 integration_test/update.py "$release"
-}
+# The app that people install is compiled and shrunk differently from the one with a test inside.
+inside() { timeout -k 20 600 python3 integration_test/inside.py phone/test.apk; }
+release() { timeout -k 20 900 python3 integration_test/release.py phone/release.apk; }
+update() { timeout -k 20 600 python3 integration_test/update.py phone/release.apk; }
+release_then_update() { release && update; }
 
 prepare
-[ -f "${PHONE_LOG:-}" ] && grep -iE 'gpu|vulkan|renderer|graphics' "$PHONE_LOG" | head -20
+drawing
 (
   n=0
   while sleep 3; do
@@ -72,22 +96,14 @@ prepare
 ) &
 shots=$!
 # None may wait for ever: the pictures and the log say more than a job that was cut.
-try debug_build
+try inside && try release_then_update
 status=$?
-if [ $status -eq 0 ] && [ -f "$release" ]; then
-  try release_build
-  status=$?
-  sleep 4 # one more picture
-fi
+sleep 4 # one more picture
 kill $shots $log 2>/dev/null
 df -h / | tail -1
 if [ $status -ne 0 ]; then
   echo "---- What the phone says"
-  grep -aE 'AndroidRuntime|FATAL|DEBUG  |libc  |flutter |slicer|lowmemorykiller|ANR in' "$out/logcat.txt" | tail -120
-  echo "---- What the machine under it says"
-  free -m
-  sudo -n dmesg 2>/dev/null | grep -iE 'out of memory|oom|segfault|qemu' | tail -20
-  [ -f "${PHONE_LOG:-}" ] && tail -30 "$PHONE_LOG"
+  grep -aE 'AndroidRuntime|FATAL|DEBUG  |libc  |flutter |slicer|lowmemorykiller|ANR in' "$out/logcat.txt" | tail -120 | cut -c1-300
 fi
 # The pictures, small enough for the log: "sed" the lines between the marks, then "base64 -d".
 if python3 -m pip install --quiet --break-system-packages pillow 2>/dev/null || python3 -c 'import PIL'; then

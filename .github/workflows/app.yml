@@ -5,6 +5,9 @@ on:
   push:
     paths: ['app/**', 'engine/**', '!**.md', 'CHANGELOG.md', '.github/workflows/app.yml', '.github/workflows/engine.yml']
   workflow_dispatch:
+    inputs:
+      from:
+        description: Number of a former run (at the end of its address), to try and publish what it built without building again
 # The running build always ends, so that what it compiled is kept. Of those waiting, only the last one runs.
 concurrency:
   group: app-${{ github.ref }}
@@ -12,6 +15,7 @@ concurrency:
 permissions: { contents: read }
 jobs:
   checks:
+    if: ${{ !inputs.from }}
     runs-on: ubuntu-24.04
     defaults:
       run: { working-directory: app }
@@ -20,15 +24,17 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: 3.50.4, cache: true }
       - run: flutter pub get
-      - run: dart format --output none --set-exit-if-changed lib test integration_test test_driver
+      - run: dart format --output none --set-exit-if-changed lib test integration_test
       - run: flutter analyze
       - run: flutter test
 
   engine:
+    if: ${{ !inputs.from }}
     uses: ./.github/workflows/engine.yml
 
   # Printer profiles and translations.
   resources:
+    if: ${{ !inputs.from }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -43,15 +49,12 @@ jobs:
           engine/scripts/fetch-engine.sh "$RUNNER_TEMP/elegooslicer"
           mkdir -p packed && engine/scripts/pack-resources.sh "$RUNNER_TEMP/elegooslicer" "$PWD/packed/resources"
       - uses: actions/upload-artifact@v4
-        with: { name: engine-resources, path: packed/resources.zip, if-no-files-found: error }
+        with: { name: engine-resources, path: packed/resources.zip, if-no-files-found: error, retention-days: 3 }
 
-  android:
+  build:
     needs: [checks, engine, resources]
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      PHONE: -no-window -no-snapshot -gpu software -skin 540x1200 -noaudio -no-boot-anim -camera-back none
-      PHONE_LOG: /tmp/phone.log
+    timeout-minutes: 40
     defaults:
       run: { working-directory: app }
     steps:
@@ -89,27 +92,40 @@ jobs:
           flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64 \
             --build-number ${{ github.run_number }} --dart-define APP_VERSION="$version (${{ github.run_number }})"
       - uses: actions/upload-artifact@v4
-        with: { name: slicer-apk, path: app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk, if-no-files-found: error }
-      # The whole app on an emulated phone. Its system image needs more room than the runner has left.
-      - run: |
-          sudo rm -rf /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/powershell
-          df -h / | tail -1
-      # Built before the phone starts: there is not enough memory for both, and a phone that lacks some just dies.
+        with: { name: slicer-apk, path: app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk, if-no-files-found: error, retention-days: 30 }
+      # The same app for the emulated phone, and another one with a test inside.
       - run: |
           flutter build apk --debug --target integration_test/app_test.dart --target-platform android-x64
-          (cd android && ./gradlew --stop)
-          pkill java || true
-          # Nothing is compiled any more. The phone died once, for lack of disk.
-          rm -rf build/app/intermediates && sudo rm -rf "$ANDROID_HOME"/ndk*
-          sudo fallocate -l 2G /more.swap && sudo chmod 600 /more.swap && sudo mkswap -q /more.swap && sudo swapon /more.swap
-          free -m && ps axo rss,comm --sort=-rss | head -6
-          df -h / | tail -1
-      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          mkdir phone && mv build/app/outputs/flutter-apk/app-debug.apk phone/test.apk && mv build/app/outputs/flutter-apk/app-x86_64-release.apk phone/release.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: phone-apks, path: app/phone, if-no-files-found: error, retention-days: 3 }
+
+  # The whole app on an emulated phone.
+  phone:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.from) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions: { contents: read, actions: read }
+    env:
+      PHONE: -no-window -no-snapshot -gpu swiftshader -skin 540x1200 -noaudio -no-boot-anim -camera-back none
+      PHONE_LOG: /tmp/phone.log
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: phone-apks, path: app/phone, run-id: '${{ inputs.from || github.run_id }}', github-token: '${{ github.token }}' }
+      # Its system image needs more room than the machine has left. If the emulator dies, what remains of it tells why: see run.sh.
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL "$ANDROID_HOME"/ndk*
+          sudo sysctl -q -w kernel.core_pattern=/tmp/core.%p
+          sudo prlimit --core=unlimited:unlimited --pid "$(pgrep -o -f Runner.Worker)" || true
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          df -h / | tail -1 && free -m
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
-          target: google_apis
           profile: pixel_6
           ram-size: 2560M
           disable-animations: true
@@ -118,19 +134,23 @@ jobs:
           script: bash integration_test/run.sh
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: emulator, path: app/build/emulator, if-no-files-found: ignore }
+        with: { name: emulator, path: app/build/emulator, if-no-files-found: ignore, retention-days: 7 }
 
   release:
-    needs: android
-    if: github.ref == 'refs/heads/main'
+    needs: phone
+    if: ${{ !cancelled() && needs.phone.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    permissions: { contents: write }
+    permissions: { contents: write, actions: read }
     env:
       GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.from || github.run_id }}
     steps:
+      - id: built
+        run: echo "commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .head_sha)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        with: { ref: '${{ steps.built.outputs.commit }}' }
       - uses: actions/download-artifact@v4
-        with: { name: slicer-apk, path: apk }
+        with: { name: slicer-apk, path: apk, run-id: '${{ env.RUN }}', github-token: '${{ github.token }}' }
       - run: |
           version="$(sed -n 's/^version: \([^+]*\).*/\1/p' app/pubspec.yaml)"
           if gh release view "v$version" >/dev/null 2>&1; then echo "v$version is already published"; exit 0; fi
@@ -138,4 +158,4 @@ jobs:
           [ -s notes.md ] || { echo "CHANGELOG.md does not describe $version yet: not published"; exit 0; }
           mv apk/app-arm64-v8a-release.apk "Strate-$version.apk"
           sha256sum "Strate-$version.apk"
-          gh release create "v$version" "Strate-$version.apk" --target "$GITHUB_SHA" --title "Strate $version" --notes-file notes.md
+          gh release create "v$version" "Strate-$version.apk" --target "$(git rev-parse HEAD)" --title "Strate $version" --notes-file notes.md

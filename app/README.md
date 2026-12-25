@@ -43,7 +43,7 @@ flutter analyze && flutter test          # with SLICER_ENGINE_LIB: also the whol
 SCREENSHOTS=/tmp/shots flutter test test/app   # keeps pictures of the screens
 ```
 
-Format with `dart format lib test integration_test test_driver` (160 columns, set in `analysis_options.yaml`).
+Format with `dart format lib test integration_test` (160 columns, set in `analysis_options.yaml`).
 
 For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) in
 `android/app/src/main/jniLibs/<abi>/libslicer_engine.so`, then `flutter run`.
@@ -62,6 +62,11 @@ For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) i
 
 `test/app/monkey_test.dart` touches the app at random: `MONKEY=<seed>` changes the touches, `MONKEY_SECONDS` their duration.
 `test/app/access_test.dart` checks the size and the name of what can be touched, and the contrast of texts.
+
+On an emulated phone, `integration_test/run.sh` runs `app_test.dart` (inside a debug app: `inside.py` follows it), then
+`release.py` and `update.py`, which touch the app that people install as a finger would. In the CI, that is the job `phone`.
+When only that job must run again, with another version of these scripts, start the workflow `app` by hand and give it the number
+of the former run: it takes what that run built, and publishes it if all goes well.
 
 `assets/licenses/` has the licences of the components of the engine; `index.json` names them. Keep it in step with
 `../engine/scripts/fetch-deps.sh`.
