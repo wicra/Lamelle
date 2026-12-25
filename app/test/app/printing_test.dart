@@ -197,6 +197,77 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
+  /// Anything that does not fit is an error of Flutter, hence of the test.
+  Future<void> everywhere(WidgetTester tester, String name, Size size, double text, String theme) async {
+    final printer = FakeCentauri();
+    try {
+      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
+    } on SocketException catch (e) {
+      return markTestSkipped('Needs the ports of a printer: $e');
+    }
+    addTearDown(printer.close);
+    tester.platformDispatcher.textScaleFactorTestValue = text;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final phone = await Phone.ready(tester, folder, size: size, prefs: {'theme': theme});
+    final studio = phone.studio;
+    await studio.savePrinters([const SavedPrinter(kind: PrinterKind.centauri2, name: 'Atelier', host: '127.0.0.1', code: 'secret', serial: 'SN1')]);
+    // Two things are wrong: the home screen says so too.
+    printer
+      ..status = 2
+      ..detail = 2502
+      ..wrong = [109, 2003];
+    await phone.until(() => find.textContaining('plus de filament').evaluate().isNotEmpty);
+    await phone.shoot('130-$name-home');
+    await phone.tap(find.text('Centauri 2').first);
+    await phone.until(() => find.textContaining('plus de filament').evaluate().length > 1);
+    await phone.shoot('131-$name-sheet');
+    await phone.tap('Suivre');
+    await phone.until(() => find.textContaining('plus de filament').evaluate().isNotEmpty);
+    await phone.shoot('132-$name-follow');
+
+    /// To the end of the page, a screen at a time.
+    Future<Finder> read(String page) async {
+      // Not the field of a number, which scrolls too.
+      final state = tester
+          .stateList<ScrollableState>(find.byType(Scrollable).hitTestable())
+          .lastWhere((s) => s.position.axis == Axis.vertical && s.position.viewportDimension > 100);
+      for (var screen = 0; ; screen++) {
+        await phone.shoot('133-$name-$page-$screen');
+        if (state.position.pixels >= state.position.maxScrollExtent - 1) break;
+        state.position.jumpTo((state.position.pixels + state.position.viewportDimension * .8).clamp(0, state.position.maxScrollExtent));
+        await phone.wait(150);
+      }
+      return find.byElementPredicate((e) => e is StatefulElement && e.state == state);
+    }
+
+    printer
+      ..status = 1
+      ..detail = 0
+      ..wrong = [];
+    await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
+    await phone.tap('Contrôle');
+    await phone.scrollTo('A4', within: await read('control'), by: -80);
+    await phone.tap('A4');
+    await read('spool');
+    await phone.back();
+    await phone.tap('Fichiers');
+    await phone.until(() => find.textContaining('vase').evaluate().isNotEmpty);
+    await phone.shoot('134-$name-files');
+    await phone.tap(find.textContaining('vase').first);
+    await phone.until(() => find.textContaining('Emplacement de chaque').evaluate().isNotEmpty);
+    await read('file');
+    expect(find.text('Supprimer de l’imprimante').hitTestable(), findsOne);
+    await phone.back();
+    await phone.tap('Historique');
+    await phone.until(() => find.textContaining('Terminée').evaluate().isNotEmpty);
+    await phone.shoot('135-$name-history');
+    await phone.stop();
+  }
+
+  testWidgets('the pages of the printer fit a small phone', (t) => everywhere(t, 'small', const Size(320, 480), 1, 'light'), skip: noEngine != false);
+  testWidgets('and large letters', (t) => everywhere(t, 'large', const Size(360, 740), 1.6, 'dark'), skip: noEngine != false);
+  testWidgets('and a phone on its side', (t) => everywhere(t, 'wide', const Size(800, 360), 1, 'glass'), skip: noEngine != false);
+
   testWidgets('prints through Home Assistant', (tester) async {
     final home = FakeHomeAssistant();
     await home.open();

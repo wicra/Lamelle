@@ -26,6 +26,7 @@ class PrinterChip extends StatelessWidget {
       builder: (context, _) {
         final watch = studio.watch, status = watch.status;
         final live = status == null ? null : describePrint(status);
+        final wrong = status?.problems.firstOrNull;
         return ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
@@ -33,7 +34,10 @@ class PrinterChip extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (live != null) ...[
+                if (wrong != null) ...[
+                  Icon(Icons.error, size: 28, color: context.colors.error),
+                  const SizedBox(width: 10),
+                ] else if (live != null) ...[
                   SizedBox.square(
                     dimension: 28,
                     child: CircularProgressIndicator(
@@ -61,7 +65,7 @@ class PrinterChip extends StatelessWidget {
                               style: const TextStyle(fontWeight: FontWeight.w700),
                             ),
                           ),
-                          if (status != null && live == null) ...[
+                          if (status != null && live == null && wrong == null) ...[
                             const SizedBox(width: 7),
                             Semantics(
                               label: stateName(status.state),
@@ -71,10 +75,10 @@ class PrinterChip extends StatelessWidget {
                         ],
                       ),
                       Text(
-                        live ?? ['buse ${presets.nozzle.replaceFirst('.', ',')}', if (presets.plateLabel.isNotEmpty) presets.plateLabel].join(' · '),
+                        wrong ?? live ?? ['buse ${presets.nozzle.replaceFirst('.', ',')}', if (presets.plateLabel.isNotEmpty) presets.plateLabel].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant),
+                        style: TextStyle(fontSize: 12, color: wrong == null ? context.colors.onSurfaceVariant : context.colors.error),
                       ),
                     ],
                   ),
@@ -224,6 +228,11 @@ class _LiveCardState extends State<_LiveCard> {
               const SizedBox(height: 12),
               LinearProgressIndicator(value: (status!.progress ?? 0) / 100, minHeight: 7, borderRadius: BorderRadius.circular(4)),
             ],
+            for (final problem in status?.problems ?? const <String>[])
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Advice(text: problem, lines: null),
+              ),
             if (full.isNotEmpty) ...[
               const SizedBox(height: 14),
               Row(

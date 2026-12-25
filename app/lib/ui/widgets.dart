@@ -290,7 +290,7 @@ class FilamentDot extends StatelessWidget {
       shape: BoxShape.circle,
       border: Border.all(color: selected ? context.colors.primary : context.colors.outlineVariant, width: selected ? 3 : 1),
     ),
-    child: Text(
+    child: FitText(
       label,
       style: TextStyle(fontSize: size * .44, fontWeight: FontWeight.w700, color: color.computeLuminance() > .4 ? Colors.black87 : Colors.white),
     ),
@@ -718,7 +718,11 @@ String formatNumber(double v, [int digits = 1]) {
 /// As typed in a field.
 String fieldNumber(double v, [int digits = 2]) => formatNumber(v, digits).replaceFirst(',', '.');
 
-String formatBytes(int bytes) => bytes < 1000000 ? '${(bytes / 1000).ceil()} ko' : '${formatNumber(bytes / 1000000)} Mo';
+String formatBytes(int bytes) => switch (bytes) {
+  < 1000000 => '${(bytes / 1000).ceil()} ko',
+  < 1000000000 => '${formatNumber(bytes / 1000000)} Mo',
+  _ => '${formatNumber(bytes / 1000000000)} Go',
+};
 
 /// "14 h 05", or "demain à 6 h 20": when something that takes this long would be over.
 String formatEnd(Duration d, {DateTime? now}) {

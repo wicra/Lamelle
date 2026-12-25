@@ -126,7 +126,7 @@ class _PrinterFilesViewState extends State<PrinterFilesView> with AutomaticKeepA
                 [
                   if (list != null && !_past) '${list.length} fichier${list.length > 1 ? 's' : ''}',
                   if (list != null && _past) '${list.length} impression${list.length > 1 ? 's' : ''}',
-                  if (_free != null && !_past) '${formatNumber(_free! / 1e9)} Go libres',
+                  if (_free != null && !_past) '${formatBytes(_free!)} libres',
                 ].join(' · '),
                 style: quiet,
               ),
