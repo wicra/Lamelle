@@ -11,6 +11,7 @@
 #include "libslic3r/Format/STL.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/GCode/WipeTower.hpp"
+#include "libslic3r/Geometry/ConvexHull.hpp"
 #include "libslic3r/MeshBoolean.hpp"
 #include "libslic3r/ModelArrange.hpp"
 #include "libslic3r/Orient.hpp"
@@ -270,48 +271,117 @@ json Engine::step(std::vector<Snapshot> &from, std::vector<Snapshot> &to)
 
 // ---- Loading and placing -----------------------------------------------------------------------
 
+namespace {
+// What two convex shapes cover when one slides over the other. Both go around counter-clockwise.
+Polygon minkowski(const Polygon &a, const Polygon &b)
+{
+    auto lowest = [](const Points &p) {
+        return size_t(std::min_element(p.begin(), p.end(), [](const Point &l, const Point &r) { return l.y() < r.y() || (l.y() == r.y() && l.x() < r.x()); }) - p.begin());
+    };
+    const Points &p = a.points, &q = b.points;
+    const size_t  start = lowest(p), other = lowest(q);
+    Polygon       sum;
+    for (size_t i = 0, j = 0; i < p.size() || j < q.size();) {
+        const Point &from = p[(start + i) % p.size()], &there = q[(other + j) % q.size()];
+        sum.points.push_back(from + there);
+        const Vec2d along = (p[(start + i + 1) % p.size()] - from).cast<double>(), beside = (q[(other + j + 1) % q.size()] - there).cast<double>();
+        const double turn = i == p.size() ? -1. : j == q.size() ? 1. : cross2(along, beside);
+        if (turn >= 0.) ++i;
+        if (turn <= 0.) ++j;
+    }
+    return sum;
+}
+
+// How far to move a convex shape to the free place nearest to a target. Nothing when there is no room.
+std::optional<Point> way_to_room(const Polygon &shape, const Polygon &bed, const Polygons &taken, const Point &target, double gap)
+{
+    // The shape stays on the bed: only its extreme points in the direction of each side matter.
+    Polygons allowed = {bed};
+    allowed.front().translate(-shape.points.front());
+    for (const Line &side : bed.lines()) {
+        const Vec2d out(double(side.b.y() - side.a.y()), double(side.a.x() - side.b.x()));
+        const Point &far = *std::max_element(shape.points.begin(), shape.points.end(), [&](const Point &l, const Point &r) { return out.dot(l.cast<double>()) < out.dot(r.cast<double>()); });
+        Polygon      moved(bed);
+        moved.translate(-far);
+        allowed = intersection(allowed, Polygons{moved});
+    }
+    Polygon mirrored(shape);
+    for (Point &p : mirrored.points) p = -p;
+    Polygons blocked;
+    for (const Polygon &other : taken) blocked.push_back(minkowski(other, mirrored));
+    const ExPolygons free = diff_ex(allowed, offset(union_(blocked), scaled<float>(gap), jtRound));
+    const Point      wish = target - get_extents(shape).center();
+    if (std::any_of(free.begin(), free.end(), [&](const ExPolygon &room) { return room.contains(wish); })) return wish;
+
+    std::optional<Point> best;
+    double               distance = 0.;
+    for (const ExPolygon &room : free)
+        for (const Line &side : to_lines(room)) {
+            const Point  point = wish.projection_onto(side);
+            const double away  = (point - wish).cast<double>().norm();
+            // As far on every side: on the right, then behind.
+            const bool same = best && std::abs(away - distance) < scaled<double>(0.01);
+            if (!best || (same ? std::make_pair(point.x(), point.y()) > std::make_pair(best->x(), best->y()) : away < distance)) {
+                best     = point;
+                distance = away;
+            }
+        }
+    return best;
+}
+} // namespace
+
 // Free place for new objects: centre when the plate is empty, otherwise next to the others.
 void Engine::place_new(const std::vector<ModelObject *> &added)
 {
-    const Vec2d center = m_volume.bed_center();
-    bool        moved  = false;
+    const Vec2d                  center = m_volume.bed_center();
+    std::vector<ModelInstance *> moving;
     for (ModelObject *object : added) {
         if (!object->instances.empty()) continue;
         object->center_around_origin();
         ModelInstance *instance = object->add_instance();
         instance->set_offset(Vec3d(center.x(), center.y(), -object->origin_translation.z()));
         object->ensure_on_bed();
-        moved = true;
+        moving.push_back(instance);
     }
-    if (!moved || m_model.objects.size() <= 1) return;
+    if (moving.empty() || m_model.objects.size() <= 1) return;
 
-    const DynamicPrintConfig     config = full_config();
-    arrangement::ArrangePolygons items, fixed;
-    std::vector<ModelInstance *> targets;
-    for (ModelObject *object : m_model.objects) {
-        const bool is_new = std::find(added.begin(), added.end(), object) != added.end();
-        for (ModelInstance *instance : object->instances) {
-            auto item = get_instance_arrange_poly(instance, config);
-            if (is_new) {
-                item.itemid = int(targets.size());
-                targets.push_back(instance);
-                items.push_back(std::move(item));
-            } else {
-                item.bed_idx = 0;
-                fixed.push_back(std::move(item));
-            }
-        }
+    const DynamicPrintConfig config = full_config();
+    auto                     shape  = [&](ModelInstance *instance) {
+        Polygon outline = Geometry::convex_hull(get_instance_arrange_poly(instance, config).transformed_poly().contour.points);
+        outline.douglas_peucker(scaled<double>(0.02));
+        return outline;
+    };
+    Polygons taken;
+    for (ModelObject *object : m_model.objects)
+        for (ModelInstance *instance : object->instances)
+            if (std::find(moving.begin(), moving.end(), instance) == moving.end()) taken.push_back(shape(instance));
+    if (const auto &area = config.option<ConfigOptionPoints>("bed_exclude_area")->values; area.size() >= 3) {
+        Polygon zone;
+        for (const Vec2d &p : area) zone.points.push_back(scaled(p));
+        if (std::abs(zone.area()) > 0.) taken.push_back(Geometry::convex_hull(zone.points));
     }
-    arrangement::ArrangeParams params;
-    params.min_obj_distance = scaled(5.);
-    params.printable_height = float(m_volume.printable_height());
-    params.progressind      = [](unsigned, std::string) {};
-    arrangement::update_arrange_params(params, &config, items);
-    arrangement::update_selected_items_inflation(items, &config, params);
-    arrangement::update_unselected_items_inflation(fixed, &config, params);
-    arrangement::arrange(items, fixed, arrangement::get_shrink_bedpts(&config, params), params);
-    for (const auto &item : items)
-        if (item.bed_idx == 0) targets[item.itemid]->apply_arrange_result(item.translation.cast<double>(), item.rotation);
+    if (const Tower tower = prime_tower(); tower.visible) {
+        Polygon zone({Point(0, 0), scaled(Vec2d(tower.width, 0.)), scaled(Vec2d(tower.width, tower.depth)), scaled(Vec2d(0., tower.depth))});
+        zone = offset(zone, scaled<float>(tower.brim)).front();
+        zone.rotate(radians(tower.rotation));
+        zone.translate(scaled(Vec2d(tower.x, tower.y)));
+        taken.push_back(zone);
+    }
+    Polygon bed;
+    for (const Vec2d &p : m_volume.printable_area()) bed.points.push_back(scaled(p));
+    bed.make_counter_clockwise();
+    const bool   one_by_one = config.opt_enum<PrintSequence>("print_sequence") == PrintSequence::ByObject;
+    const double wide       = one_by_one ? config.opt_float("extruder_clearance_radius") + 1. : 5.;
+    for (ModelInstance *instance : moving) {
+        const Polygon outline = shape(instance);
+        auto          way     = way_to_room(outline, bed, taken, scaled(center), wide);
+        if (!way && !one_by_one) way = way_to_room(outline, bed, taken, scaled(center), 1.);
+        // No room: beside the plate, where it is not printed.
+        const Vec2d by = way ? unscale(*way) : Vec2d(m_volume.bounding_volume().max.x() + 20. - unscale<double>(get_extents(outline).min.x()), 0.);
+        instance->set_offset(instance->get_offset() + Vec3d(by.x(), by.y(), 0.));
+        instance->get_object()->invalidate_bounding_box();
+        taken.push_back(shape(instance));
+    }
 }
 
 // The usual reader tells binary STL files from text ones by looking for bytes above 127 near the start: small models
@@ -489,7 +559,6 @@ void Engine::arrange(bool rotate, double distance)
     for (ModelInstance *instance : instances_of(json::object())) {
         if (!instance->printable) continue;
         auto item   = get_instance_arrange_poly(instance, config);
-        item.itemid = int(targets.size());
         if (rotate) item.allowed_rotations = {0., PI / 4, PI / 2, 3 * PI / 4};
         targets.push_back(instance);
         items.push_back(std::move(item));
@@ -537,8 +606,9 @@ void Engine::arrange(bool rotate, double distance)
 
     bool  all    = true;
     double aside = m_volume.bounding_volume().max.x() + 20.;
-    for (const auto &item : items) {
-        ModelInstance *instance = targets[item.itemid];
+    for (size_t i = 0; i < items.size(); ++i) { // not their ids: the arrangement writes its own order over them
+        const auto    &item     = items[i];
+        ModelInstance *instance = targets[i];
         if (item.bed_idx == 0)
             instance->apply_arrange_result(item.translation.cast<double>(), item.rotation);
         else {
@@ -836,8 +906,8 @@ void Engine::register_model()
         arrange(false, gap);
         m_note.clear();
         update_volume_states();
-        for (size_t i = object->instances.size(); i-- > 1;)
-            if (object->instances[i]->print_volume_state != ModelInstancePVS_Inside) object->delete_instance(i);
+        for (size_t i = object->instances.size(); i-- > 0;)
+            if (object->instances.size() > 1 && object->instances[i]->print_volume_state != ModelInstancePVS_Inside) object->delete_instance(i);
     });
     m_methods["split.objects"] = edit("Split to objects", [this](const json &a) {
         ModelObject    *object = object_by_id(a.at("object").get<size_t>());

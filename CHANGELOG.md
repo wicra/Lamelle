@@ -20,6 +20,7 @@
 - L'heure de fin, si l'impression est lancée maintenant.
 
 **Corrigé**
+- Des pièces différentes pouvaient se chevaucher après « Disposer », ou en ajoutant une pièce à côté d'autres.
 - Découper de nouveau un plateau inchangé donnait un G-code vide.
 - L'aperçu montrait les objets au lieu des couches après une deuxième découpe, et pouvait se fermer sur une erreur.
 - L'app restait bloquée quand Android recréait son écran, par exemple après un changement de fond d'écran.

@@ -243,6 +243,23 @@ class Plate(unittest.TestCase):
         self.assert_inside(scene)
         picture("fill")
 
+    def test_different_objects_never_overlap(self):
+        def gap(a, b):
+            return max(max(a["min"][k] - b["max"][k], b["min"][k] - a["max"][k]) for k in (0, 1))
+
+        for i in range(12):
+            self.add(TSHAPE if i % 3 == 1 else CUBE)
+            scene = engine("scene")
+            boxes = [instance for item in scene["objects"] for instance in item["instances"]]
+            self.assertTrue(all(gap(boxes[-1], other) > 1 for other in boxes[:-1]), i)
+        self.assert_inside(scene)
+        for arrangement in ({}, {"rotate": True}, {"distance": 4}):
+            scene = engine("arrange", **arrangement)
+            boxes = [instance for item in scene["objects"] for instance in item["instances"]]
+            for i, a in enumerate(boxes):
+                self.assertTrue(all(gap(a, b) > 1 for b in boxes[:i]), arrangement)
+            self.assert_inside(scene)
+
     def test_too_many_objects_are_reported(self):
         item = self.add()
         engine("scale", instances=[item["instances"][0]["id"]], factor=[5, 5, 5])

@@ -157,6 +157,10 @@ void main() {
     await studio.edit('scale', {
       'factor': [8, 8, 8],
     });
+    await studio.engine.call('config.set', {
+      'type': 'print',
+      'values': {'layer_height': 0.08}, // long enough to be stopped on a fast computer
+    });
     await tester.tap(find.text('Découper'));
     await phone.until(() => studio.slicing && studio.percent > 0);
     await phone.shoot('57-slicing');
