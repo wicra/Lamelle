@@ -106,7 +106,7 @@ std::pair<std::shared_ptr<const indexed_triangle_set>, Transform3d> Handle::shap
         mesh              = std::make_shared<indexed_triangle_set>(kind == HandleKind::Turn ? turning(unit, whole) : kind == HandleKind::Move ? moving(unit) : sizing(unit));
     }
     Transform3d where = Transform3d::Identity();
-    const Vec3d up    = std::abs(axis.dot(towards)) < 0.5 ? axis : towards.unitOrthogonal();
+    const Vec3d up    = std::abs(axis.dot(towards)) < 0.5 ? axis : Vec3d(towards.unitOrthogonal());
     where.linear().col(0) = towards * radius;
     where.linear().col(1) = up.cross(towards).normalized() * radius;
     where.linear().col(2) = up * radius;

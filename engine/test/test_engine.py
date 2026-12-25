@@ -1188,7 +1188,7 @@ class Handles(unittest.TestCase):
     def setUp(self):
         reset()
         engine("view.margins")
-        engine("view.look", direction="iso")
+        self.look("iso")
         self.addCleanup(lambda: (engine.hold(3), engine.handles("")))
 
     def add(self, shape="cube", size=(40, 30, 20)):
@@ -1197,6 +1197,12 @@ class Handles(unittest.TestCase):
         now = [b - a for a, b in zip(item["min"], item["max"])]
         engine("scale", instances=[item["id"]], by=[a / b for a, b in zip(size, now)])
         return item["id"]
+
+    def look(self, direction):
+        engine("view.look", direction=direction)
+        engine.picture()
+        time.sleep(0.35)
+        engine.picture()
 
     def show(self, kind, *instances):
         engine("view.select", instances=list(instances))
@@ -1252,7 +1258,7 @@ class Handles(unittest.TestCase):
                 with self.subTest(size=size, look=look):
                     reset()
                     box = self.add(size=size)
-                    engine("view.look", direction=look)
+                    self.look(look)
                     self.show("turn", box)
                     grips = self.grips()
                     self.assertGreaterEqual(len(grips), 2)
@@ -1306,12 +1312,16 @@ class Handles(unittest.TestCase):
         x, y = self.grips()[2]
         engine.hold(0, x, y)
         rests, others = {}, set()
-        for by in range(-900, 900):
-            held = engine.hold(1, x + by / 2, y - by / 8)
+        box = self.placed(item)
+        middle = [(a + b) / 2 for a, b in zip(box["min"], box["max"])]
+        for angle in range(-400, 401):  # all the way around, in half degrees
+            way = math.radians(angle / 2)
+            held = engine.hold(1, *engine.project(middle[0] + 25 * math.sin(way), middle[1], middle[2] + 25 * math.cos(way)))
             (rests.__setitem__(round(held["value"], 3), held["flat"]) if held["rests"] else others.add(held["value"]))
         engine.hold(3)
         self.assertIn(145, [round(abs(v)) for v, flat in rests.items() if flat])
-        self.assertTrue(rests[90.0] and rests[-90.0] is not None and 0.0 in rests, rests)
+        # On its upright side one way, on its thin edge the other way.
+        self.assertEqual((rests[0], rests[-90], rests[90], rests[45]), (True, True, False, False), rests)
         self.assertTrue(all(value == round(value) for value in others), others)
         slope = next(v for v, flat in rests.items() if flat and round(abs(v)) == 145)
         engine("rotate", instances=[item], axis=[0, 1, 0], angle=slope)
@@ -1320,7 +1330,7 @@ class Handles(unittest.TestCase):
 
     def test_the_grip_follows_the_finger(self):
         box = self.add()
-        engine("view.look", direction="top")
+        self.look("top")
         self.show("turn", box)
         middle, (x, y) = engine.project(128, 128, 0), self.grips()[3]
         start, radius = math.atan2(y - middle[1], x - middle[0]), math.hypot(x - middle[0], y - middle[1])

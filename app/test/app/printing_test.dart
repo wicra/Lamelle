@@ -96,6 +96,107 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
+  testWidgets('drives the printer by hand, and prints what it already holds', (tester) async {
+    final printer = FakeCentauri();
+    try {
+      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
+    } on SocketException catch (e) {
+      return markTestSkipped('Needs the ports of a printer: $e');
+    }
+    addTearDown(printer.close);
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await studio.savePrinters([const SavedPrinter(kind: PrinterKind.centauri2, name: 'Atelier', host: '127.0.0.1', code: 'secret', serial: 'SN1')]);
+    await phone.tap(Icons.more_vert);
+    await phone.tap('Mes imprimantes');
+    await phone.tap('Atelier');
+    await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
+    await phone.shoot('100-follow');
+
+    // The heat.
+    await phone.tap('Contrôle');
+    await phone.shoot('101-control');
+    await phone.tap(find.text('Buse').hitTestable());
+    await phone.shoot('102-nozzle');
+    await phone.tap(find.textContaining('Chauffer à'));
+    await phone.until(() => printer.heat['extruder'] == 210);
+    await phone.until(() => find.text('Tout éteindre').evaluate().isNotEmpty);
+    await phone.tap('Tout éteindre');
+    expect(printer.heat, {'extruder': 0, 'heater_bed': 0});
+    await phone.tap(find.byTooltip('Buse à 250 °C, plateau à 70 °C'));
+    expect(printer.heat, {'extruder': 250, 'heater_bed': 70});
+
+    // Nothing moves before the user said that the plate is empty, nor before the printer knows where it is.
+    Finder inside = find.byType(Scrollable).last;
+    await phone.scrollTo('Prise d’origine', within: inside);
+    expect(find.byTooltip('Vers la gauche'), findsNothing);
+    await phone.tap('Prise d’origine');
+    await phone.shoot('103-home');
+    await phone.tap('Annuler');
+    expect(printer.asked(1026), isEmpty);
+    await phone.tap('Prise d’origine');
+    await phone.tap('Il est vide');
+    await phone.until(() => find.byTooltip('Vers la gauche').evaluate().isNotEmpty);
+    await phone.show(find.byTooltip('Vers l’avant'));
+    await phone.tap(find.byTooltip('Vers la gauche'));
+    await phone.until(() => printer.asked(1027).isNotEmpty);
+    expect(printer.at['x'], lessThan(128));
+    await phone.shoot('104-moves');
+
+    // The spools.
+    inside = find.byType(Scrollable).last;
+    await phone.scrollTo(find.text('Bobines'), within: inside);
+    await phone.show(find.text('A4'));
+    await phone.shoot('105-spools');
+    await phone.tap('A4');
+    await phone.shoot('106-spool');
+    await phone.tap('Charger dans la buse');
+    await phone.until(() => printer.asked(2001).isNotEmpty);
+    expect((printer.asked(2001).single! as Map)['tray_id'], 3);
+
+    // The upkeep, only when the user agrees.
+    await phone.until(() => find.text('Entretien').evaluate().isNotEmpty || find.byType(BottomSheet).evaluate().isEmpty);
+    await phone.scrollTo('Mesurer le plateau', within: find.byType(Scrollable).last);
+    await phone.tap('Mesurer le plateau');
+    await phone.shoot('107-upkeep');
+    await phone.tap('Annuler');
+    expect(printer.asked(1032), isEmpty);
+
+    // While it prints, only what helps.
+    printer.status = 2;
+    await phone.until(() => find.textContaining('reviennent quand l’imprimante a fini').evaluate().isNotEmpty);
+    expect(find.text('Déplacements'), findsNothing);
+    expect(find.text('Entretien'), findsNothing);
+    await phone.shoot('108-while-printing');
+    printer.status = 1;
+
+    // What it holds.
+    await phone.tap('Fichiers');
+    await phone.until(() => find.text('vase').evaluate().isNotEmpty || find.text('vase.gcode').evaluate().isNotEmpty);
+    await phone.shoot('110-files');
+    await phone.tap(find.textContaining('vase').first);
+    await phone.until(() => find.text('Supprimer de l’imprimante').evaluate().isNotEmpty);
+    await phone.shoot('111-file');
+    await phone.show(find.byType(CheckboxListTile));
+    await phone.tap(find.byType(CheckboxListTile));
+    await phone.show(find.widgetWithText(FilledButton, 'Imprimer'));
+    await phone.tap(find.widgetWithText(FilledButton, 'Imprimer'));
+    await phone.until(() => printer.asked(1020).isNotEmpty);
+    expect((printer.asked(1020).single! as Map)['filename'], 'vase.gcode');
+
+    await phone.tap('Fichiers');
+    await phone.tap('Historique');
+    await phone.until(() => find.textContaining('Terminée').evaluate().isNotEmpty);
+    await phone.shoot('112-history');
+    await phone.tap(find.textContaining('vase').first);
+    await phone.shoot('113-past');
+    await phone.tap('Partager la vidéo');
+    await phone.until(() => phone.device.shared.isNotEmpty);
+    expect(phone.device.shared.last.$1, endsWith('.mp4'));
+    expect(phone.device.shared.last.$2.length, printer.video.length);
+    await phone.stop();
+  }, skip: noEngine != false);
+
   testWidgets('prints through Home Assistant', (tester) async {
     final home = FakeHomeAssistant();
     await home.open();

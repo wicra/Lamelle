@@ -18,10 +18,14 @@ class HandleLabel extends StatelessWidget {
         builder: (context, held, _) {
           if (held == null) {
             if (!handles.unknown || handles.grip == Grip.none || studio.scene.isEmpty) return const SizedBox.shrink();
-            return const Panel(
+            return Panel(
               radius: 14,
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text('Tirez une poignée de couleur : la pièce suit le doigt.', textAlign: TextAlign.center),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Text(switch (handles.grip) {
+                Grip.move => 'Tirez une flèche pour déplacer la pièce.',
+                Grip.size => 'Tirez le coin jaune pour changer la taille.',
+                _ => 'Tirez une poignée pour tourner la pièce.',
+              }, textAlign: TextAlign.center),
             );
           }
           final axis = held.axis.indexWhere((a) => a.abs() > .5);

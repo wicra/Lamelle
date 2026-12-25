@@ -135,7 +135,7 @@ void View::drop()
     for (const Volume &volume : m_volumes) {
         const SceneVolume &source = volume.source;
         if (m_selection.count(source.instance_id) == 0 || !source.drops || !source.hull || source.type != ModelVolumeType::MODEL_PART) continue;
-        const Matrix<double, 3, 4> world = shown_at(volume).matrix().topRows<3>();
+        const Eigen::Matrix<double, 3, 4> world = shown_at(volume).matrix().topRows<3>();
         double                    &least = low.try_emplace(source.instance_id, DBL_MAX).first->second;
         for (const Vec3f &vertex : source.hull->its.vertices) least = std::min(least, world.row(2).head<3>().dot(vertex.cast<double>()) + world(2, 3));
     }

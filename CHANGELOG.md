@@ -2,6 +2,23 @@
 
 ## À venir
 
+**Ne fige plus le téléphone**
+- Les grosses pièces restent fluides, même quand elles comptent des centaines de milliers de triangles : le plateau et l'aperçu répondent au doigt pendant que l'app calcule, et le téléphone aussi.
+- L'aperçu des couches se simplifie pendant qu'on le tourne, puis retrouve tous ses détails dès qu'on le lâche.
+- Un plantage à l'ouverture de certaines pièces est corrigé : il venait du conseil sur la meilleure posture.
+- Un gros fichier STEP s'ouvre presque deux fois plus vite, montre où il en est, et peut s'annuler.
+- L'app rend au téléphone la mémoire d'une découpe finie. Le projet se sauvegarde sans rien bloquer.
+- Si l'app s'arrête d'elle-même, elle propose au retour un rapport à partager. Il décrit le téléphone, jamais vos fichiers.
+
+**Tourner une pièce au doigt**
+- Une pièce touchée montre ses poignées : une par direction. La pièce suit le doigt, avec l'angle en grand.
+- Elle s'arrête d'elle-même quand une face est à plat sur le plateau, avec une petite vibration.
+- « Déplacer » montre des flèches, « Échelle » un coin à tirer. Un doigt sur la pièce la déplace, comme avant.
+
+**L'imprimante au complet**
+- « Contrôle » : chauffer, ventiler, déplacer la tête et le plateau, charger une bobine et dire ce qu'elle contient, mesurer le plateau, tout arrêter.
+- « Fichiers » : imprimer un fichier déjà dans l'imprimante, relancer une ancienne impression, retrouver ses vidéos.
+
 **L'app s'appelle maintenant Lamelle**
 - Un nouveau nom et un nouveau logo. C'est la même app : elle se met à jour toute seule, avec vos projets, vos réglages et vos imprimantes.
 

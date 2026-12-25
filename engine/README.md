@@ -53,15 +53,18 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/gui/` | Stands in for wxWidgets so that `ConfigManipulation.cpp` of the desktop compiles unchanged. |
 | `src/desktop_only.cpp`, `shims/` | Replace OpenVDB, OpenSSL... and the headers of OpenCASCADE where they are not needed. |
 | `patches/` | Applied to a copy in the build folder. The upstream sources are never modified. |
+| `scripts/extract-ui.py` | Reads the pages and groups of settings out of `Tab.cpp`, so the app shows them in the same order. |
 
 What the patches correct:
 
 - `cut-surface.patch`: a corner of a letter exactly on a corner of the model stopped the program.
 - `libvgcode-es.patch`: the preview of the layers with OpenGL ES. Numbers read with their full precision, the last row of a full texture
   that was lost, the small shift that keeps two lines from fighting for the same depth, and colour scales that stayed those of the
-  former slicing.
+  former slicing. It also draws a long print in lighter pieces: fewer lines while the view moves, then all of them, in several
+  steps between which the screen can be refreshed.
+- `gcode-export.patch`: at the end of a slicing the moves were held twice, which is a gigabyte for a long print.
+- `step-progress.patch`: the reading of a STEP file tells how far it is, stops at any time, and survives a broken file.
 - `gcode-processor.patch`: the pressure advance of a printer that never sets it was whatever the memory held.
-| `scripts/extract-ui.py` | Reads the pages and groups of settings out of `Tab.cpp`, so the app shows them in the same order. |
 
 ## Upgrade ElegooSlicer
 

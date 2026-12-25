@@ -281,8 +281,9 @@ class FakeCentauri {
         final address = Uri.parse(text.split(' ')[1]);
         downloads.add(address);
         buffer = Uint8List(0);
-        // Not a word when it has no such file.
-        if (address.queryParameters['X-Token'] != 'secret' || !past.any((task) => task['time_lapse_video_url'] == address.queryParameters['file_name'])) return;
+        // Not a word when it has no such file. Pictures that were not made into a video yet are not one.
+        final name = address.queryParameters['file_name'] ?? '';
+        if (address.queryParameters['X-Token'] != 'secret' || !name.startsWith('video/') || !past.any((task) => task['time_lapse_video_url'] == name)) return;
         // Both headers at once, as the real one.
         socket.write('HTTP/1.1 200 OK\r\nContent-Length: ${video.length}\r\nTransfer-Encoding: chunked\r\n\r\n');
         for (var at = 0; at < video.length; at += 65536) {
