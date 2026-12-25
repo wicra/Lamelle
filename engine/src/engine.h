@@ -63,6 +63,10 @@ SC_API int sc_view_project(sc_engine *engine, double x, double y, double z, doub
 
 /* Moves the selected instances on screen only (mm); commit with the "move" method. */
 SC_API void sc_view_drag(sc_engine *engine, double dx, double dy, double dz);
+/* Shows a text or a drawing, which is a part of an object, where a pixel meets the rest of that object. Returns 1 and fills
+ * out[] as sc_view_pick() does, or 0 when there is nothing: it stays where it was last. Commit with the "emboss" method, or put it
+ * back with part 0. */
+SC_API int sc_view_slide(sc_engine *engine, int64_t instance, int64_t part, double x, double y, double *out);
 
 /* Painting with the finger, between "paint.begin" and "paint.end". phase: 0 down, 1 move, 2 up. */
 SC_API int sc_view_paint(sc_engine *engine, int phase, double x, double y);

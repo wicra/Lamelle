@@ -1712,6 +1712,52 @@ class Text(unittest.TestCase):
         self.assertEqual([v["name"] for v in second["objects"][0]["volumes"]], ["cube", "Bonjour"])
         self.assertGreater(engine("slice")["layers"], 156)
 
+    def test_in_front_of_the_eyes(self):
+        """Without a place, a new text goes where one looks at the object."""
+        for look, shape, normal in (("top", "cube", [0, 0, 1]), ("front", "cube", [0, -1, 0]), ("top", "torus", None)):
+            reset()
+            self.on(shape)
+            engine("view.look", direction=look)
+            made = engine("emboss", instance=self.item["id"], text="A", size=4, depth=1)["emboss"]
+            middle = [(self.item["min"][i] + self.item["max"][i]) / 2 for i in range(3)]
+            if normal is None:  # beside the hole
+                self.assertGreater(math.dist(made["point"][:2], middle[:2]), 5)
+                continue
+            self.same(made["normal"], normal)
+            for i in range(3):
+                self.assertAlmostEqual(made["point"][i], middle[i] + 15 * normal[i], delta=0.5)
+            # Written again without a place, it stays there.
+            again = engine("emboss", instance=self.item["id"], volume=made["volume"], text="B", size=5, depth=1, angle=30)["emboss"]
+            self.same(again["point"], made["point"])
+            self.assertAlmostEqual(again["angle"], 30, places=2)
+
+    def test_slides_under_the_finger(self):
+        """It follows the surface on the screen, and lands where it was shown."""
+        item = self.on("sphere", 40)
+        middle = [(item["min"][i] + item["max"][i]) / 2 for i in range(3)]
+        engine("view.look", direction="front")
+        engine.picture()
+        time.sleep(0.35)  # the camera turns there
+        made = self.put("OK", at={"point": [middle[0], item["min"][1], middle[2]], "normal": [0, -1, 0]}, angle=20)["emboss"]
+        before = picture("text-slide-before")
+        pixel = engine.project(middle[0] + 10, middle[1] - 15, middle[2] + 6)
+        found = engine.slide(item["id"], made["volume"], *pixel)
+        self.assertAlmostEqual(math.dist(found["hit"], middle), 20, delta=0.2)
+        self.assertNotEqual(found["volume"], made["volume"])
+        during = picture("text-slide-during")
+        self.assertNotEqual(during, before)
+        # What a finger touches there now is the text.
+        self.assertEqual(engine.pick(*pixel)["volume"], made["volume"])
+        # Beside the ball it stays where it was last.
+        self.assertIsNone(engine.slide(item["id"], made["volume"], 5, 5))
+        self.assertEqual(picture("text-slide-during"), during)
+        # Put back, then taken there for good.
+        self.assertIsNone(engine.slide(item["id"], 0, 0, 0))
+        self.assertEqual(picture("text-slide-back"), before)
+        after = self.put("OK", at={"point": found["hit"], "normal": found["normal"]}, volume=made["volume"], angle=20)
+        self.same(after["emboss"]["point"], found["hit"])
+        self.assertAlmostEqual(after["emboss"]["angle"], 20, places=1)
+
     def test_height_of_letters(self):
         self.on()
         for arguments in ({}, {"style": {"skew": 0.3}}, {"wrap": "flat"}):

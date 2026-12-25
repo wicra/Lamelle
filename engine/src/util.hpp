@@ -20,6 +20,7 @@ void                    remove_part(ModelObject &object, const ModelVolume *volu
 void                    give_mesh(ModelVolume &volume, TriangleMesh mesh, bool same_triangles = false);
 // emboss.cpp
 void                    name_drawings(Model &model); // before they are written in a project
+Transform3d             place_of(const ModelVolume &volume); // of a text or a drawing
 // profiles.cpp
 std::string             checked_name(std::string name); // for a file
 // preview.cpp

@@ -45,6 +45,7 @@ struct SceneVolume
     ModelVolumeType                     type  = ModelVolumeType::MODEL_PART;
     int                                 extruder  = 1;
     bool                                printable = true, outside = false;
+    std::optional<Transform3d>          stamp; // a text or a drawing: where it is on the surface, which it looks away from
     std::array<PaintSource, 4>          paint;
 };
 
@@ -124,6 +125,11 @@ public:
     void set_wipe_tower(bool visible, const Vec3d &size, const Transform3d &placement);
 
     void drag(const Vec3d &delta);
+    // A text or a drawing goes where a pixel meets the matter of its object, on the screen only and until the next scene.
+    // False when there is none. Without a part, all is back where it was.
+    bool slide(size_t instance, size_t part, double x, double y, Pick &out);
+    // The point of an object that one sees in front of it, closest to its middle.
+    bool front(size_t instance, Pick &out);
 
     // ---- preview
     void show_preview(bool on);
@@ -199,6 +205,8 @@ private:
     // What the finger moves: the part worked on, or whole objects.
     bool         in_hand(const Volume &volume) const { return m_selection.count(volume.source.instance_id) != 0 && (m_part == 0 || volume.source.volume_id == m_part); }
     Transform3d  shown_at(const Volume &volume) const;
+    // What a pixel meets first among these parts. One of rank 2 comes before those of rank 1, even behind them; 0 is not there.
+    bool         cast(const Camera &camera, double x, double y, Pick &out, const std::function<int(const Volume &)> &rank);
 
     std::mutex                            m_state_mutex;
     Camera                                m_camera, m_camera_from;
@@ -211,6 +219,8 @@ private:
     std::set<size_t>                      m_selection;
     size_t                                m_part = 0;
     Vec3d                                 m_drag = Vec3d::Zero();
+    size_t                                m_slid = 0; // the part that slides, and by how much in its own coordinates
+    Transform3d                           m_slide = Transform3d::Identity();
     std::vector<Mark>                     m_marks;
     size_t                                m_hidden = 0, m_band_object = 0;
     Vec2f                                 m_band = Vec2f::Zero();

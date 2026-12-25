@@ -220,6 +220,7 @@ std::vector<SceneVolume> Engine::scene_volumes(const Model &model) const
                 item.extruder    = std::max(1, volume->extruder_id());
                 item.printable   = instance->printable;
                 item.outside     = instance->print_volume_state != ModelInstancePVS_Inside;
+                if (volume->emboss_shape) item.stamp = instance->get_matrix() * place_of(*volume);
                 if (volume->is_model_part()) {
                     item.paint[0] = {volume->supported_facets.timestamp(), &volume->supported_facets, volume};
                     item.paint[1] = {volume->seam_facets.timestamp(), &volume->seam_facets, volume};

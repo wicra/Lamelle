@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -20,6 +21,19 @@ class _NoEngine implements SlicerEngine {
     calls.add(method);
     return <String, dynamic>{};
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The file comes when the test says so.
+class _Pieces implements UpdateSource {
+  _Pieces(this.content);
+
+  final Stream<List<int>> content;
+
+  @override
+  Future<({int start, Stream<List<int>> content})> open(Release release, {int from = 0}) async => (start: from, content: content);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -254,6 +268,22 @@ void main() {
     await updates.download();
     expect([updates.newer!.version, updates.ready], ['0.12.0', true]);
     expect(apk('0.12.0').parent.listSync().map((f) => f.uri.pathSegments.last), ['0.12.0.apk']);
+  });
+
+  test('stopping at the very moment a piece of the file arrives', () async {
+    final updates = open();
+    await updates.check(asked: true);
+    final pieces = StreamController<List<int>>(sync: true);
+    updates.source = () => _Pieces(pieces.stream);
+    final download = updates.download();
+    while (!pieces.hasListener) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    pieces.add([1, 2, 3]);
+    updates.stopDownload();
+    await download;
+    expect([updates.downloading, updates.ready, updates.problem], [false, false, null]);
+    await pieces.close();
   });
 
   test('installing: the plate is saved first, and what the phone answers is explained', () async {

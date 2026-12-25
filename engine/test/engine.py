@@ -32,6 +32,7 @@ class Engine:
         lib.sc_view_project.argtypes = [p, d, d, d, ctypes.POINTER(d)]
         lib.sc_view_unproject.argtypes = [p, d, d, d, ctypes.POINTER(d)]
         lib.sc_view_drag.argtypes = [p, d, d, d]
+        lib.sc_view_slide.argtypes = [p, ctypes.c_int64, ctypes.c_int64, d, d, ctypes.POINTER(d)]
         lib.sc_view_paint.argtypes = [p, i, d, d]
         lib.sc_view_layers.argtypes = [p, i, i]
         lib.sc_view_moves.argtypes = [p, ctypes.c_int64]
@@ -72,7 +73,15 @@ class Engine:
 
     def pick(self, x, y):
         out = (ctypes.c_double * 10)()
-        if not self.lib.sc_view_pick(self.handle, x, y, out):
+        return self._hit(self.lib.sc_view_pick(self.handle, x, y, out), out)
+
+    def slide(self, instance, part, x, y):
+        out = (ctypes.c_double * 10)()
+        return self._hit(self.lib.sc_view_slide(self.handle, instance, part, x, y, out), out)
+
+    @staticmethod
+    def _hit(found, out):
+        if not found:
             return None
         return {"object": int(out[0]), "instance": int(out[1]), "volume": int(out[2]), "facet": int(out[3]), "hit": out[4:7], "normal": out[7:10]}
 

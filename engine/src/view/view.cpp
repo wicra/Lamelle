@@ -5,6 +5,7 @@
 #include <boost/log/trivial.hpp>
 
 #include "libslic3r/AABBTreeIndirect.hpp"
+#include "libslic3r/Emboss.hpp"
 #include "libslic3r/Geometry.hpp"
 #include "renderer.hpp"
 #include "slic3r/GUI/LibVGCode/LibVGCodeWrapper.hpp"
@@ -335,6 +336,7 @@ void View::set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> pa
         m_ray_meshes = std::move(rays);
         m_live_paint.clear();
         m_drag = Vec3d::Zero();
+        m_slid = 0;
         for (auto it = m_selection.begin(); it != m_selection.end();)
             if (std::none_of(m_volumes.begin(), m_volumes.end(), [&](const Volume &v) { return v.source.instance_id == *it; })) it = m_selection.erase(it);
             else ++it;
@@ -350,6 +352,7 @@ void View::set_selection(std::set<size_t> instances, size_t part)
         m_selection = std::move(instances);
         m_part      = part;
         m_drag      = Vec3d::Zero();
+        m_slid      = 0;
     }
     touch();
 }
@@ -440,6 +443,7 @@ ColorRGBA View::color_of(const std::vector<ColorRGBA> &palette, int extruder)
 
 Transform3d View::shown_at(const Volume &volume) const
 {
+    if (m_slid != 0 && volume.source.volume_id == m_slid) return volume.source.world * m_slide;
     return in_hand(volume) ? Geometry::translation_transform(m_drag) * volume.source.world : volume.source.world;
 }
 
@@ -468,7 +472,8 @@ Frame View::build_frame()
         const Transform3d  world    = shown_at(volume);
         if (selected) {
             BoundingBoxf3 box = volume.box;
-            box.translate(m_drag);
+            if (source.volume_id == m_slid) box = source.mesh->transformed_bounding_box(world);
+            else box.translate(m_drag);
             boxes[source.instance_id].merge(box);
         }
         Frame::Item item;
@@ -868,19 +873,16 @@ View::Ray View::ray_to(const TriangleMesh *mesh)
     };
 }
 
-bool View::pick(double x, double y, Pick &out)
+bool View::cast(const Camera &camera, double x, double y, Pick &out, const std::function<int(const Volume &)> &rank)
 {
-    std::lock_guard<std::mutex> lock(m_state_mutex);
     Vec3d origin, direction;
-    current_camera().ray(x, y, origin, direction);
+    camera.ray(x, y, origin, direction);
     double best  = std::numeric_limits<double>::max();
-    bool   taken = false; // the part worked on comes first, even behind the others
+    int    taken = 0;
     for (const Volume &volume : m_volumes) {
         const auto found = m_ray_meshes.find(volume.source.mesh.get());
-        if (found == m_ray_meshes.end()) continue;
-        if (m_paint_kind != PaintKind::None && volume.source.type != ModelVolumeType::MODEL_PART) continue;
-        const bool first = m_part != 0 && in_hand(volume);
-        if (taken && !first) continue;
+        const int  mine  = found == m_ray_meshes.end() ? 0 : rank(volume);
+        if (mine == 0 || mine < taken) continue;
         const Transform3d world = shown_at(volume), local = world.inverse();
         const Vec3d       from = local * origin, along = local.linear() * direction;
         igl::Hit<float>   hit;
@@ -889,8 +891,8 @@ bool View::pick(double x, double y, Pick &out)
         const Vec3d  local_hit = from + along * double(hit.t);
         const Vec3d  point     = world * local_hit;
         const double distance  = (point - origin).norm();
-        if (distance >= best && (taken || !first)) continue;
-        taken           = first;
+        if (mine == taken && distance >= best) continue;
+        taken           = mine;
         best            = distance;
         out.object_id   = volume.source.object_id;
         out.instance_id = volume.source.instance_id;
@@ -901,6 +903,59 @@ bool View::pick(double x, double y, Pick &out)
         const Vec3d normal = its_face_normal(its, hit.id).cast<double>();
         out.normal         = (world.linear().inverse().transpose() * normal).normalized();
     }
-    return best < std::numeric_limits<double>::max();
+    return taken != 0;
+}
+
+bool View::pick(double x, double y, Pick &out)
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    return cast(current_camera(), x, y, out, [this](const Volume &volume) {
+        if (m_paint_kind != PaintKind::None && volume.source.type != ModelVolumeType::MODEL_PART) return 0;
+        return m_part != 0 && in_hand(volume) ? 2 : 1; // the part worked on comes first
+    });
+}
+
+bool View::slide(size_t instance, size_t part, double x, double y, Pick &out)
+{
+    bool found = false;
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        const auto held = std::find_if(m_volumes.begin(), m_volumes.end(), [&](const Volume &v) { return v.source.instance_id == instance && v.source.volume_id == part; });
+        if (held == m_volumes.end() || !held->source.stamp) {
+            m_slid = 0;
+        } else {
+            found = cast(current_camera(), x, y, out, [&](const Volume &volume) {
+                return int(volume.source.instance_id == instance && volume.source.volume_id != part && volume.source.type == ModelVolumeType::MODEL_PART);
+            });
+            if (!found) return false;
+            const Transform3d &world = held->source.world, &stamp = *held->source.stamp;
+            m_slide = world.inverse() * Emboss::create_transformation_onto_surface(out.hit, out.normal) *
+                      Emboss::create_transformation_onto_surface(stamp.translation(), stamp.linear().col(2).normalized()).inverse() * world;
+            m_slid = part;
+        }
+    }
+    touch();
+    return found;
+}
+
+bool View::front(size_t instance, Pick &out)
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    BoundingBoxf3 box;
+    for (const Volume &volume : m_volumes)
+        if (volume.source.instance_id == instance && volume.source.type == ModelVolumeType::MODEL_PART) box.merge(volume.box);
+    if (!box.defined) return false;
+    const Camera &camera = m_camera; // where it is going
+    Vec2d         middle;
+    if (!camera.project(box.center(), middle)) return false;
+    // Around the middle, for an object that is hollow there.
+    const double reach = 0.5 * box.size().norm() / camera.mm_per_pixel_at(box.center());
+    for (int ring = 0; ring <= 8; ++ring)
+        for (int i = 0, count = std::max(1, ring * 6); i < count; ++i) {
+            const double angle = 2. * PI * i / count, away = reach * ring / 8.;
+            const auto   its   = [&](const Volume &volume) { return int(volume.source.instance_id == instance && volume.source.type == ModelVolumeType::MODEL_PART); };
+            if (cast(camera, middle.x() + away * std::cos(angle), middle.y() + away * std::sin(angle), out, its)) return true;
+        }
+    return false;
 }
 } // namespace sc

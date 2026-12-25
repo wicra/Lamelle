@@ -242,8 +242,9 @@ class Updates extends ChangeNotifier {
     final out = await partial.open(mode: start == 0 ? FileMode.write : FileMode.append);
     try {
       while (!_stopped && size <= release.size && await pieces.moveNext()) {
-        await out.writeFrom(pieces.current);
-        size += pieces.current.length;
+        final piece = pieces.current; // no longer there once stopped
+        await out.writeFrom(piece);
+        size += piece.length;
         final now = (size * 100 / release.size).floor();
         if (now == told) continue;
         told = now;

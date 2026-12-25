@@ -234,15 +234,27 @@ int  sc_view_read(sc_engine *handle, int width, int height, uint8_t *rgba)
 int64_t sc_view_revision(sc_engine *handle) { return handle->engine->view.revision(); }
 void    sc_view_gesture(sc_engine *handle, int kind, double a, double b, double c) { handle->engine->view.gesture(kind, a, b, c); }
 
+static int tell(const sc::Pick &pick, double *out)
+{
+    const double values[] = {double(pick.object_id), double(pick.instance_id), double(pick.volume_id), double(pick.facet),
+                             pick.hit.x(), pick.hit.y(), pick.hit.z(), pick.normal.x(), pick.normal.y(), pick.normal.z()};
+    std::copy(std::begin(values), std::end(values), out);
+    return 1;
+}
+
 int sc_view_pick(sc_engine *handle, double x, double y, double *out)
 {
     return guarded([&] {
         sc::Pick pick;
-        if (!handle->engine->view.pick(x, y, pick)) return 0;
-        const double values[] = {double(pick.object_id), double(pick.instance_id), double(pick.volume_id), double(pick.facet),
-                                 pick.hit.x(), pick.hit.y(), pick.hit.z(), pick.normal.x(), pick.normal.y(), pick.normal.z()};
-        std::copy(std::begin(values), std::end(values), out);
-        return 1;
+        return handle->engine->view.pick(x, y, pick) ? tell(pick, out) : 0;
+    }, 0);
+}
+
+int sc_view_slide(sc_engine *handle, int64_t instance, int64_t part, double x, double y, double *out)
+{
+    return guarded([&] {
+        sc::Pick pick;
+        return handle->engine->view.slide(size_t(instance), size_t(part), x, y, pick) ? tell(pick, out) : 0;
     }, 0);
 }
 

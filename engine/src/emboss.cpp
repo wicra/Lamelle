@@ -257,13 +257,6 @@ bool same_name(const std::string &name, const std::string &other)
     return !name.empty() && plain(name) == plain(other);
 }
 
-// As it was made: a project file moves the middle of the mesh.
-Transform3d place_of(const ModelVolume &volume)
-{
-    const auto &moved = volume.emboss_shape->fix_3mf_tr;
-    return moved ? Transform3d(volume.get_matrix() * moved->inverse()) : volume.get_matrix();
-}
-
 Vec3d lengths(const Transform3d &world) { return {world.linear().col(0).norm(), world.linear().col(1).norm(), world.linear().col(2).norm()}; }
 
 const char *wrap_name(const EmbossShape &shape, const std::optional<TextConfiguration> &text)
@@ -278,6 +271,13 @@ double natural_width(const EmbossShape &shape)
     return box.defined ? double(box.size().x()) * shape.scale : 0.;
 }
 } // namespace
+
+// As it was made: a project file moves the middle of the mesh.
+Transform3d place_of(const ModelVolume &volume)
+{
+    const auto &moved = volume.emboss_shape->fix_3mf_tr;
+    return moved ? Transform3d(volume.get_matrix() * moved->inverse()) : volume.get_matrix();
+}
 
 // A text or a drawing, before it meets an object.
 struct Engine::Stamp
@@ -417,8 +417,8 @@ std::vector<std::string> Engine::backup_fonts() const
 }
 
 // {text, font, style} or {svg: path, name} or neither to keep the drawing it has; size: height of capitals, or width of the drawing;
-// depth; {instance, point, normal, angle, type, wrap, extruder}: on an object, or none for an object of its own; volume: the one it
-// replaces. All on the plate and in mm.
+// depth; {instance, point, normal, angle, type, wrap, extruder}: on an object, without a point in front of the user, or none for an
+// object of its own; volume: the one it replaces. All on the plate and in mm.
 void Engine::emboss(const json &a)
 {
     auto given = [&](const char *key) { return a.contains(key) && !a[key].is_null(); };
@@ -490,7 +490,17 @@ void Engine::emboss(const json &a)
     const ModelVolumeType type = alone ? ModelVolumeType::MODEL_PART : volume_type(a.value("type", std::string("part")));
     Transform3d           place = Transform3d::Identity();
     if (!alone) {
-        place = there.inverse() * Emboss::create_transformation_onto_surface(to_vec3(a.at("point")), to_vec3(a.at("normal")).normalized()) *
+        Pick at;
+        if (given("point")) {
+            at.hit    = to_vec3(a["point"]);
+            at.normal = to_vec3(a.at("normal"));
+        } else if (old != nullptr) {
+            const Transform3d world = there * (old->emboss_shape ? place_of(*old) : old->get_matrix());
+            at.hit    = world.translation();
+            at.normal = world.linear().col(2);
+        } else if (!view.front(instance->id().id, at))
+            throw UserError(tr("There is no valid surface for text projection."));
+        place = there.inverse() * Emboss::create_transformation_onto_surface(at.hit, at.normal.normalized()) *
                 Geometry::rotation_transform(Vec3d(0., 0., radians(a.value("angle", 0.))));
     } else if (old != nullptr)
         place = old->emboss_shape ? place_of(*old) : old->get_matrix();
