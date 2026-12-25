@@ -140,13 +140,14 @@ json Engine::slice()
     } finish{*this};
 
     // Warnings may come from several threads.
-    std::mutex                              warnings_mutex;
-    std::set<std::pair<int, std::string>>   warnings;
+    std::mutex                                           warnings_mutex;
+    std::set<std::tuple<int, std::string, std::string>>  warnings; // level, text, what the app can do about it
     m_print->set_status_callback([&](const PrintBase::SlicingStatus &status) {
         if ((status.flags & (PrintBase::SlicingStatus::UPDATE_PRINT_STEP_WARNINGS | PrintBase::SlicingStatus::UPDATE_PRINT_OBJECT_STEP_WARNINGS)) != 0) {
             if (status.text.empty()) return;
             std::lock_guard<std::mutex> guard(warnings_mutex);
-            warnings.emplace(status.warning_level == PrintStateBase::WarningLevel::CRITICAL ? 1 : 0, status.text);
+            warnings.emplace(status.warning_level == PrintStateBase::WarningLevel::CRITICAL ? 1 : 0, status.text,
+                             status.message_type == PrintStateBase::SlicingNeedSupportOn ? "supports" : "");
             return;
         }
         std::lock_guard<std::mutex> guard(m_status_mutex);
@@ -166,7 +167,13 @@ json Engine::slice()
     StringObjectException       caution;
     const StringObjectException problem = m_print->validate(&caution);
     if (!problem.string.empty()) throw UserError(message_of(problem));
-    if (!caution.string.empty()) warnings.emplace(1, message_of(caution));
+    if (!caution.string.empty()) warnings.emplace(1, message_of(caution), "");
+    // Nothing changed since the last time: Print would not write the G-code again, and the one we have is still right.
+    if (m_print->finished()) {
+        if (m_result) return m_result->summary;
+        m_print->clear();
+        for (int i = 0; i < 3 && m_print->apply(m_model, config) != PrintBase::APPLY_STATUS_UNCHANGED; ++i) {}
+    }
 
     const View::Shot shot = view.capture();
     std::string      name = m_model.objects.front()->name;
@@ -212,7 +219,7 @@ json Engine::slice()
     lock.lock();
 
     json notes = json::array();
-    for (const auto &[level, text] : warnings) notes.push_back({{"level", level}, {"text", text}});
+    for (const auto &[level, text, remedy] : warnings) notes.push_back({{"level", level}, {"text", text}, {"remedy", remedy}});
     result->summary             = summarize(*m_print, *result, std::move(notes));
     result->summary["name"]     = file_name;
     try {

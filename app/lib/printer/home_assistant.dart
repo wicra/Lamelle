@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'link.dart';
+import 'mjpeg.dart';
 
 typedef _Json = Map<String, dynamic>;
 
@@ -386,6 +388,30 @@ class HomeAssistant {
     }
   }
 
+  /// The pictures of a camera, as long as someone listens.
+  Stream<Uint8List> pictures(String entity) async* {
+    const silent = PrinterException('La caméra ne répond pas.');
+    final token = await _accessToken();
+    final http = _client(timeout);
+    try {
+      final request = await http.getUrl(Uri.parse('$url/api/camera_proxy_stream/$entity')).timeout(timeout);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      // The camera of the printer is started first.
+      final response = await request.close().timeout(timeout * 2);
+      if (response.statusCode == HttpStatus.unauthorized) throw const PrinterException(_refused);
+      if (response.statusCode != 200) throw silent;
+      yield* jpegsOf(response.timeout(timeout * 2));
+    } on TimeoutException {
+      throw silent;
+    } on IOException {
+      throw silent;
+    } on FormatException {
+      throw silent;
+    } finally {
+      http.close(force: true);
+    }
+  }
+
   Future<void> close() async {
     final socket = _socket;
     _lost();
@@ -428,7 +454,11 @@ class HomeAssistantPrinter implements PrinterLink {
     'number': {'target_nozzle_temp', 'target_bed_temp'},
     'button': {'pause_print', 'resume_print', 'stop_print'},
     'binary_sensor': {'ams_connected'},
+    'light': {'second_light'},
+    'select': {'print_speed'},
+    'camera': {'chamber_camera'},
   };
+  static const _speeds = ['Silent', 'Balanced', 'Sport', 'Ludicrous'];
   static final _tray = RegExp(r'_(a[1-4]_(?:color|name|attributes))$');
 
   /// Entity of each value, then its state.
@@ -530,6 +560,13 @@ class HomeAssistantPrinter implements PrinterLink {
       nozzleTarget: _number('target_nozzle_temp'),
       bed: _number('bed_temp'),
       bedTarget: _number('target_bed_temp'),
+      light: switch (_value('second_light')) {
+        'on' => true,
+        'off' => false,
+        _ => null,
+      },
+      speed: _speeds.contains(_value('print_speed')) ? PrintSpeed.values[_speeds.indexOf(_value('print_speed')!)] : null,
+      camera: _value('chamber_camera') != null,
     );
   }
 
@@ -595,6 +632,28 @@ class HomeAssistantPrinter implements PrinterLink {
   Future<void> resume() => _press('resume_print');
   @override
   Future<void> stop() => _press('stop_print');
+
+  /// Acts, then waits a moment for Home Assistant to tell the new value.
+  Future<void> _change(String domain, String name, String key, _Json data) async {
+    await _follow();
+    if (_value(key) == null) throw const PrinterException('L’imprimante n’accepte pas cette demande en ce moment.');
+    final told = (_changed ??= Completer()).future;
+    await server.action(domain, name, {'entity_id': _entities[key], ...data}, wait: const Duration(seconds: 30));
+    await told.timeout(const Duration(seconds: 3), onTimeout: () {});
+  }
+
+  @override
+  Future<void> setLight(bool on) => _change('light', on ? 'turn_on' : 'turn_off', 'second_light', const {});
+  @override
+  Future<void> setSpeed(PrintSpeed speed) => _change('select', 'select_option', 'print_speed', {'option': _speeds[speed.index]});
+
+  @override
+  Stream<Uint8List> camera() async* {
+    await _follow();
+    final camera = _entities['chamber_camera'];
+    if (camera == null) throw const PrinterException('Home Assistant n’a pas la caméra de cette imprimante.');
+    yield* server.pictures(camera);
+  }
 
   @override
   Future<void> close() async {

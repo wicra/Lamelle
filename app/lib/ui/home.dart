@@ -4,21 +4,25 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
+import '../engine/models.dart';
 import '../state/preview_model.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
 import 'about.dart';
+import 'add_sheet.dart';
 import 'calibration_view.dart';
 import 'export.dart';
 import 'filaments_view.dart';
 import 'object_tools.dart';
+import 'objects_sheet.dart';
 import 'paint_bar.dart';
 import 'plate_view.dart';
 import 'preview_view.dart';
+import 'printer_sheet.dart';
 import 'printers_view.dart';
 import 'projects_view.dart';
 import 'settings_view.dart';
-import 'welcome.dart';
+import 'start_card.dart';
 import 'widgets.dart';
 
 /// The plate, with everything else around it.
@@ -29,7 +33,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final Studio _studio = context.readStudio;
   late final _preview = PreviewModel(_studio);
   late final StreamSubscription<Notice> _notices;
@@ -47,7 +51,7 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       final scale = MediaQuery.devicePixelRatioOf(context);
       final edges = MediaQuery.paddingOf(context);
-      final low = _isLow(context);
+      final low = isLowScreen(context);
       unawaited(
         _studio.engine.call('view.margins', {
           'top': (edges.top + (low ? 0 : 60)) * scale,
@@ -61,18 +65,38 @@ class _HomePageState extends State<HomePage> {
   Size _panelSize = Size.zero;
   Timer? _sized;
 
-  static bool _isLow(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    return size.height < 520 && size.width > size.height;
+  bool _watching = false;
+  void _watch(bool on) {
+    if (on == _watching) return;
+    _watching = on;
+    on ? _studio.watch.release() : _studio.watch.hold();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _watch(true);
+    if (state == AppLifecycleState.paused) _watch(false);
   }
 
   @override
   void initState() {
     super.initState();
     _files;
+    WidgetsBinding.instance.addObserver(this);
+    _watch(true);
+    _studio.choosePlateOf = (name, plates) async => mounted ? openSheet<int>(context, PlateChoice(name: name, plates: plates), height: .8) : null;
+    if (_studio.offerLink) {
+      _studio.offerLink = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) openSheet<void>(context, const LinkOffer());
+      });
+    }
     _notices = _studio.notices.listen((notice) {
       if (!mounted) return;
-      final side = math.max(16.0, (MediaQuery.sizeOf(context).width - 560) / 2);
+      final screen = MediaQuery.sizeOf(context), low = isLowScreen(context);
+      final side = math.max(16.0, (screen.width - 560) / 2);
+      // Above the buttons, which the user may want at once.
+      final above = MediaQuery.paddingOf(context).bottom + 22 + _panelSize.height;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -80,7 +104,7 @@ class _HomePageState extends State<HomePage> {
             content: Text(notice.text),
             duration: Duration(milliseconds: (2500 + notice.text.length * 45).clamp(3000, 9000)),
             showCloseIcon: true,
-            margin: EdgeInsets.fromLTRB(side, 0, side, _isLow(context) ? 16 : 180),
+            margin: EdgeInsets.fromLTRB(side, 0, side, low || above > screen.height * .7 ? 16 : above),
           ),
         );
     });
@@ -92,6 +116,9 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _watch(false);
+    _studio.choosePlateOf = null;
     _sized?.cancel();
     _notices.cancel();
     _files.cancel();
@@ -116,7 +143,7 @@ class _HomePageState extends State<HomePage> {
                 : preview
                 ? ListenableBuilder(
                     listenable: _preview,
-                    builder: (context, _) => PreviewBar(model: _preview, onPrint: () => openSheet<void>(context, const PrintSheet(), height: .8)),
+                    builder: (context, _) => PreviewBar(model: _preview, onPrint: () => openSheet<void>(context, const PrintSheet(), height: .88)),
                   )
                 : studio.painting != null
                 ? PaintBar(key: ValueKey(studio.painting), kind: studio.painting!)
@@ -154,7 +181,7 @@ class _HomePageState extends State<HomePage> {
             child: Padding(
               padding: const EdgeInsets.all(10),
               child: LayoutBuilder(
-                builder: (context, box) => _isLow(context)
+                builder: (context, box) => isLowScreen(context)
                     // A phone on its side: the tools go beside the plate.
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
@@ -223,7 +250,6 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final studio = context.studio;
-    final presets = studio.presets;
     final idle = !studio.slicing && studio.painting == null;
     return Row(
       children: [
@@ -231,44 +257,14 @@ class _TopBar extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerLeft,
             child: Panel(
-              radius: 14,
-              child: InkWell(
-                onTap: idle ? () => openSheet<void>(context, const _PrinterSheet()) : null,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              presets.shortPrinter,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            Text(
-                              ['buse ${presets.nozzle.replaceFirst('.', ',')}', if (presets.plateLabel.isNotEmpty) presets.plateLabel].join(' · '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11.5, color: context.colors.onSurfaceVariant),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Icon(Icons.expand_more, size: 20),
-                    ],
-                  ),
-                ),
-              ),
+              radius: 16,
+              child: InkWell(onTap: idle ? () => openSheet<void>(context, const PrinterSheet(), height: .75) : null, child: const PrinterChip()),
             ),
           ),
         ),
         const SizedBox(width: 8),
         Panel(
-          radius: 14,
+          radius: 16,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -295,7 +291,13 @@ class _Menu extends StatelessWidget {
     PopupMenuItem<String> item(String value, IconData icon, String text, {bool enabled = true}) => PopupMenuItem(
       value: value,
       enabled: enabled,
-      child: Row(children: [Icon(icon, size: 21), const SizedBox(width: 14), Text(text)]),
+      child: Row(
+        children: [
+          Icon(icon, size: 21),
+          const SizedBox(width: 14),
+          Flexible(child: Text(text)),
+        ],
+      ),
     );
     return PopupMenuButton<String>(
       tooltip: 'Menu',
@@ -317,7 +319,7 @@ class _Menu extends StatelessWidget {
           case 'calibration':
             await openPage<void>(context, const CalibrationPage());
           case 'theme':
-            await studio.setDark(!studio.dark);
+            await _chooseTheme(context);
           case 'about':
             await openPage<void>(context, const AboutPage());
         }
@@ -332,10 +334,30 @@ class _Menu extends StatelessWidget {
         const PopupMenuDivider(),
         item('printers', Icons.print_outlined, 'Mes imprimantes'),
         item('calibration', Icons.straighten, 'Calibrer un filament'),
-        item('theme', studio.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, studio.dark ? 'Thème clair' : 'Thème sombre'),
+        item('theme', Icons.contrast, 'Apparence'),
         item('about', Icons.info_outline, 'À propos'),
       ],
     );
+  }
+
+  static Future<void> _chooseTheme(BuildContext context) async {
+    final studio = context.readStudio;
+    final choice = await showDialog<ThemeChoice>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Apparence'),
+        contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 16),
+        content: RadioGroup<ThemeChoice>(
+          groupValue: studio.theme,
+          onChanged: (value) => Navigator.pop(context, value),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [for (final t in ThemeChoice.values) RadioListTile<ThemeChoice>(value: t, title: Text(t.label))],
+          ),
+        ),
+      ),
+    );
+    if (choice != null) await studio.setTheme(choice);
   }
 }
 
@@ -345,7 +367,8 @@ class _ViewButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final studio = context.readStudio;
+    final studio = context.studio;
+    final count = studio.scene.instances.length;
     const views = [
       ('iso', 'Trois quarts'),
       ('top', 'Dessus'),
@@ -367,6 +390,18 @@ class _ViewButtons extends StatelessWidget {
             onSelected: (view) => studio.engine.call('view.look', {'direction': view}),
             itemBuilder: (_) => [for (final (id, name) in views) PopupMenuItem(value: id, child: Text(name))],
           ),
+          if (count > 0 && studio.stage == Stage.prepare && studio.painting == null)
+            IconButton(
+              tooltip: 'Objets',
+              onPressed: () => openSheet<void>(context, const ObjectsSheet()),
+              icon: Badge(
+                isLabelVisible: count > 1,
+                backgroundColor: context.colors.secondaryContainer,
+                textColor: context.colors.onSecondaryContainer,
+                label: Text('$count'),
+                child: const Icon(Icons.format_list_bulleted),
+              ),
+            ),
         ],
       ),
     );
@@ -378,46 +413,55 @@ class _PrepareBar extends StatelessWidget {
 
   final bool wide;
 
+  static void _openSettings(BuildContext context) =>
+      openSheet<void>(context, SettingsHost(create: (s) => SettingsModel(s, 'print'), header: const PrintProfileHeader()), height: .88);
+
   @override
   Widget build(BuildContext context) {
     final studio = context.studio;
     final presets = studio.presets;
     final empty = studio.scene.isEmpty;
-    final outside = studio.scene.instances.where((i) => !i.inside && i.printable).length;
     if (studio.selection.isNotEmpty) return const ObjectBar();
+    final outside = studio.scene.instances.where((i) => !i.inside && i.printable).toList();
+    // Arranging only helps what is not larger than the plate.
+    final fits = outside.every((i) => i.size[0] <= presets.size[0] && i.size[1] <= presets.size[1] && i.size[2] <= presets.size[2]);
+    final fresh = studio.result != null && !studio.outdated;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+      padding: const EdgeInsets.all(10),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (empty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 2, 6, 10),
-              child: Text('Ajoutez un modèle STL, 3MF ou OBJ pour commencer.', style: TextStyle(color: context.colors.onSurfaceVariant)),
-            ),
-          if (outside > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 2, 6, 10),
-              child: Row(
-                children: [
-                  Icon(Icons.warning_amber_rounded, size: 20, color: context.colors.error),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(outside == 1 ? 'Un objet dépasse du plateau.' : '$outside objets dépassent du plateau.')),
-                ],
-              ),
+          if (empty) ...[const StartCard(), const SizedBox(height: 12)],
+          if (outside.isNotEmpty)
+            Advice(
+              text: outside.length == 1 ? 'Un objet dépasse du plateau.' : '${outside.length} objets dépassent du plateau.',
+              action: fits ? 'Replacer' : null,
+              onAction: () => studio.edit('arrange', {'rotate': false}),
             ),
           if (studio.scene.calibration case final Json request) CalibrationBanner(request: request),
           SizedBox(
-            height: 40,
+            height: 44,
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
+                if (!wide)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ActionChip(
+                      tooltip: 'Réglages d’impression',
+                      avatar: Icon(Icons.layers_outlined, size: 20, color: context.colors.onSurfaceVariant),
+                      label: Text(
+                        '${presets.layerHeight > 0 ? '${formatNumber(presets.layerHeight, 2)} mm · ' : ''}${profileName(presets.printLabel)}${presets.printDirty ? ' •' : ''}',
+                      ),
+                      onPressed: () => _openSettings(context),
+                    ),
+                  ),
                 for (final (i, f) in presets.filaments.indexed)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ActionChip(
-                      avatar: FilamentDot(color: f.color, label: '${i + 1}', size: 24),
+                      avatar: FilamentDot(color: f.color, label: presets.filaments.length > 1 ? '${i + 1}' : '', size: 24),
                       label: Text(f.label.replaceFirst('Elegoo ', '')),
                       onPressed: () => openSheet<void>(context, FilamentSheet(slot: i)),
                     ),
@@ -427,156 +471,32 @@ class _PrepareBar extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              ToolButton(icon: Icons.add, label: 'Ajouter', width: 58, onTap: () => openSheet<void>(context, const _AddSheet())),
-              ToolButton(icon: Icons.grid_view, label: 'Disposer', width: 58, onTap: empty ? null : () => studio.edit('arrange', {'rotate': false})),
-              if (!wide)
-                ToolButton(
-                  icon: Icons.tune,
-                  label: presets.printDirty ? 'Réglages •' : 'Réglages',
-                  width: 58,
-                  onTap: () =>
-                      openSheet<void>(context, SettingsHost(create: (s) => SettingsModel(s, 'print'), header: const PrintProfileHeader()), height: .88),
+          if (!empty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                ToolButton(icon: Icons.add, label: 'Ajouter', onTap: () => openSheet<void>(context, const AddSheet())),
+                ToolButton(icon: Icons.grid_view, label: 'Disposer', onTap: () => studio.edit('arrange', {'rotate': false})),
+                if (!wide) ToolButton(icon: Icons.tune, label: 'Réglages', onTap: () => _openSettings(context)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 54)),
+                    onPressed: studio.busy
+                        ? null
+                        : fresh
+                        ? () => studio.show(Stage.preview)
+                        : () => startSlicing(context),
+                    child: FitText(fresh ? 'Aperçu' : 'Découper'),
+                  ),
                 ),
-              if (studio.result != null) ToolButton(icon: Icons.layers_outlined, label: 'Aperçu', width: 58, onTap: () => studio.show(Stage.preview)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10)),
-                  onPressed: empty || studio.busy ? null : () => startSlicing(context),
-                  child: const FitText('Découper'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AddSheet extends StatelessWidget {
-  const _AddSheet();
-
-  static const _shapes = [
-    ('cube', Icons.crop_square, 'Cube'),
-    ('cylinder', Icons.battery_full, 'Cylindre'),
-    ('sphere', Icons.circle_outlined, 'Sphère'),
-    ('cone', Icons.change_history, 'Cône'),
-    ('pyramid', Icons.details, 'Pyramide'),
-    ('torus', Icons.trip_origin, 'Anneau'),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final studio = context.readStudio;
-    return ListView(
-      shrinkWrap: true,
-      children: [
-        ListTile(
-          leading: const Icon(Icons.file_open_outlined),
-          title: const Text('Un fichier du téléphone'),
-          subtitle: const Text('STL, 3MF, OBJ, AMF'),
-          onTap: () async {
-            Navigator.pop(context);
-            final files = await studio.run(studio.device.pickModels);
-            if (files != null && files.isNotEmpty) await studio.addFiles(files);
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.folder_open),
-          title: const Text('Un projet enregistré'),
-          onTap: () {
-            Navigator.pop(context);
-            openPage<void>(context, const ProjectsPage());
-          },
-        ),
-        const SectionTitle('Formes simples'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-          child: Wrap(
-            children: [
-              for (final (id, icon, name) in _shapes)
-                ToolButton(
-                  icon: icon,
-                  label: name,
-                  width: 76,
-                  onTap: () {
-                    Navigator.pop(context);
-                    studio.addShape(id, name);
-                  },
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PrinterSheet extends StatelessWidget {
-  const _PrinterSheet();
-
-  @override
-  Widget build(BuildContext context) {
-    final studio = context.studio;
-    final presets = studio.presets;
-    return ListView(
-      shrinkWrap: true,
-      children: [
-        ListTile(
-          leading: const Icon(Icons.print_outlined),
-          title: Text('${presets.shortPrinter}, buse ${presets.nozzle.replaceFirst('.', ',')} mm'),
-          subtitle: Text('Volume ${presets.size.map((v) => formatNumber(v, 0)).join(' × ')} mm'),
-          trailing: const Text('Changer'),
-          onTap: () {
-            Navigator.pop(context);
-            openPage<void>(context, const PrinterPage());
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.precision_manufacturing_outlined),
-          title: const Text('Réglages de la machine'),
-          subtitle: presets.printerDirty ? const Text('Modifiés') : null,
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () {
-            Navigator.pop(context);
-            openPage<void>(context, const _MachinePage());
-          },
-        ),
-        if (presets.plates.isNotEmpty) ...[
-          const SectionTitle('Plateau'),
-          RadioGroup<String>(
-            groupValue: presets.plate,
-            onChanged: (value) {
-              if (value != null) studio.choosePlate(value);
-            },
-            child: Column(
-              children: [for (final p in presets.plates) RadioListTile<String>(dense: true, value: p.value, title: Text(p.label))],
+              ],
             ),
-          ),
+          ],
         ],
-        const SizedBox(height: 12),
-      ],
+      ),
     );
   }
-}
-
-class _MachinePage extends StatelessWidget {
-  const _MachinePage();
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Réglages de la machine')),
-    body: SafeArea(
-      child: SettingsHost(
-        create: (s) => SettingsModel(s, 'printer'),
-        header: context.studio.presets.printerDirty ? const DirtyActions(type: 'printer') : null,
-      ),
-    ),
-  );
 }
 
 class _Progress extends StatelessWidget {

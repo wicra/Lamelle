@@ -14,8 +14,7 @@ void main() {
   testWidgets('selects several objects and keeps the plate for the next start', (tester) async {
     var phone = await Phone.ready(tester, folder);
     for (final shape in ['Cube', 'Cylindre', 'Sphère']) {
-      await phone.tap('Ajouter');
-      await phone.tap(shape);
+      await phone.add(shape);
       await phone.tap(Icons.close);
     }
     await phone.tap('Disposer');

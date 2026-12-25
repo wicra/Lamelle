@@ -89,13 +89,16 @@ class _PaintBarState extends State<PaintBar> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              spacing: 10,
+              spacing: 6,
               children: [
                 if (widget.kind == PaintKind.color) ...[
                   for (final (i, f) in colors.indexed)
-                    GestureDetector(
+                    DotButton(
+                      name: 'Filament ${i + 1}, ${f.label}',
+                      color: f.color,
+                      label: '${i + 1}',
+                      selected: _state == i + 1,
                       onTap: () => _set(() => _state = i + 1),
-                      child: FilamentDot(color: f.color, label: '${i + 1}', size: 40, selected: _state == i + 1),
                     ),
                   if (colors.length < 16)
                     IconButton.filledTonal(

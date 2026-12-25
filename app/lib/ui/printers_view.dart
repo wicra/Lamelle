@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/models.dart';
@@ -9,7 +10,16 @@ import '../printer/home_assistant.dart';
 import '../printer/link.dart';
 import '../state/printers.dart';
 import '../state/studio.dart';
+import 'camera_view.dart';
 import 'widgets.dart';
+
+String stateName(PrinterState state) => switch (state) {
+  PrinterState.idle => 'Prête',
+  PrinterState.printing => 'Imprime',
+  PrinterState.paused => 'En pause',
+  PrinterState.busy => 'Occupée',
+  PrinterState.error => 'Erreur',
+};
 
 /// The printers of the user.
 class PrintersPage extends StatelessWidget {
@@ -64,7 +74,10 @@ class PrintersPage extends StatelessWidget {
 }
 
 class AddPrinterPage extends StatefulWidget {
-  const AddPrinterPage({super.key, this.index});
+  const AddPrinterPage({super.key, this.index, this.kind});
+
+  /// The way already chosen to reach it.
+  final PrinterKind? kind;
 
   /// The printer to change, or none to add one.
   final int? index;
@@ -76,7 +89,13 @@ class AddPrinterPage extends StatefulWidget {
 class _AddPrinterPageState extends State<AddPrinterPage> {
   late final Studio _studio = context.readStudio;
   late final SavedPrinter? _old = widget.index == null ? null : _studio.savedPrinters[widget.index!];
-  late PrinterKind _kind = _old?.kind ?? PrinterKind.centauri2;
+  late PrinterKind _kind =
+      _old?.kind ??
+      widget.kind ??
+      PrinterKind.values.firstWhere(
+        (k) => SavedPrinter(kind: k, name: '', host: '').suits(_studio.presets.printerModel),
+        orElse: () => PrinterKind.centauri2,
+      );
   late final _name = TextEditingController(text: _old?.name);
   late final _host = TextEditingController(text: _old?.host);
   late final _code = TextEditingController(text: _old?.kind == PrinterKind.homeAssistant ? '' : _old?.code);
@@ -366,14 +385,16 @@ class MonitorPage extends StatefulWidget {
 
 class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
   late final PrinterLink _link = widget.printer.connect();
+  late final Studio _studio = context.readStudio;
   PrinterStatus? _status;
   String? _error;
   Timer? _timer;
-  bool _asking = false, _acting = false;
+  bool _asking = false, _acting = false, _camera = false;
 
   @override
   void initState() {
     super.initState();
+    _studio.watch.hold();
     WidgetsBinding.instance.addObserver(this);
     _refresh();
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
@@ -384,6 +405,7 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
     // The printer has few connections: do not keep one from the background.
     if (state == AppLifecycleState.paused) {
       _timer?.cancel();
+      setState(() => _camera = false);
       unawaited(_link.close());
     } else if (state == AppLifecycleState.resumed && !(_timer?.isActive ?? false)) {
       _timer = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
@@ -395,6 +417,7 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     unawaited(_link.close());
+    _studio.watch.release();
     super.dispose();
   }
 
@@ -408,6 +431,7 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
           _status = status;
           _error = null;
         });
+        _studio.watch.tell(widget.printer, status);
       }
     } on PrinterException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -431,127 +455,239 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final s = _status;
-    final active = s?.state == PrinterState.printing || s?.state == PrinterState.paused;
-    Widget temperature(IconData icon, String name, double? now, double? target) => Expanded(
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(icon),
-        title: Text(now == null ? '–' : '${formatNumber(now, 0)} °C${target != null && target > 0 ? ' / ${formatNumber(target, 0)}' : ''}'),
-        subtitle: Text(name),
-      ),
-    );
+    final active = s?.active ?? false, paused = s?.state == PrinterState.paused;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.printer.name)),
+      appBar: AppBar(
+        title: Text(widget.printer.name),
+        actions: [
+          if (s?.light case final bool light)
+            IconButton(
+              tooltip: light ? 'Éteindre la lumière' : 'Allumer la lumière',
+              isSelected: light,
+              icon: const Icon(Icons.lightbulb_outline),
+              selectedIcon: Icon(Icons.lightbulb, color: context.colors.primary),
+              onPressed: _acting ? null : () => _act(() => _link.setLight(!light)),
+            ),
+        ],
+      ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Row(
-                  children: [
-                    Icon(Icons.cloud_off, color: context.colors.error),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text(_error!)),
-                  ],
-                ),
-              ),
-            if (s == null && _error == null)
-              const Center(
-                child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()),
-              ),
-            if (s != null) ...[
-              Center(
-                child: SizedBox.square(
-                  dimension: 190,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      CircularProgressIndicator(
-                        value: active ? (s.progress ?? 0) / 100 : 0,
-                        strokeWidth: 12,
-                        strokeCap: StrokeCap.round,
-                        backgroundColor: context.colors.surfaceContainerHigh,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              children: [
+                if (_error != null) Advice(text: _error!),
+                if (s == null && _error == null)
+                  const Center(
+                    child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()),
+                  ),
+                if (s != null) ...[
+                  if (s.camera) ...[
+                    if (_camera)
+                      CameraView(link: _link)
+                    else
+                      OutlinedButton.icon(
+                        onPressed: () => setState(() => _camera = true),
+                        icon: const Icon(Icons.videocam_outlined),
+                        label: const Text('Voir la caméra'),
                       ),
-                      Center(
-                        child: Text(
-                          active ? '${(s.progress ?? 0).floor()} %' : _name(s.state),
-                          style: active ? context.texts.displaySmall : context.texts.titleLarge,
+                    const SizedBox(height: 24),
+                  ],
+                  _Gauge(status: s),
+                  const SizedBox(height: 20),
+                  if (active) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed: _acting ? null : () => _act(paused ? _link.resume : _link.pause),
+                            icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+                            label: FitText(paused ? 'Reprendre' : 'Pause'),
+                          ),
                         ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(foregroundColor: context.colors.error, minimumSize: const Size(0, 50)),
+                            onPressed: _acting
+                                ? null
+                                : () async {
+                                    final sure = await confirm(
+                                      context,
+                                      'L’impression en cours sera perdue.',
+                                      title: 'Arrêter l’impression ?',
+                                      yes: 'Arrêter',
+                                      no: 'Continuer',
+                                    );
+                                    if (sure ?? false) await _act(_link.stop);
+                                  },
+                            icon: const Icon(Icons.stop),
+                            label: const FitText('Arrêter'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _Heat(icon: Icons.local_fire_department_outlined, name: 'Buse', now: s.nozzle, target: s.nozzleTarget),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _Heat(icon: Icons.grid_on, name: 'Plateau', now: s.bed, target: s.bedTarget),
                       ),
                     ],
                   ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              if (s.file != null && active) Text(s.file!, textAlign: TextAlign.center, style: context.texts.titleMedium),
-              if (active)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    [
-                      if (s.state == PrinterState.paused) 'en pause',
-                      if (s.layer != null) 'couche ${s.layer}${s.totalLayers != null ? ' sur ${s.totalLayers}' : ''}',
-                      if (s.remaining != null) 'encore ${formatDuration(s.remaining!)}',
-                    ].join(' · '),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  temperature(Icons.local_fire_department_outlined, 'buse', s.nozzle, s.nozzleTarget),
-                  temperature(Icons.grid_on, 'plateau', s.bed, s.bedTarget),
-                ],
-              ),
-              const SizedBox(height: 18),
-              if (active)
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: _acting ? null : () => _act(s.state == PrinterState.paused ? _link.resume : _link.pause),
-                        icon: Icon(s.state == PrinterState.paused ? Icons.play_arrow : Icons.pause),
-                        label: Text(s.state == PrinterState.paused ? 'Reprendre' : 'Pause'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(foregroundColor: context.colors.error, minimumSize: const Size(0, 48)),
-                        onPressed: _acting
-                            ? null
-                            : () async {
-                                final sure = await confirm(
-                                  context,
-                                  'L’impression en cours sera perdue.',
-                                  title: 'Arrêter l’impression ?',
-                                  yes: 'Arrêter',
-                                  no: 'Continuer',
-                                );
-                                if (sure ?? false) await _act(_link.stop);
-                              },
-                        icon: const Icon(Icons.stop),
-                        label: const Text('Arrêter'),
-                      ),
+                  if (s.speed != null && active) ...[
+                    const SizedBox(height: 20),
+                    Text('Vitesse', style: context.texts.titleSmall),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final speed in PrintSpeed.values)
+                          ChoiceChip(
+                            label: Text(speed.label),
+                            selected: s.speed == speed,
+                            onSelected: _acting || s.speed == speed ? null : (_) => _act(() => _link.setSpeed(speed)),
+                          ),
+                      ],
                     ),
                   ],
-                ),
-            ],
-          ],
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
+}
 
-  static String _name(PrinterState state) => switch (state) {
-    PrinterState.idle => 'Prête',
-    PrinterState.printing => 'Imprime',
-    PrinterState.paused => 'En pause',
-    PrinterState.busy => 'Occupée',
-    PrinterState.error => 'Erreur',
-  };
+/// How far the print is, and when it ends.
+class _Gauge extends StatelessWidget {
+  const _Gauge({required this.status});
+
+  final PrinterStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = status;
+    if (!s.active) {
+      return Column(
+        children: [
+          Icon(
+            switch (s.state) {
+              PrinterState.idle => Icons.check_circle_outline,
+              PrinterState.error => Icons.error_outline,
+              _ => Icons.hourglass_empty,
+            },
+            size: 64,
+            color: switch (s.state) {
+              PrinterState.idle => context.colors.tertiary,
+              PrinterState.error => context.colors.error,
+              _ => context.colors.onSurfaceVariant,
+            },
+          ),
+          const SizedBox(height: 8),
+          Text(stateName(s.state), style: context.texts.titleLarge),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        SizedBox.square(
+          dimension: 190,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CircularProgressIndicator(
+                value: (s.progress ?? 0) / 100,
+                strokeWidth: 12,
+                strokeCap: StrokeCap.round,
+                backgroundColor: context.colors.surfaceContainerHigh,
+              ),
+              Padding(
+                padding: const EdgeInsets.all(26),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${(s.progress ?? 0).floor()} %', style: context.texts.displaySmall!.copyWith(fontWeight: FontWeight.w700)),
+                      if (s.state == PrinterState.paused) const Text('en pause') else if (s.remaining != null) Text('fin ${formatEnd(s.remaining!)}'),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (s.file != null)
+          Text(
+            s.file!.replaceFirst(RegExp(r'\.gcode$'), ''),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: context.texts.titleMedium!.copyWith(fontWeight: FontWeight.w700),
+          ),
+        const SizedBox(height: 4),
+        Text(
+          [
+            if (s.layer != null) 'couche ${s.layer}${s.totalLayers != null ? ' sur ${s.totalLayers}' : ''}',
+            if (s.remaining != null) 'encore ${formatDuration(s.remaining!)}',
+          ].join(' · '),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: context.colors.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+}
+
+class _Heat extends StatelessWidget {
+  const _Heat({required this.icon, required this.name, required this.now, required this.target});
+
+  final IconData icon;
+  final String name;
+  final double? now, target;
+
+  @override
+  Widget build(BuildContext context) {
+    final heating = (target ?? 0) > 0;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: context.colors.surfaceContainer, borderRadius: BorderRadius.circular(16)),
+      child: Row(
+        children: [
+          Icon(icon, color: heating ? context.colors.primary : context.colors.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(now == null ? '–' : '${formatNumber(now!, 0)} °C', style: context.texts.titleMedium!.copyWith(fontWeight: FontWeight.w700)),
+                ),
+                Text(
+                  heating ? '$name, visée ${formatNumber(target!, 0)}' : name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: context.colors.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Sends the G-code of the plate to a printer.
@@ -564,10 +700,10 @@ class PrintSheet extends StatefulWidget {
 
 class _PrintSheetState extends State<PrintSheet> {
   late final Studio _studio = context.readStudio;
-  late final List<SavedPrinter> _printers = [
-    for (final p in _studio.savedPrinters)
-      if (p.suits(_studio.presets.printerModel)) p,
-  ];
+  late final List<SavedPrinter> _printers = _studio.suitablePrinters;
+
+  /// The plate, as it is on the screen.
+  Uint8List? _picture;
   int _printer = 0;
   bool _level = true, _empty = false;
 
@@ -592,12 +728,28 @@ class _PrintSheetState extends State<PrintSheet> {
   @override
   void initState() {
     super.initState();
-    if (_printers.isNotEmpty) unawaited(_look());
+    _studio.watch.hold();
+    if (_printers.isEmpty) return;
+    unawaited(_look());
+    unawaited(_draw());
+  }
+
+  Future<void> _draw() async {
+    try {
+      final path = '${Directory.systemTemp.path}/print.png';
+      await _studio.engine.call('view.snapshot', {'path': path, 'width': 320, 'height': 240});
+      final picture = await File(path).readAsBytes();
+      if (mounted) setState(() => _picture = picture);
+    } catch (e) {
+      // Only an ornament.
+      debugPrint('No picture of the plate: $e');
+    }
   }
 
   @override
   void dispose() {
     unawaited(_link?.close());
+    _studio.watch.release();
     super.dispose();
   }
 
@@ -649,6 +801,8 @@ class _PrintSheetState extends State<PrintSheet> {
         },
       );
       if (!mounted) return;
+      unawaited(_studio.setPref('lastPrinter', printer.key));
+      unawaited(HapticFeedback.mediumImpact());
       _studio.notify(start ? 'Impression lancée.' : 'Fichier envoyé à l’imprimante.');
       final navigator = Navigator.of(context);
       final studio = _studio;
@@ -725,25 +879,32 @@ class _PrintSheetState extends State<PrintSheet> {
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       children: [
-        RadioGroup<int>(
-          groupValue: _printer,
-          onChanged: (value) {
-            if (_sending || value == null || value == _printer) return;
-            _printer = value;
-            _look();
-          },
-          child: Column(
-            children: [
-              for (final (i, p) in _printers.indexed)
-                RadioListTile<int>(
-                  contentPadding: EdgeInsets.zero,
-                  value: i,
-                  title: Text(p.name),
-                  subtitle: Text(p.kind == PrinterKind.homeAssistant ? 'par Home Assistant' : p.host),
-                ),
-            ],
+        _summary(),
+        if (_printers.length == 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 4),
+            child: Text(_printers.first.name, style: context.texts.titleMedium!.copyWith(fontWeight: FontWeight.w700)),
+          )
+        else
+          RadioGroup<int>(
+            groupValue: _printer,
+            onChanged: (value) {
+              if (_sending || value == null || value == _printer) return;
+              _printer = value;
+              _look();
+            },
+            child: Column(
+              children: [
+                for (final (i, p) in _printers.indexed)
+                  RadioListTile<int>(
+                    contentPadding: EdgeInsets.zero,
+                    value: i,
+                    title: Text(p.name),
+                    subtitle: Text(p.kind == PrinterKind.homeAssistant ? 'par Home Assistant' : p.host),
+                  ),
+              ],
+            ),
           ),
-        ),
         if (_status == null && _error == null)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
@@ -794,6 +955,33 @@ class _PrintSheetState extends State<PrintSheet> {
           ),
           TextButton(onPressed: _status?.state == PrinterState.idle ? () => _send(start: false) : null, child: const Text('Envoyer sans lancer')),
         ],
+      ],
+    );
+  }
+
+  /// What is about to be printed.
+  Widget _summary() {
+    final result = _studio.result!;
+    return Row(
+      children: [
+        Container(
+          width: 104,
+          height: 78,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(color: context.colors.surfaceContainer, borderRadius: BorderRadius.circular(14)),
+          child: _picture == null ? null : Image.memory(_picture!, fit: BoxFit.cover, excludeFromSemantics: true),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(formatDuration(result.time), style: context.texts.titleLarge!.copyWith(fontWeight: FontWeight.w700)),
+              Text('fin ${formatEnd(result.time)} si lancée maintenant'),
+              Text('${formatNumber(result.grams)} g · ${result.layers} couches', style: TextStyle(color: context.colors.onSurfaceVariant)),
+            ],
+          ),
+        ),
       ],
     );
   }

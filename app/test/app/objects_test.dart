@@ -14,8 +14,7 @@ void main() {
   testWidgets('moves, turns, resizes, copies and cuts an object', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
-    await phone.tap('Ajouter');
-    await phone.tap('Cube');
+    await phone.add('Cube');
     List<double> center() => studio.scene.instances.first.center;
     expect(center(), [128, 128, 10]);
 

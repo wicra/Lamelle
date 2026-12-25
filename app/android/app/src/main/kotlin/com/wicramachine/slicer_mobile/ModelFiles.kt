@@ -67,6 +67,6 @@ class ModelFiles(private val context: Context) {
     }
 
     private companion object {
-        val MODELS = setOf("stl", "3mf", "obj", "amf")
+        val MODELS = setOf("stl", "3mf", "obj", "amf", "svg", "step", "stp")
     }
 }

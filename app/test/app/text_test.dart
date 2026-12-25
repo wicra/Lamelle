@@ -16,8 +16,7 @@ void main() {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
     List<String> parts() => [for (final v in studio.scene.objects.single.volumes) '${v.type} ${v.name}'];
-    await phone.tap('Ajouter');
-    await phone.tap('Cube');
+    await phone.add('Cube');
     await phone.scrollTo('Texte');
     await phone.tap('Texte');
     await phone.type('Votre texte', 'Zoé');

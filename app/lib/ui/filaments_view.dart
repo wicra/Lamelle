@@ -38,13 +38,13 @@ class FilamentSheet extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Wrap(
-            spacing: 10,
-            runSpacing: 10,
             children: [
-              for (final hex in Studio.swatches)
-                GestureDetector(
+              for (final (i, hex) in Studio.swatches.indexed)
+                DotButton(
+                  name: const ['Blanc', 'Noir', 'Rouge', 'Bleu', 'Vert', 'Jaune', 'Orange', 'Violet', 'Marron', 'Gris'][i],
+                  color: parseColor(hex),
+                  selected: formatColor(filament.color) == hex,
                   onTap: () => replace(filament.copyWith(color: parseColor(hex))),
-                  child: FilamentDot(color: parseColor(hex), size: 38, selected: formatColor(filament.color) == hex),
                 ),
               IconButton.filledTonal(
                 tooltip: 'Autre couleur',

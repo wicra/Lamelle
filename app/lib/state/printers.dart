@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../engine/models.dart';
 import '../printer/centauri2.dart';
 import '../printer/home_assistant.dart';
 import '../printer/link.dart';
@@ -43,6 +44,9 @@ class SavedPrinter {
 
   SavedPrinter renamed(String name) => SavedPrinter(kind: kind, name: name, host: host, code: code, serial: serial, longLived: longLived);
 
+  /// Tells the printers apart.
+  String get key => '${kind.name} $host ${serial ?? ''}';
+
   /// Where it is, for the user.
   String get place => kind == PrinterKind.homeAssistant ? Uri.parse(host).host : host;
 
@@ -67,11 +71,61 @@ class SavedPrinter {
 extension PrintersOfStudio on Studio {
   List<SavedPrinter> get savedPrinters => [for (final p in printerData) SavedPrinter.fromJson(p)];
 
+  /// The printers that take the G-code of this plate, the last one used first.
+  List<SavedPrinter> get suitablePrinters {
+    final last = prefs['lastPrinter'];
+    final list = [
+      for (final p in savedPrinters)
+        if (p.suits(presets.printerModel)) p,
+    ];
+    return [
+      for (final p in list)
+        if (p.key == last) p,
+      for (final p in list)
+        if (p.key != last) p,
+    ];
+  }
+
+  SavedPrinter? get linkedPrinter => suitablePrinters.firstOrNull;
+
+  /// Whether the app can talk to the printer of this plate at all.
+  bool get printerCanBeLinked => PrinterKind.values.any((k) => SavedPrinter(kind: k, name: '', host: '').suits(presets.printerModel));
+
+  /// The profile for a spool: the very same name, or the usual one of its type.
+  PresetItem? profileOf(Tray tray) {
+    final type = tray.type.toUpperCase(), name = tray.name.toLowerCase();
+    if (tray.isEmpty) return null;
+    final list = presets.filamentPresets.where((p) => type.isEmpty || p.type.toUpperCase() == type).toList();
+    int rank(PresetItem p) {
+      final label = p.label.toLowerCase();
+      if (name.isNotEmpty && (label == name || label == 'elegoo $name')) return 0;
+      if (label == 'elegoo $type'.toLowerCase()) return 1;
+      if (label == 'generic $type'.toLowerCase()) return 2;
+      return label.startsWith('elegoo') ? 3 : 4;
+    }
+
+    list.sort((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : a.label.length - b.label.length);
+    return list.firstOrNull;
+  }
+
+  /// Takes the spools of the printer as the filaments of the plate.
+  Future<bool> useSpools(List<Tray> trays) async {
+    final slots = [
+      for (final tray in trays)
+        if (profileOf(tray) case final PresetItem profile)
+          FilamentSlot.of(preset: profile.name, color: parseColor(tray.color.isEmpty ? Studio.swatches.first : tray.color)),
+    ];
+    if (slots.isEmpty) return false;
+    await setFilaments(slots);
+    return true;
+  }
+
   /// Keeps this list. A session of Home Assistant that no printer uses any more is ended there too.
   Future<void> savePrinters(List<SavedPrinter> list) async {
     final kept = {for (final p in list) p.code};
     final left = savedPrinters.where((p) => p.kind == PrinterKind.homeAssistant && !kept.contains(p.code)).toList();
     await writePrinters([for (final p in list) p.toJson()]);
+    watch.follow();
     for (final p in left) {
       unawaited(p.server.signOut());
     }

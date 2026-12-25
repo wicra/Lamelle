@@ -5,7 +5,7 @@
 
 namespace sc {
 // Filaments (from 1) that the plate uses. Same rules as PartPlate::get_extruders().
-std::vector<int> Engine::used_filaments()
+std::vector<int> Engine::used_filaments(bool with_layer_codes)
 {
     const DynamicPrintConfig &global = m_presets->prints.get_edited_preset().config;
     std::set<int>             used;
@@ -36,6 +36,9 @@ std::vector<int> Engine::used_filaments()
         either("top_surface_filament_id", "internal_solid_filament_id");
         either("bottom_surface_filament_id", "internal_solid_filament_id");
     }
+    if (with_layer_codes && !used.empty())
+        for (const CustomGCode::Item &item : m_model.get_curr_plate_custom_gcodes().gcodes)
+            if (item.type == CustomGCode::ToolChange && item.extruder <= int(m_presets->filament_presets.size())) add(item.extruder);
     return {used.begin(), used.end()};
 }
 

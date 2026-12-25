@@ -2,11 +2,13 @@ package com.wicramachine.slicer_mobile
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -14,17 +16,34 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+
+/**
+ * What outlives the activity. Android makes a new activity when the wallpaper, the theme or the font of the phone changes:
+ * the app must not start again, all the more as the slicing engine belongs to the process.
+ */
+private object Kept {
+    var flutter: FlutterEngine? = null
+    var texture: PlateTexture? = null
+    var files: ModelFiles? = null
+    var toSave: File? = null
+
+    /** Who waits for the choice of a file, made in another app. */
+    var pending: MethodChannel.Result? = null
+    val worker: ExecutorService = Executors.newSingleThreadExecutor()
+}
 
 /** What `AndroidDevice` (lib/platform.dart) asks from the phone. */
 class MainActivity : FlutterActivity() {
     private lateinit var channel: MethodChannel
-    private val files by lazy { ModelFiles(applicationContext) }
-    private val worker = Executors.newSingleThreadExecutor()
-    private var texture: PlateTexture? = null
-    private var pending: MethodChannel.Result? = null
-    private var toSave: File? = null
+    private val files get() = Kept.files ?: ModelFiles(applicationContext).also { Kept.files = it }
     private var visible = false
+
+    override fun provideFlutterEngine(context: Context): FlutterEngine =
+        Kept.flutter?.also { Log.i("slicer", "screen made again") } ?: FlutterEngine(context.applicationContext).also { Kept.flutter = it }
+
+    override fun shouldDestroyEngineWithHost() = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +74,7 @@ class MainActivity : FlutterActivity() {
                 ask(PICK, intent, result)
             }
             "save" -> {
-                toSave = File(call.argument<String>("path")!!)
+                Kept.toSave = File(call.argument<String>("path")!!)
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/octet-stream")
@@ -64,23 +83,23 @@ class MainActivity : FlutterActivity() {
             }
             "share" -> share(File(call.argument<String>("path")!!), call.argument<String>("name")!!, result)
             "texture.create" -> {
-                texture?.release()
+                Kept.texture?.release()
                 val created = PlateTexture(
                     engine.renderer,
                     call.argument<Number>("engine")!!.toLong(),
                     call.argument<Int>("width")!!,
                     call.argument<Int>("height")!!,
                 )
-                texture = created
+                Kept.texture = created
                 result.success(created.id)
             }
             "texture.resize" -> {
-                texture?.resize(call.argument<Int>("width")!!, call.argument<Int>("height")!!)
+                Kept.texture?.resize(call.argument<Int>("width")!!, call.argument<Int>("height")!!)
                 result.success(null)
             }
             "texture.release" -> {
-                texture?.release()
-                texture = null
+                Kept.texture?.release()
+                Kept.texture = null
                 result.success(null)
             }
             "working" -> {
@@ -101,20 +120,20 @@ class MainActivity : FlutterActivity() {
     // ---- Files
 
     private fun ask(code: Int, intent: Intent, result: MethodChannel.Result) {
-        pending?.success(null)
-        pending = result
+        Kept.pending?.success(null)
+        Kept.pending = result
         @Suppress("DEPRECATION")
         startActivityForResult(intent, code)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        val result = pending
+        val result = Kept.pending
         if ((requestCode != PICK && requestCode != SAVE) || result == null) {
             @Suppress("DEPRECATION")
             return super.onActivityResult(requestCode, resultCode, data)
         }
-        pending = null
+        Kept.pending = null
         if (resultCode != Activity.RESULT_OK || data == null) {
             result.success(if (requestCode == PICK) emptyList<Any>() else false)
             return
@@ -125,7 +144,7 @@ class MainActivity : FlutterActivity() {
                 val chosen = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)
                 chosen.flatMap(files::copy)
             } else {
-                contentResolver.openOutputStream(data.data!!, "wt")!!.use { out -> toSave!!.inputStream().use { it.copyTo(out, 1 shl 16) } }
+                contentResolver.openOutputStream(data.data!!, "wt")!!.use { out -> Kept.toSave!!.inputStream().use { it.copyTo(out, 1 shl 16) } }
                 true
             }
         }
@@ -147,7 +166,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun inBackground(result: MethodChannel.Result, work: () -> Any?) {
-        worker.execute {
+        Kept.worker.execute {
             val outcome = runCatching(work)
             runOnUiThread { outcome.fold(result::success) { result.error("failed", it.message ?: it.toString(), null) } }
         }
@@ -170,7 +189,7 @@ class MainActivity : FlutterActivity() {
             else -> emptyList()
         }
         if (given.isEmpty()) return
-        worker.execute {
+        Kept.worker.execute {
             for (uri in given) {
                 val copies = runCatching { files.copy(uri) }.getOrDefault(emptyList())
                 // Dart keeps the messages until it listens.
@@ -201,12 +220,9 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        texture?.release()
-        texture = null
-        worker.shutdown()
         super.onDestroy()
         if (isFinishing) {
-            // The engine belongs to the process, and the next start makes another one. The plate was saved when the app was hidden.
+            // The next start makes another engine, in another process. The plate was saved when the app was hidden.
             WorkService.finish(applicationContext, null)
             android.os.Process.killProcess(android.os.Process.myPid())
         }

@@ -34,7 +34,8 @@ void main() {
     await tap('Centauri 2');
     await tap('0,4 mm');
     await until(() => find.byType(Texture).evaluate().isNotEmpty, 'the texture of the plate');
-    await tap('Ajouter');
+    await tap('Plus tard');
+    await tap('Formes');
     await tap('Cylindre');
 
     // Two fingers, then one.

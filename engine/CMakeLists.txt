@@ -14,6 +14,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(BUILD_SHARED_LIBS OFF)
 set(BUILD_TESTING OFF)
+option(ENGINE_STEP "Read STEP files, with OpenCASCADE" ON)
 if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif ()
@@ -65,6 +66,9 @@ find_package(Boost 1.84 REQUIRED CONFIG COMPONENTS system filesystem thread log 
 find_package(TBB REQUIRED CONFIG)
 find_package(Eigen3 REQUIRED CONFIG)
 find_package(NLopt REQUIRED CONFIG)
+if (ENGINE_STEP)
+    find_package(OpenCASCADE REQUIRED CONFIG)
+endif ()
 find_path(DEPS_INCLUDE_DIR cereal/cereal.hpp REQUIRED)
 find_library(PNG_LIB NAMES png16 png REQUIRED)
 find_library(JPEG_LIB NAMES jpeg REQUIRED)
@@ -136,12 +140,26 @@ target_compile_options(slic3r_cgal PRIVATE -frounding-math)
 target_include_directories(slic3r_cgal PRIVATE ${_engine_includes} "${DEPS_INCLUDE_DIR}")
 target_link_libraries(slic3r_cgal PUBLIC admesh libigl mcut boost_libs Eigen3::Eigen TBB::tbb)
 
+# Model.hpp includes OpenCASCADE's headers everywhere, but only two files use them: the others see shims/occt.
+if (ENGINE_STEP)
+    list(REMOVE_ITEM _sources "${S}/Model.cpp")
+    add_library(slic3r_step STATIC "${S}/Model.cpp" "${S}/Format/STEP.cpp")
+    target_compile_definitions(slic3r_step PRIVATE USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
+    target_include_directories(slic3r_step BEFORE PRIVATE ${OpenCASCADE_INCLUDE_DIR} ${_engine_includes} "${DEPS_INCLUDE_DIR}")
+    target_link_libraries(slic3r_step PUBLIC TKXDESTEP PRIVATE admesh libigl mcut miniz boost_libs clipper Clipper2 semver nlohmann_json Eigen3::Eigen TBB::tbb)
+    set_source_files_properties(src/desktop_only.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_WITH_STEP)
+endif ()
+
 add_library(slic3r STATIC ${_sources} src/desktop_only.cpp src/nanosvg.cpp "${ELEGOO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp")
 target_compile_definitions(slic3r PUBLIC USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
 target_include_directories(slic3r PUBLIC ${_engine_includes} "${DEPS_INCLUDE_DIR}")
 target_link_libraries(slic3r PUBLIC Eigen3::Eigen admesh libigl libnest2d miniz slic3r_cgal
     boost_libs clipper Clipper2 glu-libtess mcut qhull qoi semver expat agg ankerl earcut fast_float nanosvg nlohmann_json
     TBB::tbb NLopt::nlopt "${NOISE_LIB}" "${PNG_LIB}" "${JPEG_LIB}" "${ZLIB_LIB}" Threads::Threads ${CMAKE_DL_LIBS})
+if (ENGINE_STEP)
+    target_link_libraries(slic3r PUBLIC slic3r_step)
+    target_link_libraries(slic3r_step PUBLIC slic3r) # they call each other
+endif ()
 # libnest2d calls back into libslic3r.
 target_precompile_headers(slic3r PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${S}/pchheader.hpp>")
 
@@ -169,7 +187,7 @@ else ()
 endif ()
 
 add_library(slicer_engine SHARED
-    src/calibration.cpp src/engine.cpp src/i18n.cpp src/model.cpp src/paint.cpp src/presets.cpp src/preview.cpp src/slicing.cpp src/text.cpp src/tower.cpp
+    src/calibration.cpp src/engine.cpp src/i18n.cpp src/model.cpp src/paint.cpp src/plates.cpp src/presets.cpp src/preview.cpp src/slicing.cpp src/text.cpp src/tower.cpp
     src/gui/gui_shim.cpp src/view/renderer.cpp src/view/view.cpp
     "${_gui}/ConfigManipulation.cpp" "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp")
 target_compile_definitions(slicer_engine PRIVATE ENABLE_OPENGL_ES)

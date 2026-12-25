@@ -138,6 +138,15 @@ class Phone {
     await idle();
   }
 
+  /// Puts a simple shape on the plate, from the card of an empty plate or from the button.
+  Future<void> add(String shape) async {
+    await tap(studio.scene.isEmpty ? 'Formes' : 'Ajouter');
+    if (find.text(shape).hitTestable().evaluate().isEmpty) await scrollTo(shape);
+    await tap(shape);
+    // The plate is framed again above the new panel.
+    await wait(400);
+  }
+
   /// Types in the field named [label], inside it or on its line.
   Future<void> type(String label, String text) async {
     var field = find.byWidgetPredicate((w) => w is TextField && (w.decoration?.labelText == label || w.decoration?.hintText == label));

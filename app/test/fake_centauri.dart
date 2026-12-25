@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slicer_mobile/printer/centauri2.dart';
 
+import 'fake_home_assistant.dart' show showPictures;
+
 typedef Json = Map<String, dynamic>;
 
 /// A stand-in Centauri 2: MQTT broker, HTTP upload and UDP search.
@@ -12,18 +14,22 @@ class FakeCentauri {
   int status = 1, startError = 0, uploadError = 0;
   String register = 'ok';
   bool canvas = true;
+  int light = 1, speed = 1;
   final commands = <Json>[];
   final pieces = <({String range, String md5, String token, String name, Uint8List body, int connection})>[];
   late ServerSocket mqtt, web;
+  late HttpServer video;
   late RawDatagramSocket udp;
 
   /// The port 0 is any free one.
-  Future<void> open({int mqttPort = 0, int webPort = 0, int searchPort = 0}) async {
+  Future<void> open({int mqttPort = 0, int webPort = 0, int searchPort = 0, int videoPort = 0}) async {
     mqtt = await ServerSocket.bind('127.0.0.1', mqttPort)
       ..listen(_client);
     var connections = 0;
     web = await ServerSocket.bind('127.0.0.1', webPort)
       ..listen((socket) => _upload(socket, connections++));
+    video = await HttpServer.bind('127.0.0.1', videoPort)
+      ..listen((request) => showPictures(request.response));
     udp = await RawDatagramSocket.bind('127.0.0.1', searchPort);
     udp.listen((_) {
       final packet = udp.receive();
@@ -37,6 +43,7 @@ class FakeCentauri {
     udp.close();
     await mqtt.close();
     await web.close();
+    await video.close(force: true);
   }
 
   Centauri2 link({String code = 'secret', String? serial}) => Centauri2(
@@ -46,6 +53,7 @@ class FakeCentauri {
     mqttPort: mqtt.port,
     httpPort: web.port,
     searchPort: udp.port,
+    cameraPort: video.port,
     timeout: const Duration(seconds: 1),
   );
 
@@ -105,6 +113,9 @@ class FakeCentauri {
               publish('elegoo/SN1/${message['request_id']}/register_response', {'client_id': message['client_id'], 'error': register});
             } else {
               commands.add(message);
+              final params = message['params'] as Json? ?? const {};
+              if (message['method'] == 1029) light = params['power'] as int;
+              if (message['method'] == 1031) speed = params['mode'] as int;
               publish('elegoo/SN1/${topic[2]}/api_response', {
                 'id': message['id'],
                 'result': message['method'] == 2005
@@ -131,6 +142,8 @@ class FakeCentauri {
                         'machine_status': {'status': status, 'sub_status': 0, 'progress': 42},
                         'print_status': {'filename': 'a.gcode', 'current_layer': 3, 'total_layer': 10, 'remaining_time_sec': 60},
                         'extruder': {'temperature': 25.5, 'target': 0},
+                        'led': {'status': light},
+                        'gcode_move_inf': {'speed_mode': speed},
                       }
                     : {'error_code': message['method'] == 1020 ? startError : 0},
               });

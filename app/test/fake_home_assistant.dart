@@ -3,6 +3,35 @@ import 'dart:io';
 
 typedef Json = Map<String, dynamic>;
 
+/// A small picture of a printer, sent as cameras do: cut anywhere.
+Future<void> showPictures(HttpResponse response) async {
+  final picture = base64Decode(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/'
+    '2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAkAEADASIAAhEBAxEB/8QA'
+    'GQABAAMBAQAAAAAAAAAAAAAAAAQFBgID/8QALhAAAQIFAQQJBQAAAAAAAAAAAAERAgMEEhMUBWFjohUhIzFBUXGh4TRCc4Gx/8QAGAEBAAMBAAAAAAAAAAAA'
+    'AAAAAAEDBAL/xAAbEQACAgMBAAAAAAAAAAAAAAAAAgEDBBIyEf/aAAwDAQACEQMRAD8AzAAOiATdl0HSNTFJy47YFie1/FE895CL6l2dPo5izKersjVLVXEi'
+    '9X7XcVvYqdFiVs/MELa2yujMXbZcj/azM2/eVxoKuhqa2zU1l9j29kiM/p6FFOl4p0ct3siWF/NglivzIetk6g4ABYVgHcmXlmpA7P4krQcXl+QCEa8zug4v'
+    'L8lvreH7mXIrZ/NYNWPYqe7SSzLVn1k/8kX9L7W8P3KudR5Z0czI18SxM3c5FFbJM7QTkWo8RrJXgm6Di8vyR6iThjSG650fuY1mQ8gAAAAAAAAAAAf/2Q==',
+  );
+  response
+    ..headers.set('content-type', 'multipart/x-mixed-replace; boundary=--frame_boundary')
+    ..bufferOutput = false;
+  try {
+    for (var i = 0; i < 400; i++) {
+      response.write('--frame_boundary\r\nContent-Type: image/jpeg\r\nContent-Length: ${picture.length}\r\n\r\n');
+      response.add(picture.sublist(0, 40));
+      await response.flush();
+      response.add(picture.sublist(40));
+      response.write('\r\n');
+      await response.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    await response.close();
+  } on Exception catch (_) {
+    // The app no longer looks.
+  }
+}
+
 /// A stand-in Home Assistant with the Elegoo integration. Its answers are those of a real one (2026.2, integration 2.17).
 class FakeHomeAssistant {
   late HttpServer _server;
@@ -46,6 +75,9 @@ class FakeHomeAssistant {
     'button.resume_print': 'unavailable',
     'button.stop_print': 'unknown',
     'binary_sensor.ams_connected': 'on',
+    'light.second_light': 'off',
+    'select.print_speed': 'Balanced',
+    'camera.chamber_camera': 'idle',
   };
 
   // The names shown to the user are translated: they tell nothing.
@@ -103,6 +135,10 @@ class FakeHomeAssistant {
         ..close();
     }
 
+    if (path == '/api/camera_proxy_stream/${entity('camera.chamber_camera')}') {
+      if (request.headers.value('authorization') != 'Bearer access') return reply({}, 401);
+      return showPictures(request.response);
+    }
     if (path == '/api/websocket') return _talk(await WebSocketTransformer.upgrade(request));
     if (path == '/api/file_upload') {
       if (request.headers.value('authorization') != 'Bearer access') return reply({}, 401);
@@ -198,6 +234,15 @@ class FakeHomeAssistant {
           calls.add(message);
           final data = message['service_data'] as Json;
           if (message['domain'] == 'button') return result({'context': <String, dynamic>{}});
+          if (message['domain'] == 'light' || message['domain'] == 'select') {
+            result({'context': <String, dynamic>{}});
+            return change({
+              if (message['domain'] == 'light')
+                'light.second_light': message['service'] == 'turn_on' ? 'on' : 'off'
+              else
+                'select.print_speed': '${data['option']}',
+            });
+          }
           final response = switch (message['service']) {
             'upload_gcode' when files.containsKey(data['file']) => {'success': true, 'message': 'Uploaded', 'filename': files[data['file']]!.name},
             'start_print' => startReply,

@@ -48,6 +48,7 @@ jobs:
   android:
     needs: [checks, engine, resources]
     runs-on: ubuntu-24.04
+    timeout-minutes: 75
     defaults:
       run: { working-directory: app }
     steps:

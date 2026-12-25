@@ -90,6 +90,9 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangePlatformBrightness() => unawaited(_studio?.followTheme() ?? Future.value());
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();

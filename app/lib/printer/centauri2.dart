@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'link.dart';
+import 'mjpeg.dart';
 import 'mqtt.dart';
 
 typedef _Json = Map<String, dynamic>;
@@ -24,15 +25,17 @@ class Centauri2 implements PrinterLink {
     this.mqttPort = 1883,
     this.httpPort = 80,
     this.searchPort = 52700,
+    this.cameraPort = 8080,
     this.timeout = const Duration(seconds: 8),
   });
 
   final String host, accessCode;
   String? serial;
-  final int mqttPort, httpPort, searchPort;
+  final int mqttPort, httpPort, searchPort, cameraPort;
   final Duration timeout;
 
   static const _status = 1002, _start = 1020, _pause = 1021, _stop = 1022, _resume = 1023, _canvas = 2005;
+  static const _light = 1029, _speed = 1031, _video = 1042;
   static const _busy = 1009;
   static const _pausedStates = {2501, 2502, 2505};
 
@@ -172,6 +175,7 @@ class Centauri2 implements PrinterLink {
     final code = number(machine['status'])?.toInt() ?? -1;
     final detail = number(machine['sub_status'])?.toInt() ?? 0;
     final remaining = number(print['remaining_time_sec']);
+    final light = number(part('led')['status']), speed = number(part('gcode_move_inf')['speed_mode'])?.toInt();
     final file = print['filename'];
     return PrinterStatus(
       state: switch (code) {
@@ -189,6 +193,9 @@ class Centauri2 implements PrinterLink {
       nozzleTarget: number(part('extruder')['target']),
       bed: number(part('heater_bed')['temperature']),
       bedTarget: number(part('heater_bed')['target']),
+      light: light == null ? null : light > 0,
+      speed: speed == null || speed < 0 ? null : PrintSpeed.values.elementAtOrNull(speed),
+      camera: true,
     );
   }
 
@@ -234,6 +241,31 @@ class Centauri2 implements PrinterLink {
   Future<void> resume() => _request(_resume);
   @override
   Future<void> stop() => _request(_stop);
+
+  @override
+  Future<void> setLight(bool on) => _request(_light, {'brightness': on ? 255 : 0, 'power': on ? 1 : 0});
+  @override
+  Future<void> setSpeed(PrintSpeed speed) => _request(_speed, {'mode': speed.index});
+
+  /// Left on afterwards: the screen of the printer or Home Assistant may be watching too.
+  @override
+  Stream<Uint8List> camera() async* {
+    await _request(_video, {'enable': 1});
+    final http = HttpClient()..connectionTimeout = timeout;
+    try {
+      final request = await http.getUrl(Uri(scheme: 'http', host: host, port: cameraPort, path: '/', query: 'action=stream')).timeout(timeout);
+      final response = await request.close().timeout(timeout);
+      yield* jpegsOf(response.timeout(timeout * 2));
+    } on IOException {
+      throw const PrinterException('La caméra ne répond pas. Une autre application la regarde peut-être déjà.');
+    } on TimeoutException {
+      throw const PrinterException('La caméra ne répond pas. Une autre application la regarde peut-être déjà.');
+    } on FormatException {
+      throw const PrinterException('L’image de la caméra est illisible.');
+    } finally {
+      http.close(force: true);
+    }
+  }
 
   // ---- Files
 

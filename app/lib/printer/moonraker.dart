@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'link.dart';
 
@@ -122,6 +123,12 @@ class Moonraker implements PrinterLink {
   Future<void> resume() => _call('POST', '/printer/print/resume');
   @override
   Future<void> stop() => _call('POST', '/printer/print/cancel');
+  @override
+  Future<void> setLight(bool on) async {}
+  @override
+  Future<void> setSpeed(PrintSpeed speed) async {}
+  @override
+  Stream<Uint8List> camera() => const Stream.empty();
   @override
   Future<void> close() async => _http.close();
 }

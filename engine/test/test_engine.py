@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 
 from engine import Engine, EngineError
 
@@ -333,6 +334,71 @@ class Plate(unittest.TestCase):
         self.assertEqual(item["config"]["brim_type"], "outer_only")
         self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "4")
 
+    # A project of the desktop with three plates: its objects stand on a grid, 1/5 of the plate apart.
+    def three_plates(self):
+        step = 256 * 1.2
+        for path, at in ((CUBE, (0, 0)), (TSHAPE, (step, 0)), (CUBE, (0, -step))):
+            item = self.add(path)
+            box = item["instances"][0]
+            engine("move", instances=[box["id"]], delta=[128 + at[0] - (box["min"][0] + box["max"][0]) / 2, 128 + at[1] - (box["min"][1] + box["max"][1]) / 2, 0])
+        one, three = f"{work}/one.3mf", f"{work}/three.3mf"
+        engine("project.save", path=one)
+        with zipfile.ZipFile(one) as source, zipfile.ZipFile(three, "w", zipfile.ZIP_DEFLATED) as target:
+            for name in source.namelist():
+                data = source.read(name)
+                if name == "Metadata/model_settings.config":
+                    text = data.decode()
+                    instances = re.findall(r"<model_instance>.*?</model_instance>", text, flags=re.S)
+                    self.assertEqual(len(instances), 3)
+                    plates = "".join(f'<plate><metadata key="plater_id" value="{i + 1}"/><metadata key="plater_name" value="{title}"/>'
+                                     f'<metadata key="locked" value="false"/><metadata key="thumbnail_file" value="Metadata/plate_{i + 1}.png"/>{instance}</plate>'
+                                     for i, (instance, title) in enumerate(zip(instances, ("Socle", "", "Écrou &amp; vis"))))
+                    data = re.sub(r"<plate>.*</plate>", lambda _: plates, text, flags=re.S).encode()
+                target.writestr(name, data)
+        reset()
+        return three
+
+    def test_one_plate_of_a_project(self):
+        path = self.three_plates()
+        plates = engine("file.plates", path=path, folder=work)
+        self.assertEqual([(p["index"], p["name"], p["objects"]) for p in plates], [(0, "Socle", 1), (1, "", 1), (2, "Écrou & vis", 1)])
+        self.assertTrue(pathlib.Path(plates[0]["picture"]).read_bytes().startswith(b"\x89PNG"))
+        for index, name in ((0, "cube-30mm"), (1, "tshape"), (2, "cube-30mm")):
+            for method in ("project.open", "model.add"):
+                reset()
+                scene = engine(method, path=path, plate=index, settings=method == "project.open")["scene"]
+                self.assertEqual([o["name"] for o in scene["objects"]], [name])
+                box = scene["objects"][0]["instances"][0]
+                for axis in (0, 1):
+                    self.assertAlmostEqual((box["min"][axis] + box["max"][axis]) / 2, 128, places=2)
+        # Everything at once: brought back on the plate.
+        reset()
+        for settings in (False, True):
+            reset()
+            scene = engine("model.add", path=path, settings=settings)["scene"]
+            self.assertEqual(len(scene["objects"]), 3)
+            self.assert_inside(scene)
+
+    def test_plates_of_other_files(self):
+        self.assertEqual(engine("file.plates", path=str(CUBE)), [])
+        self.assertEqual(engine("file.plates", path=f"{work}/missing.3mf"), [])
+
+    def test_second_project_goes_beside(self):
+        self.add()
+        path = f"{work}/beside.3mf"
+        engine("project.save", path=path)
+        scene = engine("model.add", path=path, settings=False)["scene"]
+        a, b = (o["instances"][0] for o in scene["objects"])
+        self.assertTrue(any(a["max"][i] < b["min"][i] or b["max"][i] < a["min"][i] for i in (0, 1)))
+        self.assert_inside(scene)
+
+    def test_svg(self):
+        path = f"{work}/logo.svg"
+        pathlib.Path(path).write_text('<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><path d="M0 0H40V20H0Z" fill="#000"/></svg>')
+        box = self.add(path)["instances"][0]
+        for axis, size in ((0, 40), (1, 20), (2, 10)):
+            self.assertAlmostEqual(box["max"][axis] - box["min"][axis], size, places=1)
+
     def test_export_stl(self):
         self.add()
         path = f"{work}/out.stl"
@@ -516,6 +582,97 @@ class Slicing(unittest.TestCase):
         self.assertGreater(result["filamentChanges"], 0)
 
 
+class Step(unittest.TestCase):
+    """The drawings of the CAD software, here a plate of 30 × 20 × 4 mm with a peg of 5 mm around and 16 mm high."""
+
+    def setUp(self):
+        reset()
+
+    def test_step(self):
+        for extension in ("step", "STP"):
+            with self.subTest(extension):
+                path = f"{work}/Boîte.{extension}"
+                shutil.copy(FIXTURES / "peg.step", path)
+                result = engine("model.add", path=path)
+                item = result["scene"]["objects"][-1]
+                self.assertEqual(item["name"], "Boîte")
+                self.assertEqual(item["openEdges"], 0)
+                box = item["instances"][0]
+                for low, high, wanted in zip(box["min"], box["max"], (30, 20, 20)):
+                    self.assertAlmostEqual(high - low, wanted, delta=0.02)
+                self.assertGreater(item["triangles"], 60)
+        self.assertEqual([part["name"] for part in item["volumes"]], ["Plate", "Peg"])
+
+    def test_broken(self):
+        path = f"{work}/broken.step"
+        for text in ("", "not a drawing", (FIXTURES / "peg.step").read_text()[:900]):
+            pathlib.Path(path).write_text(text)
+            with self.assertRaises(EngineError):
+                engine("model.add", path=path)
+        self.assertEqual(engine("scene")["objects"], [])
+
+
+class Layers(unittest.TestCase):
+    """What the user asks for at a layer: a pause, another filament, some G-code."""
+
+    def setUp(self):
+        reset()
+
+    def gcode(self):
+        path = f"{work}/layers.gcode"
+        engine("gcode.save", path=path)
+        return pathlib.Path(path).read_text()
+
+    def test_pause(self):
+        engine("model.add", path=str(CUBE))
+        engine("slice")
+        self.assertNotIn("PAUSE_PRINT", self.gcode())
+        scene = engine("layer.code", z=10.0, type="pause")
+        self.assertEqual([(c["z"], c["type"]) for c in scene["layerCodes"]], [(10.0, "pause")])
+        engine("slice")
+        before, _, after = self.gcode().partition(";PAUSE_PRINT")
+        self.assertTrue(after)
+        self.assertRegex(after, r"^\s*\n(;.*\n)*M600")
+        self.assertEqual(float(re.findall(r"^;Z:([\d.]+)", before, flags=re.M)[-1]), 10.0)
+        self.assertEqual(engine("undo")["layerCodes"], [])
+        self.assertEqual(len(engine("redo")["layerCodes"]), 1)
+        path = f"{work}/pause.3mf"
+        engine("project.save", path=path)
+        reset()
+        self.assertEqual(engine("scene")["layerCodes"], [])
+        self.assertEqual([(c["z"], c["type"]) for c in engine("project.open", path=path)["scene"]["layerCodes"]], [(10.0, "pause")])
+        self.assertEqual(engine("layer.code", z=10.0, type=None)["layerCodes"], [])
+
+    def test_another_filament(self):
+        slots = [{"preset": "Elegoo PLA @EC2", "color": "#E53935"}, {"preset": "Elegoo PLA @EC2", "color": "#FFFFFF"}]
+        engine("filaments.set", slots=slots)
+        engine("model.add", path=str(CUBE))
+        self.assertEqual(len(engine("slice")["filaments"]), 1)
+        with self.assertRaises(EngineError):
+            engine("layer.code", z=20.0, type="filament", filament=3)
+        scene = engine("layer.code", z=20.0, type="filament", filament=2)
+        self.assertEqual(scene["usedFilaments"], [1])
+        self.assertTrue(scene["tower"], "two filaments need a prime tower")
+        result = engine("slice")
+        self.assertEqual(len(result["filaments"]), 2)
+        self.assertEqual(result["filamentChanges"], 1)
+        shares = sorted(f["grams"] for f in result["filaments"])
+        self.assertGreater(shares[0], 0.2 * shares[1])
+
+    def test_custom_code(self):
+        engine("model.add", path=str(CUBE))
+        engine("layer.code", z=5.0, type="code", text="M117 Bonjour")
+        engine("slice")
+        self.assertEqual(self.gcode().count("\nM117 Bonjour"), 1)
+
+    def test_a_missing_support_can_be_added(self):
+        engine("model.add", path=str(TSHAPE))
+        warnings = engine("slice")["warnings"]
+        self.assertIn("supports", [w.get("remedy") for w in warnings], warnings)
+        engine("config.set", type="print", values={"enable_support": True})
+        self.assertNotIn("supports", [w.get("remedy") for w in engine("slice")["warnings"]])
+
+
 def normalized(gcode):
     """G-code without what legitimately differs: dates, identifiers and thumbnails."""
     text = re.sub(r"; THUMBNAIL_BLOCK_START.*?; THUMBNAIL_BLOCK_END\n", "", gcode, flags=re.S)
@@ -523,7 +680,6 @@ def normalized(gcode):
     return [line for line in text.splitlines() if not re.match(r"; (generated by|model printing time|total estimated)", line)]
 
 
-@unittest.skipUnless(os.environ.get("ELEGOO_SLICER"), "ELEGOO_SLICER is not set")
 class Text(unittest.TestCase):
     def setUp(self):
         reset()
@@ -732,6 +888,7 @@ class Calibration(unittest.TestCase):
         self.assertEqual(engine("scene")["objects"], [])
 
 
+@unittest.skipUnless(os.environ.get("ELEGOO_SLICER"), "ELEGOO_SLICER is not set")
 class SameAsDesktop(unittest.TestCase):
     """The moves must be the ones of the official ElegooSlicer, for the same model at the same place."""
 

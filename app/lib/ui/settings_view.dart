@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../engine/models.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
+import 'quick_settings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -86,8 +87,15 @@ class _SettingsViewState extends State<SettingsView> {
         for (final page in model.pages)
           if (page.groups.any((g) => g.lines.any(_shown))) page,
       ];
-      final page = pages.isEmpty ? 0 : _page.clamp(0, pages.length - 1);
-      final shown = everywhere || pages.isEmpty ? pages : [pages[page]];
+      // The first tab gathers what most prints need.
+      final quick = QuickSettings.suits(model) ? 1 : 0;
+      final tabs = [if (quick == 1) 'Essentiel', for (final p in pages) p.title];
+      final page = tabs.isEmpty ? 0 : _page.clamp(0, tabs.length - 1);
+      final shown = everywhere || pages.isEmpty
+          ? pages
+          : page < quick
+          ? const <OptionPage>[]
+          : [pages[page - quick]];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -115,7 +123,7 @@ class _SettingsViewState extends State<SettingsView> {
                   initialValue: studio.level,
                   onSelected: (level) => studio.setPref('level', level),
                   itemBuilder: (_) => const [
-                    PopupMenuItem(value: 0, child: Text('Essentiel')),
+                    PopupMenuItem(value: 0, child: Text('Simple')),
                     PopupMenuItem(value: 1, child: Text('Avancé')),
                     PopupMenuItem(value: 2, child: Text('Expert')),
                   ],
@@ -123,17 +131,17 @@ class _SettingsViewState extends State<SettingsView> {
               ],
             ),
           ),
-          if (!everywhere && pages.length > 1)
+          if (!everywhere && tabs.length > 1)
             SizedBox(
               height: 46,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
-                  for (final (i, p) in pages.indexed)
+                  for (final (i, title) in tabs.indexed)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: ChoiceChip(label: Text(p.title), selected: i == page, showCheckmark: false, onSelected: (_) => setState(() => _page = i)),
+                      child: ChoiceChip(label: Text(title), selected: i == page, showCheckmark: false, onSelected: (_) => setState(() => _page = i)),
                     ),
                 ],
               ),
@@ -143,7 +151,8 @@ class _SettingsViewState extends State<SettingsView> {
               key: ValueKey((page, everywhere)),
               padding: const EdgeInsets.only(bottom: 24),
               children: [
-                if (shown.isEmpty)
+                if (!everywhere && page < quick) QuickSettings(model: model, ask: _ask),
+                if (everywhere && shown.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(32),
                     child: Text(_onlyModified ? 'Rien n’a été modifié.' : 'Aucun réglage ne correspond.', textAlign: TextAlign.center),
@@ -186,7 +195,7 @@ class _LineView extends StatelessWidget {
     final label = InkWell(
       onTap: () => _explain(context, title, keys),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 14),
         child: Text(
           title,
           style: TextStyle(
@@ -213,7 +222,7 @@ class _LineView extends StatelessWidget {
             },
           );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+      padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
       child: keys.length == 1
           ? wide
                 ? Column(
@@ -267,7 +276,10 @@ class _LineView extends StatelessWidget {
     final enabled = !model.config!.disabled.contains(key);
     void set(Object value) => model.set(key, value, ask);
     if (definition.type == 'bool') {
-      final control = Switch(value: value == '1', onChanged: enabled ? (on) => set(on) : null);
+      final control = Semantics(
+        label: label ?? definition.label,
+        child: Switch(value: value == '1', onChanged: enabled ? (on) => set(on) : null),
+      );
       return label == null
           ? control
           : Row(
@@ -280,7 +292,7 @@ class _LineView extends StatelessWidget {
     if (definition.choices.isNotEmpty && definition.type == 'enum') {
       return SizedBox(
         width: width == null ? null : 176,
-        child: _Choice(label: label, value: value, choices: definition.choices, onChanged: enabled ? set : null),
+        child: ChoiceField(label: label, value: value, choices: definition.choices, onChanged: enabled ? set : null),
       );
     }
     if (definition.multiline) {
@@ -332,43 +344,6 @@ class _LineView extends StatelessWidget {
   );
 }
 
-class _Choice extends StatelessWidget {
-  const _Choice({required this.value, required this.choices, required this.onChanged, this.label});
-
-  final String value;
-  final String? label;
-  final List<({String value, String label})> choices;
-  final ValueChanged<String>? onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final current = choices.where((c) => c.value == value).firstOrNull?.label ?? value;
-    return PopupMenuButton<String>(
-      enabled: onChanged != null,
-      initialValue: value,
-      onSelected: onChanged,
-      tooltip: '',
-      itemBuilder: (_) => [for (final c in choices) PopupMenuItem(value: c.value, child: Text(c.label))],
-      child: InputDecorator(
-        decoration: InputDecoration(labelText: label, enabled: onChanged != null, contentPadding: const EdgeInsets.fromLTRB(12, 9, 6, 9)),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                current,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 14, color: onChanged == null ? Theme.of(context).disabledColor : null),
-              ),
-            ),
-            const Icon(Icons.arrow_drop_down, size: 20),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Header with the choice of the print profile, and what to do with the changes.
 class PrintProfileHeader extends StatelessWidget {
   const PrintProfileHeader({super.key});
@@ -381,8 +356,8 @@ class PrintProfileHeader extends StatelessWidget {
       children: [
         ListTile(
           leading: const Icon(Icons.layers_outlined),
-          title: Text(presets.printLabel, style: const TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: Text(presets.printDirty ? 'Profil modifié' : 'Profil d’impression'),
+          title: Text(profileName(presets.printLabel), style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Text([if (presets.layerHeight > 0) 'Couches de ${formatNumber(presets.layerHeight, 2)} mm', if (presets.printDirty) 'modifié'].join(' · ')),
           trailing: const Icon(Icons.expand_more),
           onTap: () => openSheet<void>(context, const PrintProfiles()),
         ),
@@ -440,7 +415,7 @@ class PrintProfiles extends StatelessWidget {
       children: [
         for (final p in presets.prints)
           ListTile(
-            title: Text(p.label),
+            title: Text(p.shortLabel),
             subtitle: Text('Couches de ${formatNumber(p.layerHeight, 2)} mm${p.user ? ' · à vous' : ''}'),
             leading: Icon(
               p.name == presets.print ? Icons.radio_button_checked : Icons.radio_button_off,

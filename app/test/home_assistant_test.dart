@@ -194,6 +194,24 @@ void main() {
     await expectLater(link.upload(File('${folder.path}/empty.gcode')..createSync(), 'e.gcode', (_) {}), refused('vide'));
   });
 
+  test('lights up, changes pace, and shows the camera', () async {
+    var s = await link.status();
+    expect((s.light, s.speed, s.camera), (false, PrintSpeed.balanced, true));
+    await link.setLight(true);
+    await link.setSpeed(PrintSpeed.sport);
+    s = await link.status();
+    expect((s.light, s.speed), (true, PrintSpeed.sport));
+    expect([for (final c in fake.calls) (c['domain'], c['service'])], [('light', 'turn_on'), ('select', 'select_option')]);
+    final pictures = await link.camera().take(2).toList();
+    expect(pictures.every((p) => p.first == 0xFF && p.last == 0xD9), true);
+    // Without these entities, nothing is offered.
+    fake.change({'light.second_light': 'unavailable', 'select.print_speed': 'unavailable', 'camera.chamber_camera': 'unavailable'});
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    s = await link.status();
+    expect((s.light, s.speed, s.camera), (null, null, false));
+    await expectLater(link.setLight(true), refused('en ce moment'));
+  });
+
   test('controls the print, when the printer accepts it', () async {
     await link.pause();
     await link.stop();

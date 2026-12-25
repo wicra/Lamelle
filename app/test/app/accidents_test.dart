@@ -17,7 +17,7 @@ void main() {
     data('current.3mf').writeAsStringSync('not a project');
     final phone = await Phone.ready(tester, folder);
     expect(phone.studio.scene.isEmpty, isTrue);
-    expect(find.textContaining('Plateau récupéré'), findsOneWidget);
+    expect(find.textContaining('sous le nom « Plateau récupéré »'), findsOneWidget);
     await phone.shoot('80-damaged');
     expect(data('projects/Plateau récupéré.3mf').readAsStringSync(), 'not a project');
     await phone.stop();

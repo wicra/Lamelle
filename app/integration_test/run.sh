@@ -16,24 +16,15 @@ log=$!
   done
 ) &
 shots=$!
-flutter drive --driver test_driver/integration_test.dart --use-application-binary build/app/outputs/flutter-apk/app-debug.apk \
+# Neither may wait for ever: the pictures and the log say more than a job that was cut.
+timeout -k 20 600 flutter drive --driver test_driver/integration_test.dart --use-application-binary build/app/outputs/flutter-apk/app-debug.apk \
   -d "$(adb devices | awk 'NR == 2 { print $1 }')"
 status=$?
 # The app that people install is compiled and shrunk differently: its first screen needs the engine and its profiles.
 release=build/app/outputs/flutter-apk/app-x86_64-release.apk
 if [ $status -eq 0 ] && [ -f "$release" ]; then
-  id=com.wicramachine.slicer_mobile
-  adb uninstall $id >/dev/null 2>&1
-  adb install "$release" && adb shell am start -W -n $id/.MainActivity
-  status=1
-  for _ in $(seq 20); do
-    sleep 5
-    if adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -q 'Quelle est votre imprimante'; then
-      status=0
-      break
-    fi
-  done
-  [ $status -eq 0 ] && echo "The release starts." || echo "The release does not show its first screen."
+  timeout -k 20 900 python3 integration_test/release.py "$release"
+  status=$?
   sleep 4 # one more picture
 fi
 kill $shots $log 2>/dev/null

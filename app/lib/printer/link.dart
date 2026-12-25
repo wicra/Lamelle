@@ -1,6 +1,19 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 enum PrinterState { idle, printing, paused, busy, error }
+
+/// The four paces of the Centauri 2, from 0.
+enum PrintSpeed {
+  silent('Silencieux'),
+  balanced('Équilibré'),
+  sport('Sport'),
+  ludicrous('Extrême');
+
+  const PrintSpeed(this.label);
+
+  final String label;
+}
 
 class PrinterStatus {
   const PrinterStatus({
@@ -14,6 +27,9 @@ class PrinterStatus {
     this.nozzleTarget,
     this.bed,
     this.bedTarget,
+    this.light,
+    this.speed,
+    this.camera = false,
   });
 
   final PrinterState state;
@@ -24,6 +40,14 @@ class PrinterStatus {
   final int? layer, totalLayers;
   final Duration? remaining;
   final double? nozzle, nozzleTarget, bed, bedTarget;
+
+  /// Null where the printer has none, or does not let it be changed.
+  final bool? light;
+  final PrintSpeed? speed;
+  final bool camera;
+
+  /// A print is on its way, even if it waits.
+  bool get active => state == PrinterState.printing || state == PrinterState.paused;
 }
 
 /// What a place of the filament changer holds, as the printer tells it. All is empty when nothing is there.
@@ -91,6 +115,13 @@ abstract interface class PrinterLink {
   Future<void> pause();
   Future<void> resume();
   Future<void> stop();
+
+  /// Only when [PrinterStatus] tells the present value.
+  Future<void> setLight(bool on);
+  Future<void> setSpeed(PrintSpeed speed);
+
+  /// JPEG pictures, as long as someone listens.
+  Stream<Uint8List> camera();
   Future<void> close();
 }
 

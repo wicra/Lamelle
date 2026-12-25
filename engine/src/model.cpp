@@ -54,6 +54,16 @@ const char *instance_state(ModelInstanceEPrintVolumeState state)
     }
 }
 
+// What the user asked for at some layers, see set_layer_code().
+json layer_codes(const Model &model)
+{
+    json list = json::array();
+    for (const CustomGCode::Item &item : model.get_curr_plate_custom_gcodes().gcodes)
+        list.push_back({{"z", item.print_z}, {"filament", item.extruder}, {"text", item.extra},
+                        {"type", item.type == CustomGCode::PausePrint ? "pause" : item.type == CustomGCode::ToolChange ? "filament" : "code"}});
+    return list;
+}
+
 TriangleMesh primitive(const std::string &shape, double size)
 {
     if (shape == "cube") return make_cube(size, size, size);
@@ -180,6 +190,8 @@ json Engine::scene()
     return {{"objects", objects},
             {"tower", tower_state},
             {"calibration", calibration() == nullptr ? json(nullptr) : *calibration()},
+            {"layerCodes", layer_codes(m_model)},
+            {"usedFilaments", used_filaments(false)},
             {"undo", m_undo.empty() ? json(nullptr) : json(m_undo.back().name)},
             {"redo", m_redo.empty() ? json(nullptr) : json(m_redo.back().name)}};
 }
@@ -306,8 +318,36 @@ static bool read_small_binary_stl(const std::string &path, Model &model)
     return true;
 }
 
-json Engine::add_file(const std::string &path, const std::string &given_name, bool use_settings)
+// Before the layer at height z: {z, type: "pause" | "filament" | "code", filament: from 1, text}, or type null for nothing.
+// As IMSlider::add_code_as_tick() of the desktop.
+void Engine::set_layer_code(const json &args)
 {
+    const double       z    = args.at("z");
+    CustomGCode::Info &info = m_model.plates_custom_gcodes[m_model.curr_plate_index];
+    info.gcodes.erase(std::remove_if(info.gcodes.begin(), info.gcodes.end(), [z](const auto &item) { return std::abs(item.print_z - z) < 0.01; }), info.gcodes.end());
+    if (args.contains("type") && !args["type"].is_null()) {
+        const std::string type = args["type"];
+        const int         slot = args.value("filament", 1), count = int(m_presets->filament_presets.size());
+        CustomGCode::Item item{z, CustomGCode::PausePrint, 1, "", args.value("text", std::string())};
+        if (type == "filament") {
+            if (slot < 1 || slot > count) throw UserError(tr("Invalid value"));
+            item.type     = CustomGCode::ToolChange;
+            item.extruder = slot;
+            item.color    = m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values.at(size_t(slot - 1));
+        } else if (type == "code")
+            item.type = CustomGCode::Custom;
+        else if (type != "pause")
+            throw UserError("Unknown layer code: " + type);
+        info.gcodes.push_back(std::move(item));
+        std::sort(info.gcodes.begin(), info.gcodes.end());
+        info.mode = count == 1 ? CustomGCode::SingleExtruder : CustomGCode::MultiAsSingle;
+    }
+    if (info.gcodes.empty()) m_model.plates_custom_gcodes.clear();
+}
+
+json Engine::add_file(const std::string &path, const std::string &given_name, bool use_settings, int plate)
+{
+    const bool                first = m_model.objects.empty();
     json                      notes = json::array();
     DynamicPrintConfig        config;
     ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::EnableSilent);
@@ -316,9 +356,13 @@ json Engine::add_file(const std::string &path, const std::string &given_name, bo
     bool                      is_project = false;
     Semver                    version;
     const bool                is_3mf = boost::iends_with(path, ".3mf");
+    const bool                is_step = boost::iends_with(path, ".step") || boost::iends_with(path, ".stp");
     Model                     loaded;
     try {
-        loaded = Model::read_from_file(path, &config, &substitutions, LoadStrategy::LoadModel | LoadStrategy::LoadConfig, &plates, &project_presets, &is_project, &version);
+        if (is_step) // turned into triangles as finely as the desktop does by default
+            loaded = Model::read_from_step(path, LoadStrategy::AddDefaultInstances, nullptr, nullptr, nullptr, 0.003, 0.5, false);
+        else
+            loaded = Model::read_from_file(path, &config, &substitutions, LoadStrategy::LoadModel | LoadStrategy::LoadConfig, &plates, &project_presets, &is_project, &version);
     } catch (const std::exception &e) {
         if (!boost::iends_with(path, ".stl") || !read_small_binary_stl(path, loaded))
             throw UserError(tr("Loading of a model file failed.") + (tr("Loading of a model file failed.") == e.what() ? "" : std::string("\n") + e.what()));
@@ -336,11 +380,35 @@ json Engine::add_file(const std::string &path, const std::string &given_name, bo
             m_presets->load_config_model(fs::path(path).filename().string(), config, version);
             after_printer_change();
             settings_loaded = true;
+            if (plate >= 0 && plate < int(plates.size())) {
+                for (const char *key : {"wipe_tower_x", "wipe_tower_y"})
+                    if (auto &places = m_presets->project_config.option<ConfigOptionFloats>(key)->values; plate < int(places.size())) std::swap(places.front(), places[size_t(plate)]);
+                // What only this plate changes.
+                const DynamicPrintConfig &own = plates[size_t(plate)]->config;
+                if (own.has("curr_bed_type")) m_presets->project_config.apply_only(own, {"curr_bed_type"});
+                for (const char *key : {"print_sequence", "spiral_mode"})
+                    if (own.has(key)) m_presets->prints.get_edited_preset().config.apply_only(own, {key});
+                m_presets->prints.update_dirty();
+            }
         } else
             notes.push_back(tr("The 3mf file's printer is not available here, only the models were loaded.") + " (" + printer + ")");
     }
     for (Preset *preset : project_presets) delete preset;
+    if (plate >= 0 && plate < int(plates.size()) && plates.size() > 1) keep_plate(loaded, plates, config, plate);
+    const bool several_plates = plate < 0 && plates.size() > 1;
     release_PlateData_list(plates);
+    if (loaded.objects.empty()) throw UserError(tr("The supplied file couldn't be read because it's empty"));
+    // Made for a bed of another size: what was in the middle stays in the middle.
+    if (const auto *area = config.option<ConfigOptionPoints>("printable_area"); is_3mf && !settings_loaded && area != nullptr && !area->values.empty()) {
+        const Vec2d by = m_volume.bed_center() - BoundingBoxf(area->values).center();
+        for (ModelObject *object : loaded.objects)
+            for (ModelInstance *instance : object->instances) instance->set_offset(instance->get_offset() + Vec3d(by.x(), by.y(), 0.));
+    }
+    if (first) {
+        m_model.plates_custom_gcodes.clear();
+        if (const auto codes = loaded.plates_custom_gcodes.find(std::max(plate, 0)); codes != loaded.plates_custom_gcodes.end() && !codes->second.gcodes.empty())
+            m_model.plates_custom_gcodes[m_model.curr_plate_index] = codes->second;
+    }
 
     if (loaded.looks_like_saved_in_meters()) {
         loaded.convert_from_meters(true);
@@ -374,16 +442,21 @@ json Engine::add_file(const std::string &path, const std::string &given_name, bo
         if (size.x() > bed.x() || size.y() > bed.y() || size.z() > bed.z()) notes.push_back("too-large");
         ids.push_back(object->id().id);
     }
-    // Positions from another printer's plate may fall outside ours.
+    // Positions from another printer's plate may fall outside ours, and those of a second file on what is already there.
     update_volume_states();
-    if (!settings_loaded && is_3mf)
+    if (is_3mf) {
+        bool crowded = false;
         for (ModelObject *object : added)
-            for (ModelInstance *instance : object->instances)
-                if (instance->print_volume_state != ModelInstancePVS_Inside) {
-                    arrange(false, 5.);
-                    goto placed;
-                }
-placed:
+            for (ModelInstance *instance : object->instances) {
+                crowded |= (!settings_loaded || several_plates) && instance->print_volume_state != ModelInstancePVS_Inside;
+                if (first) continue;
+                const BoundingBoxf3 box = object->instance_bounding_box(*instance);
+                for (const ModelObject *other : m_model.objects)
+                    if (std::find(added.begin(), added.end(), other) == added.end())
+                        for (const ModelInstance *there : other->instances) crowded |= box.intersects(other->instance_bounding_box(*there));
+            }
+        if (crowded) arrange(false, 5.);
+    }
     return {{"objects", ids}, {"notes", notes}, {"settings", settings_loaded}};
 }
 
@@ -526,7 +599,7 @@ void Engine::register_model()
         const Snapshot before{"Import", m_model};
         json           result;
         try {
-            result = add_file(args.at("path"), args.value("name", std::string()), args.value("settings", true));
+            result = add_file(args.at("path"), args.value("name", std::string()), args.value("settings", true), args.value("plate", -1));
         } catch (...) {
             m_model = before.model;
             throw;
@@ -584,7 +657,13 @@ void Engine::register_model()
                 m_model.delete_object(object);
         }
     });
-    m_methods["clear"] = edit("Delete all", [this](const json &) { m_model.clear_objects(); });
+    m_methods["clear"] = edit("Delete all", [this](const json &) {
+        m_model.clear_objects();
+        m_model.plates_custom_gcodes.clear();
+    });
+    m_methods["layer.code"] = edit("Layer", [this](const json &a) { set_layer_code(a); });
+    // Of a file, before opening it: {path, folder for the pictures}
+    m_methods["file.plates"] = [](const json &a) { return file_plates(a.at("path"), a.value("folder", std::string())); };
     m_methods["rename"] = edit("Rename", [this](const json &a) {
         if (a.contains("volume")) volume_by_id(a["volume"].get<size_t>())->name = a.at("name").get<std::string>();
         else object_by_id(a.at("object").get<size_t>())->name = a.at("name").get<std::string>();
@@ -929,7 +1008,7 @@ void Engine::register_model()
         m_model.clear_objects();
         json result;
         try {
-            result = add_file(a.at("path"), a.value("name", std::string()), a.value("settings", true));
+            result = add_file(a.at("path"), a.value("name", std::string()), a.value("settings", true), a.value("plate", -1));
         } catch (...) {
             m_model = before;
             throw;

@@ -4,9 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'export.dart';
 import '../state/studio.dart';
+import 'start_card.dart';
 import 'widgets.dart';
-
-typedef _Project = ({String path, String name, DateTime date, int bytes});
 
 /// Plates kept in the app.
 class ProjectsPage extends StatefulWidget {
@@ -18,7 +17,7 @@ class ProjectsPage extends StatefulWidget {
 
 class _ProjectsPageState extends State<ProjectsPage> {
   late final Studio _studio = context.readStudio;
-  List<_Project> _projects = const [];
+  List<SavedProject> _projects = const [];
 
   @override
   void initState() {
@@ -26,17 +25,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
     _load();
   }
 
-  void _load() {
-    final folder = _studio.projects;
-    if (!folder.existsSync()) return;
-    _projects = [
-      for (final file in folder.listSync().whereType<File>())
-        if (file.path.endsWith('.3mf') && !file.path.endsWith('.new.3mf'))
-          (path: file.path, name: file.uri.pathSegments.last.replaceFirst(RegExp(r'\.3mf$'), ''), date: file.lastModifiedSync(), bytes: file.lengthSync()),
-    ]..sort((a, b) => b.date.compareTo(a.date));
-  }
+  void _load() => _projects = _studio.savedProjects;
 
-  Future<void> _open(_Project project) async {
+  Future<void> _open(SavedProject project) async {
     if (!_studio.scene.isEmpty && _studio.projectName != project.name) {
       final sure = await confirm(context, 'Le plateau actuel sera remplacé.', title: 'Ouvrir « ${project.name} » ?', yes: 'Ouvrir', no: 'Annuler');
       if (sure != true) return;
@@ -81,14 +72,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: SizedBox.expand(
-                            child: Image(
-                              // The date makes a saved again project show its new picture.
-                              image: ResizeImage(MemoryImage(image.existsSync() ? image.readAsBytesSync() : _nothing), width: 460),
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, _, _) => const Icon(Icons.view_in_ar, size: 48),
-                            ),
-                          ),
+                          child: SizedBox.expand(child: ProjectPicture(project: p)),
                         ),
                         Padding(
                           padding: const EdgeInsets.only(left: 12),
@@ -135,8 +119,6 @@ class _ProjectsPageState extends State<ProjectsPage> {
             ),
     ),
   );
-
-  static final _nothing = Uri.parse('data:,').data!.contentAsBytes();
 }
 
 /// Name to give, then saves.

@@ -1,9 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/preview_model.dart';
+import '../state/studio.dart';
 import 'export.dart';
+import 'layer_sheet.dart';
 import 'widgets.dart';
 
 /// Two handles along the side: the layers that are shown.
@@ -16,6 +19,7 @@ class LayerSlider extends StatelessWidget {
   Widget build(BuildContext context) {
     final layers = model.info!.layers;
     final last = layers.length - 1;
+    final codes = context.studio.scene.layerCodes;
     return SizedBox(
       width: 76,
       child: Column(
@@ -30,7 +34,15 @@ class LayerSlider extends StatelessWidget {
                 return _Handles(
                   top: y(model.high),
                   bottom: model.single ? null : y(model.low),
-                  onTop: (at) => model.setLayers(math.min(model.low, layer(at)), layer(at)),
+                  marks: [for (final c in codes) y(model.layerAt(c.z))],
+                  label: 'Couche ${model.high + 1} sur ${layers.length}',
+                  onStep: (by) => model.setLayers(math.min(model.low, model.high + by), model.high + by),
+                  onTop: (at) {
+                    final to = layer(at);
+                    if (to == model.high) return;
+                    HapticFeedback.selectionClick();
+                    model.setLayers(math.min(model.low, to), to);
+                  },
                   onBottom: (at) => model.setLayers(math.min(layer(at), model.high), model.high),
                 );
               },
@@ -55,6 +67,11 @@ class LayerSlider extends StatelessWidget {
                 tooltip: model.single ? 'Montrer les couches du dessous' : 'Montrer une seule couche',
                 onTap: () => model.setSingle(!model.single),
               ),
+              _RoundButton(
+                icon: Icons.more_time,
+                tooltip: 'Pause ou changement à cette couche',
+                onTap: () => openSheet<void>(context, LayerSheet(model: model), height: .6),
+              ),
             ],
           ),
         ],
@@ -77,7 +94,7 @@ class _RoundButton extends StatelessWidget {
     icon: Icon(icon, size: 22),
     style: IconButton.styleFrom(
       backgroundColor: context.colors.surface.withValues(alpha: .85),
-      minimumSize: const Size(40, 40),
+      minimumSize: const Size(48, 48),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     ),
   );
@@ -101,10 +118,25 @@ class _Tag extends StatelessWidget {
 }
 
 class _Handles extends StatefulWidget {
-  const _Handles({required this.top, required this.bottom, required this.onTop, required this.onBottom});
+  const _Handles({
+    required this.top,
+    required this.bottom,
+    required this.marks,
+    required this.label,
+    required this.onStep,
+    required this.onTop,
+    required this.onBottom,
+  });
 
   final double top;
   final double? bottom;
+
+  /// Where something was asked for.
+  final List<double> marks;
+
+  /// For those who cannot see the slider, and its steps.
+  final String label;
+  final ValueChanged<int> onStep;
   final ValueChanged<double> onTop, onBottom;
 
   @override
@@ -131,37 +163,60 @@ class _HandlesState extends State<_Handles> {
         child: Icon(Icons.unfold_more, size: 18, color: context.colors.onPrimary),
       ),
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onVerticalDragDown: (d) {
-        final y = d.localPosition.dy;
-        // When both handles are together, the side of the finger decides.
-        _onBottom = bottom != null && ((y - bottom).abs() < (y - widget.top).abs() || (bottom - widget.top).abs() < 1 && y > bottom);
-      },
-      onVerticalDragUpdate: (d) => (_onBottom ? widget.onBottom : widget.onTop)(d.localPosition.dy),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            top: 16,
-            bottom: 16,
-            left: 35,
-            child: Container(
-              width: 6,
-              decoration: BoxDecoration(color: context.colors.surfaceContainerHighest.withValues(alpha: .8), borderRadius: BorderRadius.circular(3)),
-            ),
-          ),
-          if (bottom != null)
+    return Semantics(
+      slider: true,
+      label: 'Couches affichées',
+      value: widget.label,
+      increasedValue: 'Couche suivante',
+      decreasedValue: 'Couche précédente',
+      onIncrease: () => widget.onStep(1),
+      onDecrease: () => widget.onStep(-1),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragDown: (d) {
+          final y = d.localPosition.dy;
+          // When both handles are together, the side of the finger decides.
+          _onBottom = bottom != null && ((y - bottom).abs() < (y - widget.top).abs() || (bottom - widget.top).abs() < 1 && y > bottom);
+        },
+        onVerticalDragUpdate: (d) => (_onBottom ? widget.onBottom : widget.onTop)(d.localPosition.dy),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
             Positioned(
-              top: widget.top,
+              top: 16,
+              bottom: 16,
               left: 35,
-              height: math.max(0, bottom - widget.top),
-              child: Container(width: 6, color: context.colors.primary),
+              child: Container(
+                width: 6,
+                decoration: BoxDecoration(color: context.colors.surfaceContainerHighest.withValues(alpha: .8), borderRadius: BorderRadius.circular(3)),
+              ),
             ),
-          const SizedBox.expand(),
-          if (bottom != null) handle(bottom),
-          handle(widget.top),
-        ],
+            if (bottom != null)
+              Positioned(
+                top: widget.top,
+                left: 35,
+                height: math.max(0, bottom - widget.top),
+                child: Container(width: 6, color: context.colors.primary),
+              ),
+            const SizedBox.expand(),
+            for (final at in widget.marks)
+              Positioned(
+                top: at - 5,
+                left: 33,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: context.colors.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: context.colors.onSurface, width: 2.5),
+                  ),
+                ),
+              ),
+            if (bottom != null) handle(bottom),
+            handle(widget.top),
+          ],
+        ),
       ),
     );
   }
@@ -180,6 +235,7 @@ class PreviewBar extends StatelessWidget {
     final result = studio.result!;
     final move = model.move;
     final serious = result.warnings.where((w) => w.level >= 1).length;
+    final unsupported = !studio.outdated && result.warnings.any((w) => w.remedy == 'supports');
     Widget figure(String value, String name) => Expanded(
       child: Column(
         children: [
@@ -193,6 +249,7 @@ class PreviewBar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (unsupported) SupportAdvice(studio: studio),
           InkWell(
             borderRadius: BorderRadius.circular(10),
             onTap: () => openSheet<void>(context, const ResultSheet()),
@@ -201,9 +258,9 @@ class PreviewBar extends StatelessWidget {
               child: Row(
                 children: [
                   figure(formatDuration(result.time), 'durée'),
+                  figure(formatEnd(result.time), 'fin si lancée'),
                   figure('${formatNumber(result.grams)} g', 'matière'),
                   figure('${formatNumber(result.cost, 2)} €', 'coût'),
-                  figure('${result.layers}', 'couches'),
                   Badge(
                     isLabelVisible: serious > 0,
                     label: Text('$serious'),
@@ -213,7 +270,7 @@ class PreviewBar extends StatelessWidget {
               ),
             ),
           ),
-          if (model.showLines && model.lines.isNotEmpty) _GcodeLines(model: model),
+          if (model.showLines && model.move != null && model.lines.isNotEmpty) _GcodeLines(model: model),
           Row(
             children: [
               IconButton(
@@ -273,6 +330,23 @@ class PreviewBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Parts of the model hang over nothing: offers the supports, then slices again.
+class SupportAdvice extends StatelessWidget {
+  const SupportAdvice({super.key, required this.studio});
+
+  final Studio studio;
+
+  @override
+  Widget build(BuildContext context) => Advice(
+    text: 'Des parties seraient imprimées dans le vide.',
+    action: 'Ajouter des supports',
+    onAction: () async {
+      await studio.setPrint({'enable_support': true});
+      await studio.slice();
+    },
+  );
 }
 
 class _GcodeLines extends StatelessWidget {
@@ -424,7 +498,7 @@ class ResultSheet extends StatelessWidget {
         Text(result.name, style: context.texts.titleMedium),
         const SizedBox(height: 4),
         Text(
-          '${formatDuration(result.time)}, dont ${formatDuration(result.prepareTime)} de préparation · ${formatBytes(result.bytes)}'
+          '${formatDuration(result.time)}, dont ${formatDuration(result.prepareTime)} de préparation · ${result.layers} couches · ${formatBytes(result.bytes)}'
           '${result.filamentChanges > 0 ? ' · ${result.filamentChanges} changements de filament' : ''}',
         ),
         for (final w in result.warnings)

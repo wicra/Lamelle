@@ -20,6 +20,12 @@ extension StudioContext on BuildContext {
   TextTheme get texts => Theme.of(this).textTheme;
 }
 
+/// A phone on its side: the tools go beside the plate.
+bool isLowScreen(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return size.height < 520 && size.width > size.height;
+}
+
 /// A panel floating over the plate.
 class Panel extends StatelessWidget {
   const Panel({super.key, required this.child, this.padding = EdgeInsets.zero, this.radius = 18});
@@ -87,7 +93,7 @@ class FitText extends StatelessWidget {
 
 /// Icon above a short word.
 class ToolButton extends StatelessWidget {
-  const ToolButton({super.key, required this.icon, required this.label, required this.onTap, this.selected = false, this.width = 66});
+  const ToolButton({super.key, required this.icon, required this.label, required this.onTap, this.selected = false, this.width = 62});
 
   final IconData icon;
   final String label;
@@ -98,38 +104,127 @@ class ToolButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = onTap == null
-        ? context.colors.onSurface.withValues(alpha: .35)
+        ? context.colors.onSurface.withValues(alpha: .38)
         : selected
-        ? context.colors.primary
+        ? context.colors.onPrimaryContainer
         : context.colors.onSurface;
     return Semantics(
       button: true,
       selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: width, minHeight: 56),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 23, color: color),
-                const SizedBox(height: 3),
-                Text(
-                  label,
-                  maxLines: 1,
-                  style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w500),
-                ),
-              ],
+      child: Material(
+        color: selected ? context.colors.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: width, minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 23, color: color),
+                  const SizedBox(height: 3),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(fontSize: 12, color: color, fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// A row that scrolls sideways, and fades where there is more to see.
+class FadedRow extends StatefulWidget {
+  const FadedRow({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<FadedRow> createState() => _FadedRowState();
+}
+
+class _FadedRowState extends State<FadedRow> {
+  bool _before = false, _after = false;
+
+  bool _look(ScrollMetrics m) {
+    final before = m.extentBefore > 4, after = m.extentAfter > 4;
+    if (before != _before || after != _after) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {
+            _before = before;
+            _after = after;
+          });
+        }
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<ScrollMetricsNotification>(
+    onNotification: (n) => _look(n.metrics),
+    child: NotificationListener<ScrollUpdateNotification>(
+      onNotification: (n) => _look(n.metrics),
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (box) => LinearGradient(
+          colors: [Color(_before ? 0x00FFFFFF : 0xFFFFFFFF), Colors.white, Colors.white, Color(_after ? 0x00FFFFFF : 0xFFFFFFFF)],
+          stops: const [0, .08, .88, 1],
+        ).createShader(box),
+        child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(6, 2, 6, 6), child: widget.child),
+      ),
+    ),
+  );
+}
+
+/// Something to know about the plate, with what can be done about it.
+class Advice extends StatelessWidget {
+  const Advice({super.key, required this.text, this.action, this.onAction, this.serious = true});
+
+  final String text;
+  final String? action;
+  final VoidCallback? onAction;
+  final bool serious;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+    constraints: const BoxConstraints(minHeight: 48),
+    decoration: BoxDecoration(
+      color: serious ? context.colors.errorContainer.withValues(alpha: .45) : context.colors.surfaceContainer,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Row(
+      children: [
+        Icon(serious ? Icons.warning_amber_rounded : Icons.info_outline, size: 20, color: serious ? context.colors.error : context.colors.onSurfaceVariant),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, height: 1.3)),
+          ),
+        ),
+        if (action != null)
+          TextButton(
+            onPressed: onAction,
+            child: Text(action!, style: const TextStyle(fontWeight: FontWeight.w700)),
+          )
+        else
+          const SizedBox(width: 8),
+      ],
+    ),
+  );
 }
 
 /// A filament: its colour and number.
@@ -158,6 +253,40 @@ class FilamentDot extends StatelessWidget {
   );
 }
 
+/// A filament or a colour to choose: easy to touch, and with a name for those who cannot see it.
+class DotButton extends StatelessWidget {
+  const DotButton({super.key, required this.color, required this.name, required this.onTap, this.label = '', this.size = 40, this.selected = false});
+
+  final Color color;
+  final String name, label;
+  final double size;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: name,
+    excludeFromSemantics: true,
+    child: Semantics(
+      button: true,
+      selected: selected,
+      label: name,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 26,
+        child: SizedBox.square(
+          dimension: 48,
+          child: Center(
+            child: FilamentDot(color: color, label: label, size: size, selected: selected),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// A number typed by the user, sent when they are done.
 class NumberField extends StatefulWidget {
   const NumberField({super.key, required this.value, required this.onChanged, this.label, this.unit = '', this.enabled = true, this.width, this.free = false});
@@ -178,7 +307,10 @@ class NumberField extends StatefulWidget {
 }
 
 class _NumberFieldState extends State<NumberField> {
-  late final _text = TextEditingController(text: widget.value);
+  late final _text = TextEditingController(text: _french(widget.value));
+
+  /// Numbers are shown with a comma; the engine wants a dot.
+  static String _french(String value) => RegExp(r'^-?\d+\.\d+%?$').hasMatch(value) ? value.replaceFirst('.', ',') : value;
   late final _focus = FocusNode()..addListener(_focusChanged);
 
   void _focusChanged() {
@@ -190,10 +322,11 @@ class _NumberFieldState extends State<NumberField> {
   }
 
   void _send() {
-    final value = _text.text.trim().replaceAll(',', '.');
+    var value = _text.text.trim();
+    if (!widget.free || RegExp(r'^-?\d+,\d+%?$').hasMatch(value)) value = value.replaceAll(',', '.');
     if (value == widget.value) return;
     if (value.isEmpty || (!widget.free && double.tryParse(value) == null)) {
-      _text.text = widget.value;
+      _text.text = _french(widget.value);
       return;
     }
     widget.onChanged(value);
@@ -203,7 +336,8 @@ class _NumberFieldState extends State<NumberField> {
   void didUpdateWidget(NumberField old) {
     super.didUpdateWidget(old);
     // A refused value goes back to what it was.
-    if (!_focus.hasFocus && _text.text != widget.value) _text.text = widget.value;
+    final text = _french(widget.value);
+    if (!_focus.hasFocus && _text.text != text) _text.text = text;
   }
 
   @override
@@ -227,6 +361,7 @@ class _NumberFieldState extends State<NumberField> {
       onSubmitted: (_) => _focus.unfocus(),
       decoration: InputDecoration(
         labelText: widget.label,
+        constraints: const BoxConstraints(minHeight: 48),
         suffixText: widget.unit.isEmpty ? null : widget.unit,
         suffixStyle: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant),
       ),
@@ -248,7 +383,7 @@ class SectionTitle extends StatelessWidget {
         Expanded(
           child: Text(
             text,
-            style: TextStyle(color: context.colors.primary, fontWeight: FontWeight.w600, fontSize: 13.5),
+            style: TextStyle(color: context.colors.onSurfaceVariant, fontWeight: FontWeight.w700, fontSize: 13.5, letterSpacing: .1),
           ),
         ),
         ?trailing,
@@ -341,6 +476,20 @@ String formatNumber(double v, [int digits = 1]) {
 String fieldNumber(double v, [int digits = 2]) => formatNumber(v, digits).replaceFirst(',', '.');
 
 String formatBytes(int bytes) => bytes < 1000000 ? '${(bytes / 1000).ceil()} ko' : '${formatNumber(bytes / 1000000)} Mo';
+
+/// "14 h 05", or "demain à 6 h 20": when something that takes this long would be over.
+String formatEnd(Duration d, {DateTime? now}) {
+  final start = now ?? DateTime.now(), end = start.add(d);
+  final days = DateTime(end.year, end.month, end.day).difference(DateTime(start.year, start.month, start.day)).inHours / 24;
+  final hour = '${end.hour}\u00A0h\u00A0${end.minute.toString().padLeft(2, '0')}';
+  const names = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+  return switch (days.round()) {
+    0 => hour,
+    1 => 'demain à $hour',
+    < 7 => '${names[end.weekday - 1]} à $hour',
+    _ => 'le ${end.day}/${end.month.toString().padLeft(2, '0')}',
+  };
+}
 
 /// What was said before no longer matters.
 void startSlicing(BuildContext context) {

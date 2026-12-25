@@ -94,7 +94,9 @@ private:
     ModelVolume   *volume_by_id(size_t id);
     std::vector<ModelInstance *> instances_of(const json &args);
     std::vector<ModelObject *>   objects_of(const json &args);
-    json           add_file(const std::string &path, const std::string &name, bool use_settings);
+    // plate: which one of the file, or -1 for all of them.
+    json           add_file(const std::string &path, const std::string &name, bool use_settings, int plate);
+    void           set_layer_code(const json &args);
     void           place_new(const std::vector<ModelObject *> &objects);
     void           arrange(bool rotate, double distance);
     void           update_volume_states();
@@ -127,7 +129,7 @@ private:
         bool   visible = false;
         double x = 0, y = 0, width = 0, depth = 0, height = 0, brim = 0, rotation = 0;
     };
-    std::vector<int> used_filaments();
+    std::vector<int> used_filaments(bool with_layer_codes = true);
     Tower            prime_tower();
     void             place_tower_inside();
 

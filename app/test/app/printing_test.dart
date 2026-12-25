@@ -18,15 +18,14 @@ void main() {
   testWidgets('adds a printer, sends the G-code and follows the print', (tester) async {
     final printer = FakeCentauri();
     try {
-      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700);
+      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
     } on SocketException catch (e) {
       return markTestSkipped('Needs the ports of a printer: $e');
     }
     addTearDown(printer.close);
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
-    await phone.tap('Ajouter');
-    await phone.tap('Cube');
+    await phone.add('Cube');
     await phone.tap(Icons.close);
     await phone.tap(find.byTooltip('Ajouter un filament'));
     await studio.edit('object.config', {'object': studio.scene.objects.single.id, 'key': 'sparse_infill_filament_id', 'value': 2});
@@ -64,6 +63,36 @@ void main() {
     await phone.shoot('65-stop');
     await phone.tap(find.widgetWithText(TextButton, 'Arrêter'));
     expect(printer.commands.map((c) => c['method']), containsAll([1021, 1022]));
+
+    // What else the printer can do.
+    printer.status = 2;
+    await phone.until(() => find.text('Sport').evaluate().isNotEmpty);
+    await phone.tap(find.byTooltip('Éteindre la lumière'));
+    await phone.until(() => find.byTooltip('Allumer la lumière').evaluate().isNotEmpty);
+    expect(printer.light, 0);
+    await phone.show(find.text('Sport'));
+    await phone.tap('Sport');
+    expect(printer.speed, 2);
+    await phone.scrollTo('Voir la caméra', by: -80);
+    await phone.tap('Voir la caméra');
+    await phone.until(() => find.bySemanticsLabel('Image de la caméra de l’imprimante').evaluate().isNotEmpty);
+    await phone.shoot('66-camera');
+    await phone.back();
+
+    // Back to the plate: the printer is still followed.
+    await phone.back();
+    await phone.until(() => find.textContaining('42\u00A0%').evaluate().isNotEmpty);
+    await phone.shoot('67-home-live');
+    await phone.tap(find.textContaining('42\u00A0%'));
+    await phone.until(() => find.textContaining('Utiliser ces').evaluate().isNotEmpty);
+    await phone.shoot('68-live-card');
+    await phone.tap(find.textContaining('Utiliser ces'));
+    expect(studio.presets.filaments.length, greaterThan(1));
+    expect(studio.presets.filaments.any((f) => f.type == 'PETG'), true);
+    await phone.tap(find.textContaining('42\u00A0%'));
+    await phone.tap('Suivre');
+    await phone.until(() => find.text('42 %').evaluate().isNotEmpty);
+    await phone.back();
     await phone.stop();
   }, skip: noEngine != false);
 
@@ -100,8 +129,7 @@ void main() {
     expect(File('${folder.path}/data/app.json').readAsStringSync(), isNot(contains('refresh')));
     await phone.back();
 
-    await phone.tap('Ajouter');
-    await phone.tap('Cube');
+    await phone.add('Cube');
     await phone.tap(Icons.close);
     await phone.tap('Découper');
     home.values.addAll({'sensor.current_status': 'printing', 'sensor.percent_complete': '68.0', 'sensor.ticks_remaining': '184.6'});
@@ -149,8 +177,7 @@ void main() {
 
   testWidgets('shares the plate and tells who made what', (tester) async {
     final phone = await Phone.ready(tester, folder);
-    await phone.tap('Ajouter');
-    await phone.tap('Anneau');
+    await phone.add('Anneau');
     await phone.tap(Icons.close);
     for (final (action, end) in [('Partager en 3MF', '.3mf'), ('Partager en STL', '.stl')]) {
       await phone.tap(Icons.more_vert);

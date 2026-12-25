@@ -11,6 +11,7 @@
     <application
         android:name="${applicationName}"
         android:allowBackup="true"
+        android:enableOnBackInvokedCallback="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -42,6 +43,8 @@
                 <data android:mimeType="application/x-tgif" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
+                <data android:mimeType="application/step" />
+                <data android:mimeType="image/svg+xml" />
             </intent-filter>
             <intent-filter android:label="Strate">
                 <action android:name="android.intent.action.SEND" />
@@ -54,6 +57,8 @@
                 <data android:mimeType="application/x-tgif" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
+                <data android:mimeType="application/step" />
+                <data android:mimeType="image/svg+xml" />
             </intent-filter>
         </activity>
         <service android:name=".WorkService" android:exported="false" android:foregroundServiceType="dataSync" />
@@ -64,6 +69,8 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />
         </provider>
+        <!-- An address opened with the app is a file, not a screen. -->
+        <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
         <!-- Used by the Flutter tool to generate GeneratedPluginRegistrant.java. -->
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>

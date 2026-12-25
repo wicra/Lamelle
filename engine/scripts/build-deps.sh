@@ -34,6 +34,16 @@ build libnoise
 build tbb -DTBB_TEST=OFF -DTBB_STRICT=OFF -DANDROID_DISABLE_FORMAT_STRING_CHECKS=ON
 build boost '-DBOOST_EXCLUDE_LIBRARIES=contract;fiber;numpy;python;mpi;graph_parallel;stacktrace;wave;test;cobalt;json;url;type_erasure' \
   -DBOOST_LOCALE_ENABLE_ICU=OFF -DBUILD_TESTING=OFF -DBOOST_IOSTREAMS_ENABLE_BZIP2=OFF -DBOOST_IOSTREAMS_ENABLE_ZSTD=OFF -DBOOST_IOSTREAMS_ENABLE_LZMA=OFF
+# OpenCASCADE, only what reads STEP files: no window, no text.
+# Version 7.6.0 names some values of FreeType even when it is built without it.
+FONT="$SRC/occt/src/Font/Font_FTFont.cxx"
+if [ -f "$FONT" ] && ! grep -q 'ifndef FT_LOAD_NO_HINTING' "$FONT"; then
+  sed -i 's|^#include <algorithm>|&\n\n#ifndef FT_LOAD_NO_HINTING\n#define FT_LOAD_NO_HINTING 0\n#define FT_LOAD_TARGET_LIGHT 0\n#define FT_LOAD_FORCE_AUTOHINT 0\n#define FT_LOAD_NO_AUTOHINT 0\n#endif|' "$FONT"
+fi
+build occt -DBUILD_LIBRARY_TYPE=Static -DINSTALL_DIR_LAYOUT=Unix -DBUILD_ADDITIONAL_TOOLKITS=TKXDESTEP \
+  -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF -DBUILD_MODULE_Draw=OFF -DBUILD_MODULE_FoundationClasses=OFF \
+  -DBUILD_MODULE_ModelingAlgorithms=OFF -DBUILD_MODULE_ModelingData=OFF -DBUILD_MODULE_Visualization=OFF -DBUILD_DOC_Overview=OFF \
+  -DUSE_TK=OFF -DUSE_TBB=OFF -DUSE_FREETYPE=OFF -DUSE_XLIB=OFF -DUSE_OPENGL=OFF -DUSE_GLES2=OFF -DUSE_FFMPEG=OFF -DUSE_VTK=OFF
 # CGAL is header-only; GMP/MPFR are not needed because Boost.Multiprecision takes over.
 if [ ! -f "$PFX/.done-cgal" ]; then cp -r "$SRC/cgal/include/CGAL" "$PFX/include/"; touch "$PFX/.done-cgal"; fi
 echo "deps ready in $PFX"

@@ -35,6 +35,24 @@ class PresetItem {
   final String name, label, type, vendor;
   final bool user;
   final double layerHeight;
+
+  /// "0.20mm Standard" is called "Standard": the height is told apart.
+  String get shortLabel => profileName(label);
+}
+
+/// The print profiles of the manufacturer have English names, the same as in the desktop application.
+String profileName(String label) {
+  const names = {
+    'Extra Fine': 'Très fin',
+    'Fine': 'Fin',
+    'Optimal': 'Soigné',
+    'Standard': 'Standard',
+    'Strength': 'Solide',
+    'Draft': 'Rapide',
+    'Extra Draft': 'Très rapide',
+  };
+  final name = RegExp(r'^\d+(\.\d+)?\s?mm (.+)$').firstMatch(label)?.group(2);
+  return names[name] ?? name ?? label;
 }
 
 class FilamentSlot {
@@ -79,6 +97,7 @@ class Presets {
   final List<FilamentSlot> filaments;
 
   String get plateLabel => plates.where((p) => p.value == plate).map((p) => p.label).firstOrNull ?? '';
+  double get layerHeight => prints.where((p) => p.name == print).map((p) => p.layerHeight).firstOrNull ?? 0;
   String get shortPrinter => printerModel.replaceFirst('Elegoo ', '');
 }
 
@@ -205,18 +224,42 @@ class SceneObject {
   int get openEdges => volumes.fold(0, (sum, v) => sum + v.openEdges);
 }
 
+/// Something asked for just before a layer: a pause, another filament (from 1), or some G-code.
+class LayerCode {
+  LayerCode(Json j) : z = _double(j['z']), type = j['type'] as String, filament = j['filament'] as int? ?? 1, text = j['text'] as String? ?? '';
+
+  final double z;
+  final String type, text;
+  final int filament;
+}
+
+/// One plate of a project of the desktop, before it is opened.
+class FilePlate {
+  FilePlate(Json j) : index = j['index'] as int, name = j['name'] as String? ?? '', objects = j['objects'] as int, picture = j['picture'] as String?;
+
+  final int index, objects;
+  final String name;
+  final String? picture;
+}
+
 class Scene {
   Scene(Json j)
     : objects = _list(j['objects'], SceneObject.new),
       undo = j['undo'] as String?,
       redo = j['redo'] as String?,
       tower = j['tower'] != null,
+      layerCodes = _list(j['layerCodes'], LayerCode.new),
+      usedFilaments = (j['usedFilaments'] as List? ?? const []).cast(),
       calibration = j['calibration'] as Json?;
-  const Scene.empty() : objects = const [], undo = null, redo = null, tower = false, calibration = null;
+  const Scene.empty() : objects = const [], undo = null, redo = null, tower = false, layerCodes = const [], usedFilaments = const [], calibration = null;
 
   final List<SceneObject> objects;
   final String? undo, redo;
   final bool tower;
+  final List<LayerCode> layerCodes;
+
+  /// Numbers, from 1, of the filaments of the objects.
+  final List<int> usedFilaments;
 
   /// What the test print on the plate is for, see calibration.dart.
   final Json? calibration;
@@ -255,14 +298,16 @@ class SliceResult {
       name = j['name'] as String,
       path = j['path'] as String,
       filaments = _list(j['filaments'], FilamentUse.new),
-      warnings = [for (final w in j['warnings'] as List) (level: w['level'] as int, text: w['text'] as String)];
+      warnings = [for (final w in j['warnings'] as List) (level: w['level'] as int, text: w['text'] as String, remedy: w['remedy'] as String? ?? '')];
 
   final Duration time, prepareTime;
   final double grams, meters, cost;
   final int layers, filamentChanges, bytes;
   final String name, path;
   final List<FilamentUse> filaments;
-  final List<({int level, String text})> warnings;
+
+  /// The remedy names what the app can do about it: "supports", or nothing.
+  final List<({int level, String text, String remedy})> warnings;
 }
 
 class PreviewRole {

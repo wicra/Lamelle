@@ -41,13 +41,16 @@ class PreviewModel extends ChangeNotifier {
   void _studioChanged() {
     final next = studio.preview;
     if (identical(next, info)) return;
+    // Sliced again with the same layers: the one looked at stays.
+    final kept = info != null && next != null && info!.layers.length == next.layers.length ? (low, high) : null;
     info = next;
     _stop();
     move = null;
     moveAt = null;
+    lines = const [];
     if (next == null) return notifyListeners();
-    low = 0;
-    high = math.max(0, next.layers.length - 1);
+    low = kept?.$1 ?? 0;
+    high = kept?.$2 ?? math.max(0, next.layers.length - 1);
     single = false;
     hiddenRoles.clear();
     shownOptions.clear();
@@ -69,6 +72,16 @@ class PreviewModel extends ChangeNotifier {
     moveAt = null;
     _stop();
     _apply();
+  }
+
+  /// The layer whose top is at this height, or the closest one.
+  int layerAt(double z) {
+    final layers = info!.layers;
+    var best = 0;
+    for (var i = 1; i < layers.length; i++) {
+      if ((layers[i] - z).abs() < (layers[best] - z).abs()) best = i;
+    }
+    return best;
   }
 
   void setSingle(bool value) {

@@ -17,9 +17,11 @@ void main() {
     await phone.shoot('01-welcome');
     await phone.tap('Centauri 2');
     await phone.tap('0,4 mm');
-    await phone.until(() => find.text('Découper').evaluate().isNotEmpty);
+    await phone.until(() => find.text('Relier votre Centauri 2 ?').evaluate().isNotEmpty);
+    await phone.shoot('01-link');
+    await phone.tap('Plus tard');
     await phone.shoot('02-empty');
-    await phone.tap(Icons.add);
+    await phone.tap('Formes');
     await phone.shoot('03-add');
     await phone.tap('Cube');
     await phone.shoot('04-selected');

@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slicer_mobile/printer/centauri2.dart';
 import 'package:slicer_mobile/printer/link.dart';
+import 'package:slicer_mobile/printer/mjpeg.dart';
 import 'package:slicer_mobile/printer/moonraker.dart';
 import 'package:slicer_mobile/printer/mqtt.dart';
 
@@ -106,6 +107,24 @@ void main() {
       await link.close();
     });
 
+    test('lights up, changes pace, and shows its camera', () async {
+      final link = printer.link(serial: 'SN1');
+      var s = await link.status();
+      expect((s.light, s.speed, s.camera), (true, PrintSpeed.balanced, true));
+      await link.setLight(false);
+      await link.setSpeed(PrintSpeed.ludicrous);
+      s = await link.status();
+      expect((s.light, s.speed), (false, PrintSpeed.ludicrous));
+      expect(printer.commands.where((c) => c['method'] == 1029).single['params'], {'brightness': 0, 'power': 0});
+      final pictures = await link.camera().take(3).toList();
+      expect(pictures, hasLength(3));
+      expect(pictures.every((p) => p.first == 0xFF && p.last == 0xD9 && p.length == pictures.first.length), true);
+      expect(printer.commands.last['method'], 1042);
+      await printer.video.close(force: true);
+      await expectLater(link.camera().toList(), refused('caméra'));
+      await link.close();
+    });
+
     test('starts nothing on a printer that is not idle', () async {
       printer.status = 2;
       final link = printer.link(serial: 'SN1');
@@ -167,6 +186,15 @@ void main() {
     expect(calls.skip(2), ['POST /printer/print/start?filename=a.gcode', 'POST /printer/print/cancel']);
     await link.close();
     await server.close(force: true);
+  });
+
+  test('the pictures of a camera are found however they are cut', () async {
+    final a = [0xFF, 0xD8, 1, 0xFF, 0, 2, 0xFF, 0xD9], b = [0xFF, 0xD8, 3, 0xFF, 0xD9];
+    final sent = [...'--x\r\nContent-Type: image/jpeg\r\n\r\n'.codeUnits, ...a, 13, 10, 45, 45, ...b, 13, 10, 0xFF, 0xD8, 9];
+    for (final size in [1, 2, 3, 7, 1000]) {
+      final pieces = [for (var i = 0; i < sent.length; i += size) sent.sublist(i, min(i + size, sent.length))];
+      expect(await jpegsOf(Stream.fromIterable(pieces)).toList(), [a, b], reason: '$size');
+    }
   });
 
   test('each filament gets the tray that suits it best', () {

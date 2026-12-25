@@ -19,7 +19,8 @@ void main() {
     final phone = await Phone.ready(tester, folder, size: size);
     final studio = phone.studio;
     await phone.tap(find.byTooltip('Ajouter un filament'));
-    await phone.tap('Ajouter');
+    await phone.shoot('70-$name-empty');
+    await phone.tap('Formes');
     await phone.shoot('70-$name-add');
     await phone.scrollTo('Cube');
     await phone.tap('Cube');

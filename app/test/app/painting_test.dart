@@ -15,8 +15,7 @@ void main() {
   testWidgets('paints supports, then the parts and settings of an object', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
-    await phone.tap('Ajouter');
-    await phone.tap('Sphère');
+    await phone.add('Sphère');
     await phone.tap('Peindre');
     await phone.shoot('21-paint-choice');
     await phone.tap('Couleurs');

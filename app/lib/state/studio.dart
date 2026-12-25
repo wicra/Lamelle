@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../platform.dart';
 import 'calibration.dart';
+import 'printers.dart';
+import 'watch.dart';
 
 enum Stage { prepare, preview }
 
@@ -65,6 +68,20 @@ enum Tool { none, move, rotate, scale, flat, cut, paint, copy, text }
 
 enum PaintKind { support, seam, color, fuzzy }
 
+/// The colours of the app: those of the phone, or the choice of the user.
+enum ThemeChoice {
+  system('Comme le téléphone'),
+  dark('Sombre'),
+  light('Clair');
+
+  const ThemeChoice(this.label);
+
+  final String label;
+}
+
+/// A plate kept in the app, with its picture beside.
+typedef SavedProject = ({String path, String name, DateTime date, int bytes});
+
 typedef Notice = ({String text, bool error});
 
 /// Everything the screens show, and every action of the user on the plate.
@@ -99,6 +116,9 @@ class Studio extends ChangeNotifier {
   final _notices = StreamController<Notice>.broadcast();
   Stream<Notice> get notices => _notices.stream;
   void notify(String text, {bool error = false}) => _notices.add((text: text, error: error));
+
+  /// What the printer of the user is doing.
+  late final PrinterWatch watch = PrinterWatch(this);
 
   int _running = 0;
   bool get busy => _running > 0;
@@ -166,7 +186,11 @@ class Studio extends ChangeNotifier {
   String? welcome;
 
   bool get firstRun => prefs['session'] == null;
-  bool get dark => prefs['dark'] as bool? ?? true;
+  ThemeChoice get theme => ThemeChoice.values.asNameMap()[prefs['theme']] ?? ThemeChoice.system;
+  bool get dark => switch (theme) {
+    ThemeChoice.system => WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark,
+    final choice => choice == ThemeChoice.dark,
+  };
 
   /// 0 simple, 1 advanced, 2 expert.
   int get level => prefs['level'] as int? ?? 0;
@@ -193,9 +217,15 @@ class Studio extends ChangeNotifier {
     await _write(_printersFile, list);
   }
 
-  Future<void> setDark(bool value) async {
-    await engine.call('view.theme', {'dark': value});
-    await setPref('dark', value);
+  Future<void> setTheme(ThemeChoice choice) async {
+    await setPref('theme', choice.name);
+    await followTheme();
+  }
+
+  /// Also when the phone goes from light to dark.
+  Future<void> followTheme() async {
+    notifyListeners();
+    await engine.call('view.theme', {'dark': dark});
   }
 
   Future<void>? _saving;
@@ -203,8 +233,12 @@ class Studio extends ChangeNotifier {
   /// Keeps the plate and the settings for the next start.
   Future<void> remember() async {
     if (firstRun && printers.isNotEmpty && !_chosen) return;
-    if (slicing || _saving != null) return _saving;
-    return _saving = () async {
+    if (slicing) return _saving;
+    return _save();
+  }
+
+  Future<void> _save() {
+    return _saving ??= () async {
       try {
         prefs['session'] = await engine.call('session');
         prefs['project'] = projectName;
@@ -276,10 +310,16 @@ class Studio extends ChangeNotifier {
 
   void _adoptScene(Json json) => _adopt(Scene(json));
 
+  /// Set after the very first choice of a printer: the screen then offers to connect to it.
+  bool offerLink = false;
+
   Future<void> choosePrinter(String preset) async {
+    final first = firstRun;
     _chosen = true;
     await _presets('printer.select', {'preset': preset});
+    offerLink = first && printerCanBeLinked;
     await setPref('session', await engine.call('session'));
+    watch.follow();
     unawaited(engine.call('view.look', {'direction': 'iso'}));
   }
 
@@ -303,13 +343,28 @@ class Studio extends ChangeNotifier {
 
   // ---- Plate
 
+  /// Asks which plate of a project to open; set by the screen. Null gives up.
+  Future<int?> Function(String name, List<FilePlate> plates)? choosePlateOf;
+
+  /// Lets the user choose files of the phone, then opens them.
+  Future<void> pickFiles() async {
+    final files = await run(device.pickModels);
+    if (files != null && files.isNotEmpty) await addFiles(files);
+  }
+
   Future<void> addFiles(List<PickedFile> files) => run(() async {
     final added = <int>[];
     for (final file in files) {
       final empty = scene.isEmpty;
       final Json reply;
       try {
-        reply = await engine.call('model.add', {'path': file.path, 'name': file.name, 'settings': empty}) as Json;
+        int? plate = -1;
+        if (file.name.toLowerCase().endsWith('.3mf')) {
+          final plates = await engine.call('file.plates', {'path': file.path, 'folder': folders.cache}) as List;
+          if (plates.length > 1) plate = await choosePlateOf?.call(file.name, [for (final p in plates) FilePlate(p as Json)]);
+          if (plate == null) continue;
+        }
+        reply = await engine.call('model.add', {'path': file.path, 'name': file.name, 'settings': empty, 'plate': plate}) as Json;
       } on EngineException catch (e) {
         notify('${file.name} : ${e.message}', error: true);
         continue;
@@ -393,6 +448,15 @@ class Studio extends ChangeNotifier {
   });
 
   Directory get projects => Directory('${folders.data}/projects');
+
+  /// The last one first.
+  List<SavedProject> get savedProjects => !projects.existsSync()
+      ? const []
+      : ([
+          for (final file in projects.listSync().whereType<File>())
+            if (file.path.endsWith('.3mf') && !file.path.endsWith('.new.3mf'))
+              (path: file.path, name: file.uri.pathSegments.last.replaceFirst(RegExp(r'\.3mf$'), ''), date: file.lastModifiedSync(), bytes: file.lengthSync()),
+        ]..sort((a, b) => b.date.compareTo(a.date)));
 
   Future<bool> saveProject(String name) async {
     final clean = name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), ' ').trim();
@@ -564,6 +628,18 @@ class Studio extends ChangeNotifier {
     if (keep) unawaited(refreshPresets());
   }
 
+  // ---- What happens at a layer
+
+  /// Before the layer at this height; a null [type] takes it away.
+  Future<bool> setLayerCode(double z, String? type, {int filament = 1, String text = ''}) =>
+      edit('layer.code', {'z': z, 'type': type, 'filament': filament, 'text': text});
+
+  /// Changes one setting of the print, for a button that offers it.
+  Future<void> setPrint(Json values) async {
+    await run(() async => engine.call('config.set', {'type': 'print', 'values': values}));
+    await refreshPresets();
+  }
+
   // ---- Slicing and preview
 
   void show(Stage next) {
@@ -576,12 +652,16 @@ class Studio extends ChangeNotifier {
 
   Future<bool> slice() async {
     if (slicing) return false;
-    if (painting != null) await endPainting();
-    await remember();
+    if (!scene.instances.any((i) => i.printable)) {
+      notify('Il n’y a rien à imprimer sur ce plateau.', error: true);
+      return false;
+    }
     slicing = true;
     percent = 0;
     step = '';
     notifyListeners();
+    if (painting != null) await endPainting();
+    await _save();
     var told = -1;
     final since = DateTime.now();
     final timer = Timer.periodic(const Duration(milliseconds: 120), (_) {
@@ -610,6 +690,8 @@ class Studio extends ChangeNotifier {
     }
     notifyListeners();
     if (done == true) {
+      // The engine went back to the objects when it started, even if the layers were on the screen.
+      if (stage == Stage.preview) await engine.call('preview.show', {'on': true});
       show(Stage.preview);
       await engine.call('view.frame');
     }
@@ -620,6 +702,7 @@ class Studio extends ChangeNotifier {
 
   @override
   void dispose() {
+    watch.dispose();
     _notices.close();
     super.dispose();
   }

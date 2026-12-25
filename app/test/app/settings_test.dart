@@ -14,7 +14,7 @@ void main() {
   testWidgets('changes, finds, saves and resets settings', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
-    await phone.tap('Réglages');
+    await phone.tap(find.byTooltip('Réglages d’impression'));
     await phone.shoot('30-settings');
     await phone.type('Chercher un réglage', 'remplissage');
     await phone.shoot('31-search');
@@ -65,9 +65,8 @@ void main() {
   }, skip: noEngine != false);
 
   testWidgets('wide screens keep the settings beside the plate', (tester) async {
-    final phone = await Phone.ready(tester, folder, size: const Size(1180, 800), prefs: {'dark': false});
-    await phone.tap('Ajouter');
-    await phone.tap('Cône');
+    final phone = await Phone.ready(tester, folder, size: const Size(1180, 800), prefs: {'theme': 'dark'});
+    await phone.add('Cône');
     await phone.shoot('41-tablet');
     expect(find.text('Chercher un réglage'), findsOneWidget);
     await phone.tap(Icons.close);

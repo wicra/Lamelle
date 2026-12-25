@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/models.dart';
@@ -20,39 +21,47 @@ class ObjectBar extends StatelessWidget {
     if (objects.isEmpty) return const SizedBox.shrink();
     final count = studio.selection.length;
     final size = studio.selectedInstances.first.size;
-    Widget tool(Tool tool, IconData icon, String label) =>
-        ToolButton(icon: icon, label: label, selected: studio.tool == tool, onTap: () => studio.setTool(studio.tool == tool ? Tool.none : tool));
+    final slots = studio.presets.filaments;
+    Widget tool(Tool tool, IconData icon, String label) => ToolButton(
+      icon: icon,
+      label: label,
+      selected: studio.tool == tool,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        studio.setTool(studio.tool == tool ? Tool.none : tool);
+      },
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
+          padding: EdgeInsets.fromLTRB(slots.length > 1 ? 8 : 16, 6, 4, 0),
           child: Row(
             children: [
+              if (slots.length > 1) ...[_FilamentPicker(objects: objects), const SizedBox(width: 6)],
               Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    text: count == 1 ? objects.first.name : '$count objets',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                    children: [
-                      if (count == 1)
-                        TextSpan(
-                          text: '   ${size.map((v) => formatNumber(v)).join(' × ')} mm',
-                          style: TextStyle(fontWeight: FontWeight.w400, fontSize: 13, color: context.colors.onSurfaceVariant),
-                        ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      count == 1 ? objects.first.name : '$count objets',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    if (count == 1)
+                      Text(
+                        '${size.map((v) => formatNumber(v)).join(' × ')} mm',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: context.colors.onSurfaceVariant),
+                      ),
+                  ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Ne plus sélectionner',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.close, size: 20),
-                onPressed: () => studio.select({}),
-              ),
+              IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: () => studio.edit('delete', studio.target)),
+              IconButton(tooltip: 'Ne plus sélectionner', icon: const Icon(Icons.close), onPressed: () => studio.select({})),
             ],
           ),
         ),
@@ -66,17 +75,15 @@ class ObjectBar extends StatelessWidget {
           Tool.text => const _TextPanel(),
           _ => const SizedBox.shrink(),
         },
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+        FadedRow(
           child: Row(
             children: [
               tool(Tool.move, Icons.open_with, 'Déplacer'),
               tool(Tool.rotate, Icons.rotate_90_degrees_cw_outlined, 'Tourner'),
               tool(Tool.scale, Icons.aspect_ratio, 'Échelle'),
               tool(Tool.flat, Icons.vertical_align_bottom, 'À plat'),
-              ToolButton(icon: Icons.brush_outlined, label: 'Peindre', onTap: () => openSheet<void>(context, const PaintChoice())),
               tool(Tool.copy, Icons.copy_all_outlined, 'Copier'),
+              ToolButton(icon: Icons.brush_outlined, label: 'Peindre', onTap: () => openSheet<void>(context, const PaintChoice())),
               tool(Tool.cut, Icons.content_cut, 'Couper'),
               tool(Tool.text, Icons.title, 'Texte'),
               ToolButton(
@@ -85,11 +92,49 @@ class ObjectBar extends StatelessWidget {
                 onTap: () => openPage<void>(context, ObjectPage(object: objects.first.id)),
               ),
               ToolButton(icon: Icons.more_horiz, label: 'Plus', onTap: () => openSheet<void>(context, const _MoreActions())),
-              ToolButton(icon: Icons.delete_outline, label: 'Supprimer', onTap: () => studio.edit('delete', studio.target)),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The filament of the selected objects, one touch away.
+class _FilamentPicker extends StatelessWidget {
+  const _FilamentPicker({required this.objects});
+
+  final List<SceneObject> objects;
+
+  @override
+  Widget build(BuildContext context) {
+    final studio = context.studio;
+    final slots = studio.presets.filaments;
+    final current = objects.first.extruder;
+    return PopupMenuButton<int>(
+      tooltip: 'Filament de l’objet',
+      initialValue: current,
+      onSelected: (n) => studio.edit('extruder', {
+        'objects': [for (final o in objects) o.id],
+        'extruder': n,
+      }),
+      itemBuilder: (_) => [
+        for (final (i, f) in slots.indexed)
+          PopupMenuItem(
+            value: i + 1,
+            child: Row(
+              children: [
+                FilamentDot(color: f.color, label: '${i + 1}'),
+                const SizedBox(width: 12),
+                Flexible(child: Text(f.label.replaceFirst('Elegoo ', ''))),
+              ],
+            ),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: FilamentDot(color: slots.elementAtOrNull(current - 1)?.color ?? Colors.grey, label: '$current', size: 32),
+      ),
     );
   }
 }
@@ -776,18 +821,10 @@ class _FilamentRow extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
     child: Wrap(
-      spacing: 12,
-      runSpacing: 10,
+      spacing: 4,
       children: [
         for (final (i, f) in context.studio.presets.filaments.indexed)
-          Semantics(
-            button: true,
-            label: 'Filament ${i + 1}',
-            child: GestureDetector(
-              onTap: () => onChanged(i + 1),
-              child: FilamentDot(color: f.color, label: '${i + 1}', size: 42, selected: selected == i + 1),
-            ),
-          ),
+          DotButton(name: 'Filament ${i + 1}, ${f.label}', color: f.color, label: '${i + 1}', selected: selected == i + 1, onTap: () => onChanged(i + 1)),
       ],
     ),
   );
