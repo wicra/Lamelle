@@ -132,6 +132,7 @@ private:
     void                          register_ranges();
     void                          register_ears();
     void                          register_measure();
+    void                          register_emboss();
     void                          register_paint();
     void                          register_slicing();
     void                          register_advisor();
@@ -301,8 +302,21 @@ private:
     json                       touch_cut(const json &args);
     json                       cut_groove(const json &args);
 
-    void           put_text(const json &args); // text.cpp
     size_t         m_added_volume = 0; // by the edit at work
+
+    // ---- texts and drawings on objects (emboss.cpp)
+    struct Stamp;
+    std::string              font_path(const std::string &name) const;
+    std::string              font_path(const EmbossStyle &style) const;
+    std::vector<std::string> backup_fonts() const;
+    Stamp                    stamp(TextConfiguration text, const std::string &font, const std::vector<std::string> &backup);
+    Stamp                    stamp(EmbossShape::SvgFile file, double scale);
+    std::optional<Stamp>     stamp_of(const ModelVolume &volume);
+    void                     emboss(const json &args);
+    json                     embossed(const json &args);
+    void                     follow_surface(ModelVolume &volume);
+    std::string              m_emboss_missing;    // letters that no font has, in the last text
+    double                   m_emboss_beside = 0; // the part of the last text or drawing that found no surface
 
     // ---- slicing (slicing.cpp)
     // One at work: tells the progress, can be cancelled, and keeps what the print engine has to say.

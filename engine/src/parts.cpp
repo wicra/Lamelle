@@ -38,19 +38,6 @@ TriangleMesh placed(const TriangleMesh &mesh, const Transform3d &matrix)
     return copy;
 }
 
-// Another mesh for a part, which becomes another part for the print engine. Painting only stays as it is on the same triangles.
-void give_mesh(ModelVolume &volume, TriangleMesh mesh, bool same_triangles = false)
-{
-    const auto painting = same_triangles ? std::nullopt : volume.save_painting();
-    volume.set_mesh(std::move(mesh));
-    volume.calculate_convex_hull();
-    volume.invalidate_convex_hull_2d();
-    volume.set_new_unique_id();
-    volume.text_configuration.reset(); // no longer what its text says
-    volume.emboss_shape.reset();
-    if (!same_triangles) volume.restore_painting(painting);
-}
-
 // What was painted on a part, where this part is in its object.
 std::optional<TriangleSelector::SavedPainting> painting_of(const ModelVolume &volume, const Transform3d &to)
 {
@@ -145,6 +132,8 @@ size_t split_part(ModelVolume *volume, unsigned filaments)
         more += made ? 1 : 0;
         piece->set_offset(there * piece->source.mesh_offset); // the core forgets the way the part was turned
         same_unit(*piece, source);
+        piece->text_configuration.reset(); // each is only a piece of what it was
+        piece->emboss_shape.reset();
     }
     return more;
 }
@@ -175,6 +164,19 @@ std::vector<std::optional<TriangleSelector::SavedPainting>> paintings_of(const M
 
 double unit_of(const ModelVolume &volume) { return volume.source.is_converted_from_inches ? 25.4 : volume.source.is_converted_from_meters ? 1000. : 1.; }
 } // namespace
+
+// Another mesh for a part, which becomes another part for the print engine. Painting only stays as it is on the same triangles.
+void give_mesh(ModelVolume &volume, TriangleMesh mesh, bool same_triangles)
+{
+    const auto painting = same_triangles ? std::nullopt : volume.save_painting();
+    volume.set_mesh(std::move(mesh));
+    volume.calculate_convex_hull();
+    volume.invalidate_convex_hull_2d();
+    volume.set_new_unique_id();
+    volume.text_configuration.reset(); // no longer what its text says
+    volume.emboss_shape.reset();
+    if (!same_triangles) volume.restore_painting(painting);
+}
 
 // The core then places the object where its last part was. It forgets the ears.
 void remove_part(ModelObject &object, const ModelVolume *volume)

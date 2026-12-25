@@ -1,0 +1,35 @@
+--- a/CutSurface.cpp
++++ b/CutSurface.cpp
+@@ -1,4 +1,5 @@
+ #include "CutSurface.hpp"
++#include "Exception.hpp"
+ 
+ /// models_input.obj - Check transormation of model to each others
+ /// projection_center.obj - circle representing center of projection with correct distance
+@@ -1288,7 +1289,8 @@
+         if (sdim == 0) vert_shape_map[object.target(h_e)] = intersection_ptr;
+     }
+ 
+-    if (intersection_ptr->shape_point_index == std::numeric_limits<uint32_t>::max()) {
++    // Mobile: a corner of the shape exactly on a corner of the model has no source.
++    if (intersection_ptr == nullptr || intersection_ptr->shape_point_index == std::numeric_limits<uint32_t>::max()) {
+         // there is unexpected intersection
+         // Top (or Bottom) shape contour edge (or vertex) intersection
+         // Suggest to change projection min/max limits
+@@ -1421,7 +1423,15 @@
+     const auto& q = CGAL::parameters::do_not_modify(true);
+     CGAL::Polygon_mesh_processing::corefine(cgal_model, cgal_shape, p, q);
+ 
+-    if (!is_valid) return {};
++    // Mobile: read below without a check. The caller moves the shape by less than a micron and tries again.
++    for (EI ei : cgal_model.edges()) {
++        if (!is_valid) break;
++        if (!ecm[ei]) continue;
++        const HI hi = cgal_model.halfedge(ei);
++        for (VI vi : {cgal_model.source(hi), cgal_model.target(hi)})
++            if (const IntersectingElement *ie = vert_shape_map[vi]; ie == nullptr || ie->shape_point_index == std::numeric_limits<uint32_t>::max()) is_valid = false;
++    }
++    if (!is_valid) throw Slic3r::RuntimeError("Unexpected intersection of a shape and a model");
+ 
+     FaceTypeMap face_type_map = cgal_model.add_property_map<FI, FaceType>(face_type_map_name, FaceType::not_constrained).first;
+ 

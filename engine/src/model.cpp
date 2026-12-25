@@ -131,6 +131,7 @@ json Engine::scene()
                                {"square", square_to_plate(world.linear())},
                                {"round", round_on_plate(volume->mesh(), world.linear())},
                                {"triangles", volume->mesh().facets_count()},
+                               {"emboss", volume->is_text() ? "text" : volume->is_svg() ? "drawing" : ""},
                                {"openEdges", stats.open_edges},
                                {"supportPainted", volume->is_fdm_support_painted()},
                                {"seamPainted", volume->is_seam_painted()},
@@ -850,6 +851,7 @@ void Engine::save_project(const std::string &path)
     config.set_key_value("wipe_tower_x", tower_x);
     config.set_key_value("wipe_tower_y", tower_y);
     complete_ranges(all, config);
+    name_drawings(all);
 
     all.model_info = std::make_shared<ModelInfo>();
     // A test tower means nothing without what changes along its height.
@@ -909,7 +911,6 @@ void Engine::register_model()
         sync_view();
         return result;
     };
-    m_methods["text.put"] = edit("Text", [this](const json &a) { put_text(a); });
     // Puts a test print on a plate of its own, see calibration.cpp.
     m_methods["calibration.start"] = edit("Calibration", [this](const json &a) { start_calibration(a); });
     m_methods["delete"] = edit("Delete", [this](const json &a) {

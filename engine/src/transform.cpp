@@ -85,6 +85,7 @@ void Engine::reshape(const json &args, const std::function<Matrix3d(const Matrix
         ModelVolume   *volume = volume_by_id(args["volume"].get<size_t>());
         const Matrix3d object = instance_showing(*volume, args)->get_matrix().linear();
         volume->set_transformation(with_linear(volume->get_matrix(), object.inverse() * change(object * volume->get_matrix().linear())));
+        follow_surface(*volume);
         settle(*volume->get_object());
         return;
     }
@@ -101,6 +102,7 @@ void Engine::register_transform()
         if (a.contains("volume")) {
             ModelVolume *volume = volume_by_id(a["volume"].get<size_t>());
             volume->set_offset(volume->get_offset() + instance_showing(*volume, a)->get_matrix().linear().inverse() * delta);
+            follow_surface(*volume);
             settle(*volume->get_object());
             return;
         }
@@ -134,6 +136,7 @@ void Engine::register_transform()
         if (a.contains("volume")) {
             ModelVolume *volume = volume_by_id(a["volume"].get<size_t>());
             volume->set_transformation(with_linear(volume->get_matrix(), Matrix3d::Identity()));
+            follow_surface(*volume);
             settle(*volume->get_object());
             return;
         }

@@ -53,7 +53,10 @@ function(patched_copy from to patch)
         return ()
     endif ()
     file(REMOVE_RECURSE "${to}")
-    file(COPY "${from}/" DESTINATION "${to}")
+    if (IS_DIRECTORY "${from}")
+        string(APPEND from "/") # what is in it
+    endif ()
+    file(COPY "${from}" DESTINATION "${to}")
     execute_process(COMMAND patch -p1 --quiet --input "${patch}" WORKING_DIRECTORY "${to}" COMMAND_ERROR_IS_FATAL ANY)
     file(TOUCH "${to}/.patched-${hash}")
 endfunction()
@@ -135,7 +138,8 @@ set(_engine_includes
     "${CMAKE_CURRENT_SOURCE_DIR}/shims" "${CMAKE_CURRENT_SOURCE_DIR}/shims/occt")
 
 # CGAL needs strict rounding, the rest must not inherit it.
-add_library(slic3r_cgal STATIC ${S}/CutSurface.cpp ${S}/IntersectionPoints.cpp ${S}/MeshBoolean.cpp ${S}/TryCatchSignal.cpp ${S}/Triangulation.cpp)
+patched_copy("${S}/CutSurface.cpp" "${CMAKE_BINARY_DIR}/generated/cut-surface" patches/cut-surface.patch)
+add_library(slic3r_cgal STATIC "${CMAKE_BINARY_DIR}/generated/cut-surface/CutSurface.cpp" ${S}/IntersectionPoints.cpp ${S}/MeshBoolean.cpp ${S}/TryCatchSignal.cpp ${S}/Triangulation.cpp)
 target_compile_options(slic3r_cgal PRIVATE -frounding-math)
 target_include_directories(slic3r_cgal PRIVATE ${_engine_includes} "${DEPS_INCLUDE_DIR}")
 target_link_libraries(slic3r_cgal PUBLIC admesh libigl mcut boost_libs Eigen3::Eigen TBB::tbb)
@@ -188,7 +192,7 @@ else ()
 endif ()
 
 add_library(slicer_engine SHARED
-    src/advisor.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/text.cpp src/tower.cpp src/transform.cpp
+    src/advisor.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/emboss.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/tower.cpp src/transform.cpp
     src/gui/gui_shim.cpp src/view/renderer.cpp src/view/view.cpp
     "${_gui}/ConfigManipulation.cpp" "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp")
 target_compile_definitions(slicer_engine PRIVATE ENABLE_OPENGL_ES)

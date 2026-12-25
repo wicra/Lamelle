@@ -1652,23 +1652,60 @@ def normalized(gcode):
 
 
 class Text(unittest.TestCase):
+    """Texts and drawings: on an object, along its surface, or alone."""
+
     def setUp(self):
         reset()
-        self.item = engine("shape.add", shape="cube", size=30)["objects"][0]["instances"][0]
-        self.top = [(self.item["min"][0] + self.item["max"][0]) / 2, (self.item["min"][1] + self.item["max"][1]) / 2, 30]
 
-    def put(self, text="Été", **arguments):
-        arguments = {"point": self.top, "normal": [0, 0, 1], "size": 8, "depth": 1.5, **arguments}
-        return engine("text.put", instance=self.item["id"], text=text, **arguments)
+    def on(self, shape="cube", size=30):
+        """What to write on: a point of its top and one of its front."""
+        self.item = engine("shape.add", shape=shape, size=size)["objects"][0]["instances"][0]
+        low, high = self.item["min"], self.item["max"]
+        middle = [(low[i] + high[i]) / 2 for i in range(3)]
+        self.top = {"point": [middle[0], middle[1], high[2]], "normal": [0, 0, 1]}
+        self.front = {"point": [middle[0], low[1], middle[2]], "normal": [0, -1, 0]}
+        return self.item
 
-    def bounds(self, scene):
-        return scene["objects"][0]["instances"][0]
+    def put(self, text="Été", at=None, **arguments):
+        arguments = {**(at or self.top), "size": 8, "depth": 1.5, **arguments}
+        return engine("emboss", instance=self.item["id"], text=text, **arguments)
+
+    def part(self, scene):
+        return next(v for o in scene["objects"] for v in o["volumes"] if v["id"] == scene["volume"])
+
+    def box(self, scene):
+        part = self.part(scene)
+        return [round(part["max"][i] - part["min"][i], 2) for i in range(3)]
+
+    def same(self, box, wanted):
+        """A shape goes a little into the surface it is on."""
+        for a, b in zip(box, wanted):
+            self.assertAlmostEqual(a, b, delta=0.03)
+
+    def points(self, scene):
+        """Corners of the mesh of the part, on the plate: as a project says it."""
+        path = f"{work}/text.3mf"
+        engine("project.save", path=path)
+        with zipfile.ZipFile(path) as file:
+            plate = file.read("3D/3dmodel.model").decode()
+            inside, number, place = re.findall(r'<component p:path="/([^"]+)" objectid="(\d+)"[^>]*? transform="([^"]+)"', plate)[-1]
+            mesh = re.search(rf'<object id="{number}".*?</object>', file.read(inside).decode(), re.S).group()
+        points = [tuple(map(float, v)) for v in re.findall(r'<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"', mesh)]
+        for matrix in (place, re.findall(r'<item [^>]*? transform="([^"]+)"', plate)[-1]):
+            m = list(map(float, matrix.split()))
+            points = [[sum(p[i] * m[3 * i + j] for i in range(3)) + m[9 + j] for j in range(3)] for p in points]
+        part = self.part(scene)
+        for i in range(3):  # the same one
+            self.assertAlmostEqual(min(p[i] for p in points), part["min"][i], places=2)
+        return points
 
     def test_raised(self):
+        self.on()
         scene = self.put()
-        self.assertEqual([v["name"] for v in scene["objects"][0]["volumes"]], ["cube", "Été"])
-        self.assertAlmostEqual(self.bounds(scene)["max"][2], 31.5, places=2)
-        self.assertEqual(scene["objects"][0]["volumes"][1]["openEdges"], 0)
+        self.assertEqual([(v["name"], v["emboss"]) for v in scene["objects"][0]["volumes"]], [("cube", ""), ("Été", "text")])
+        self.assertAlmostEqual(self.part(scene)["max"][2], 31.5, places=2)
+        self.assertEqual(self.part(scene)["openEdges"], 0)
+        self.assertEqual((scene["emboss"]["beside"], scene["emboss"]["missing"]), (0, ""))
         picture("text-raised")
         # Another text takes its place.
         second = self.put("Bonjour", volume=scene["volume"], size=4, angle=90)
@@ -1676,38 +1713,255 @@ class Text(unittest.TestCase):
         self.assertGreater(engine("slice")["layers"], 156)
 
     def test_height_of_letters(self):
-        scene = self.put("H", size=40, depth=1)
-        box = self.bounds(scene)
-        self.assertAlmostEqual(box["max"][1] - box["min"][1], 40, delta=0.1)
-        self.assertAlmostEqual((box["max"][1] + box["min"][1]) / 2, self.top[1], delta=3)
+        self.on()
+        for arguments in ({}, {"style": {"skew": 0.3}}, {"wrap": "flat"}):
+            part = self.part(self.put("H", size=20, depth=1, **arguments))
+            self.assertAlmostEqual(part["max"][1] - part["min"][1], 20, delta=0.05)
+            self.assertAlmostEqual((part["max"][1] + part["min"][1]) / 2, self.top["point"][1], delta=2)
+            engine("undo")
 
     def test_reads_upright_on_the_sides(self):
         """On a side, the letters stand up and read from left to right for who looks at it."""
-        front = [self.top[0], self.item["min"][1], 15]
-        scene = self.put("HHHH", point=front, normal=[0, -1, 0], size=12, depth=2)
-        box = self.bounds(scene)
-        self.assertAlmostEqual(box["min"][1], self.item["min"][1] - 2, places=2)
-        self.assertGreater(box["max"][0] - box["min"][0], 31)
-        self.assertAlmostEqual(box["max"][2], 30, delta=0.1)
+        self.on()
+        part = self.part(self.put("HHHH", at=self.front, size=12, depth=2, wrap="flat"))
+        self.assertAlmostEqual(part["min"][1], self.item["min"][1] - 2, delta=0.03)
+        self.assertGreater(part["max"][0] - part["min"][0], 31)
+        self.assertAlmostEqual(part["max"][2] - part["min"][2], 12, delta=0.05)
         engine("view.look", direction="front")
         engine("view.frame")
         picture("text-front")
 
+    def test_stops_where_the_surface_does(self):
+        """Letters over the edge would hang in the air. The app says that some of the text is lost."""
+        self.on()
+        scene = self.put("HHHHHH", size=12)
+        self.assertEqual(self.box(scene)[0], 30)
+        self.assertGreater(scene["emboss"]["beside"], 0.2)
+        self.assertEqual(self.part(scene)["openEdges"], 0)
+        self.assertEqual(self.put("H", volume=scene["volume"])["emboss"]["beside"], 0)
+
     def test_carved(self):
+        self.on(size=[30, 30, 1])
         plain = engine("slice")["grams"]
-        scene = self.put("HHH", carve=True, depth=5)
-        self.assertEqual(scene["objects"][0]["volumes"][1]["type"], "negative")
-        self.assertNotEqual(engine("slice")["grams"], plain)
+        scene = self.put("HHH", type="negative", depth=2)
+        self.assertEqual(self.part(scene)["type"], "negative")
+        self.assertLess(engine("slice")["grams"], plain * 0.95)
         engine("undo")
         self.assertEqual(len(engine("scene")["objects"][0]["volumes"]), 1)
 
+    def test_level_with_the_surface_in_another_filament(self):
+        self.on(size=[30, 30, 2])
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#FF0000"}, {"preset": "Elegoo PLA @EC2", "color": "#00FF00"}])
+        scene = self.put("HO", type="modifier", depth=0.6, extruder=2)
+        self.assertEqual((self.part(scene)["type"], self.part(scene)["extruder"]), ("modifier", 2))
+        self.assertAlmostEqual(self.box(scene)[2], 0.615, delta=0.011)
+        result = engine("slice")
+        self.assertEqual(result["layers"], 10)
+        self.assertEqual([f["grams"] > 0 for f in result["filaments"]], [True, True])
+
     def test_turned_object(self):
+        self.on()
         engine("scale", instances=[self.item["id"]], by=[2, 1, 1])
         engine("rotate", instances=[self.item["id"]], axis=[0, 0, 1], angle=30)
         scene = self.put()
-        self.assertAlmostEqual(self.bounds(scene)["max"][2], 31.5, places=2)
+        self.assertAlmostEqual(self.part(scene)["max"][2], 31.5, places=2)
+
+    def test_follows_a_round_surface(self):
+        """Along the surface the letters are everywhere as thick as asked, all the way around when they turn with it."""
+        self.on("cylinder", size=40)
+        x, y = self.top["point"][:2]
+
+        def far(scene):
+            away = [math.hypot(p[0] - x, p[1] - y) for p in self.points(scene)]
+            return round(min(away), 2), round(max(away), 2)
+
+        text = "TOUT AUTOUR"
+        sizes = {}
+        for wrap in ("flat", "surface", "around", "letters"):
+            with self.subTest(wrap=wrap):
+                scene = self.put(text, at=self.front, size=8, depth=1, wrap=wrap)
+                self.assertEqual(scene["emboss"]["wrap"], wrap)
+                self.assertEqual(self.part(scene)["openEdges"], 0)
+                sizes[wrap] = self.box(scene)[1]
+                near, away = far(scene)
+                if wrap in ("surface", "around"):
+                    self.assertAlmostEqual(near, 20, delta=0.03)
+                if wrap == "around":
+                    self.assertAlmostEqual(away, 21, delta=0.2)
+                # Wider than the cylinder: some of it has nothing to be on, unless it turns.
+                beside = scene["emboss"]["beside"]
+                self.assertGreater(beside, 0.1) if wrap in ("flat", "surface") else self.assertLess(beside, 0.02)
+                engine("view.look", direction="front")
+                engine("view.frame")
+                engine.picture()
+                time.sleep(0.35)
+                picture(f"text-{wrap}")
+                engine("undo")
+        self.assertGreater(sizes["around"], 25)  # on both sides of it
+        # Flat letters reach for the surface they are on.
+        scene = self.put("HO", at=self.front, size=8, depth=1, wrap="flat")
+        self.assertLess(far(scene)[0], 20)
+        self.assertGreater(engine("slice")["layers"], 100)
+
+    def test_carved_along_a_ball(self):
+        self.on("sphere", size=40)
+        scene = self.put("OK", at=self.front, size=10, depth=1, type="negative")
+        x, y, z = self.top["point"][0], self.top["point"][1], (self.item["min"][2] + self.item["max"][2]) / 2
+        away = [math.dist(p, (x, y, z)) for p in self.points(scene)]
+        self.assertAlmostEqual(max(away), 20, delta=0.05)
+        self.assertAlmostEqual(min(away), 19, delta=0.15)
+        self.assertEqual(self.part(scene)["openEdges"], 0)
+
+    def test_does_it_again_where_it_is_moved(self):
+        self.on("cylinder", size=40)
+        scene = self.put("OK", at=self.front, size=8, depth=1)
+        x, y = self.top["point"][:2]
+        for move in ("move", "scale", "undo"):
+            with self.subTest(move=move):
+                if move == "move":
+                    scene = engine("move", volume=scene["volume"], delta=[8, 0, 5])
+                elif move == "scale":
+                    scene = engine("scale", volume=scene["volume"], by=[1.4, 1.4, 1.4])
+                else:
+                    engine("undo")
+                    scene = {**engine("undo"), "volume": engine("scene")["objects"][0]["volumes"][1]["id"]}
+                away = [math.hypot(p[0] - x, p[1] - y) for p in self.points(scene)]
+                self.assertAlmostEqual(min(away), 20, delta=0.03)
+                self.assertEqual(self.part(scene)["emboss"], "text")
+
+    def test_says_how_it_was_made(self):
+        """What the app shows to change a text is what was asked for, also in a project opened again, or moved, or mirrored."""
+        self.on("cylinder", size=40)
+        style = {"bold": 0.2, "skew": 0.2, "gap": 0.1, "lineGap": 0.25, "align": "left"}
+        asked = {"text": "Été\n2027", "size": 6, "depth": 0.8, "type": "negative", "wrap": "around", "angle": 20, "style": style}
+        scene = engine("emboss", instance=self.item["id"], **self.front, **asked)
+
+        def check(volume, **changed):
+            state = engine("emboss.of", volume=volume)
+            for key, value in {**asked, **self.front, "font": "", "fontHere": True, "alone": False, **changed}.items():
+                with self.subTest(key=key):
+                    if key == "style":
+                        for k, v in value.items():
+                            self.assertAlmostEqual(state[key][k], v, places=2) if k != "align" else self.assertEqual(state[key][k], v)
+                    elif isinstance(value, list):
+                        for a, b in zip(state[key], value):
+                            self.assertAlmostEqual(a, b, places=2)
+                    elif isinstance(value, float) or isinstance(value, int) and not isinstance(value, bool):
+                        self.assertAlmostEqual(state[key], value, places=2)
+                    else:
+                        self.assertEqual(state[key], value)
+            return state
+
+        check(scene["volume"])
+        engine("project.save", path=f"{work}/said.3mf")
+        engine("project.open", path=f"{work}/said.3mf")
+        opened = engine("scene")["objects"][0]
+        state = check(opened["volumes"][1]["id"])
+        # Changed there, it stays in place.
+        again = engine("emboss", **{**state, "text": "Après"})
+        self.assertAlmostEqual(self.part(again)["max"][0], self.part({**scene})["max"][0], delta=12)
+        check(again["volume"], text="Après")
+        engine("undo")
+        engine("scale", instances=[opened["instances"][0]["id"]], by=[2, 2, 2])
+        volume = engine("scene")["objects"][0]["volumes"][1]["id"]
+        state = engine("emboss.of", volume=volume)
+        self.assertAlmostEqual(state["size"], 12, places=2)
+        self.assertAlmostEqual(state["depth"], 1.6, places=2)
+
+    def test_style(self):
+        self.on(size=[90, 90, 5])
+        plain = self.box(self.put("HI", size=10))
+        engine("undo")
+        for style, wider in (({"bold": 0.3}, 0.6), ({"gap": 1}, None), ({"skew": 0.5}, 5)):
+            with self.subTest(style=style):
+                box = self.box(self.put("HI", size=10, style=style))
+                engine("undo")
+                if wider is None:
+                    self.assertGreater(box[0], plain[0] + 9)
+                else:
+                    self.assertAlmostEqual(box[0], plain[0] + wider, delta=0.1)
+        # Lines beside each other.
+        starts = {}
+        for align in ("left", "center", "right"):
+            part = self.part(self.put("HHHH\nI", style={"align": align}))
+            starts[align] = part["min"][0], part["max"][0]
+            engine("undo")
+        x = self.top["point"][0]
+        self.assertAlmostEqual(starts["left"][0], x, delta=1)
+        self.assertAlmostEqual(starts["right"][1], x, delta=1)
+        self.assertAlmostEqual(sum(starts["center"]) / 2, x, delta=0.6)
+
+    def test_letters_of_another_font(self):
+        self.on(size=[90, 90, 5])
+        knight = self.put("A ♞ B", backup=[])
+        self.assertEqual(knight["emboss"]["missing"], "♞")
+        engine("undo")
+        font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        if os.path.exists(font):
+            whole = self.put("A ♞ B", backup=[font])
+            self.assertEqual(whole["emboss"]["missing"], "")
+            self.assertEqual(self.put("Bon", volume=whole["volume"], font=font)["emboss"]["fontName"], "DejaVuSans")
+            # Its font is only on another device: what it says stays, and the app can choose another font.
+            state = engine("emboss.of", volume=engine("scene")["objects"][0]["volumes"][1]["id"])
+            self.assertEqual((state["fontHere"], state["text"]), (False, "Bon"))
+            self.assertEqual(engine("emboss", **{**state, "font": ""})["emboss"]["fontHere"], True)
+
+    DRAWING = """<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">
+      <path d="M0 0H20V20H0Z M5 5V15H15V5Z" fill="#222"/><circle cx="30" cy="10" r="10" fill="red"/></svg>"""
+
+    def drawing(self, content=DRAWING):
+        path = f"{work}/picked.tmp"
+        pathlib.Path(path).write_text(content)
+        return path
+
+    def test_drawing(self):
+        self.on(size=[60, 60, 5])
+        scene = engine("emboss", instance=self.item["id"], svg=self.drawing(), name="logo.svg", size=30, depth=1, **self.top)
+        self.assertEqual((self.part(scene)["name"], self.part(scene)["emboss"]), ("logo", "drawing"))
+        self.same(self.box(scene), [30, 15, 1])
+        picture("drawing-raised")
+        # Its file is no longer needed, not even in a project opened again.
+        os.remove(f"{work}/picked.tmp")
+        second = engine("emboss", **{**scene["emboss"], "size": 40, "angle": 90, "type": "negative", "depth": 2})
+        self.same(self.box(second), [20, 40, 2])
+        engine("project.save", path=f"{work}/drawn.3mf")
+        with zipfile.ZipFile(f"{work}/drawn.3mf") as file:
+            self.assertIn(b"<circle", file.read("3D/logo.svg"))
+        engine("project.open", path=f"{work}/drawn.3mf")
+        state = engine("emboss.of", volume=engine("scene")["objects"][0]["volumes"][1]["id"])
+        self.assertEqual((state["file"], state["fileHere"], state["type"]), ("logo.svg", True, "negative"))
+        self.assertAlmostEqual(state["size"], 40, places=2)
+        third = engine("emboss", **{**state, "size": 20, "angle": 0})
+        self.same(self.box(third), [20, 10, 2])
+        for bad in ("<svg></svg>", "nothing", ""):
+            with self.assertRaises(EngineError, msg=bad):
+                engine("emboss", instance=self.item["id"], svg=self.drawing(bad), name="x.svg", size=30, depth=1, **self.top)
+
+    def test_alone(self):
+        """An object of its own: letters that lie on the plate."""
+        scene = engine("emboss", text="Nom", size=20, depth=3)
+        item = scene["objects"][0]
+        self.assertEqual((item["name"], len(item["volumes"]), scene["emboss"]["alone"]), ("Nom", 1, True))
+        self.assertEqual((round(item["instances"][0]["min"][2], 3), round(item["instances"][0]["max"][2], 3)), (0, 3))
+        engine("move", instances=[item["instances"][0]["id"]], delta=[30, 10, 0])
+        middle = [(engine("scene")["objects"][0]["instances"][0][k][0]) for k in ("min", "max")]
+        longer = engine("emboss", **{**engine("emboss.of", volume=scene["volume"]), "text": "Mon nom", "depth": 4})
+        item = longer["objects"][0]
+        self.assertEqual((item["name"], round(item["instances"][0]["max"][2], 3)), ("Mon nom", 4))
+        self.assertAlmostEqual(sum(middle) / 2, (item["instances"][0]["min"][0] + item["instances"][0]["max"][0]) / 2, delta=1.5)
+        drawn = engine("emboss", svg=self.drawing(), name="logo.svg", size=50, depth=2)
+        self.assertEqual(len(drawn["objects"]), 2)
+        self.same(self.box(drawn), [50, 25, 2])
+        self.assertGreater(engine("slice")["layers"], 9)
+
+    def test_pieces_of_a_text_are_no_text(self):
+        self.on(size=[60, 60, 5])
+        scene = self.put("HO")
+        pieces = engine("split.parts", volume=scene["volume"])["objects"][0]["volumes"]
+        self.assertEqual([v["emboss"] for v in pieces], ["", "", ""])
 
     def test_refusals(self):
+        self.on()
         for arguments in (dict(text="  "), dict(size=0), dict(depth=0), dict(font="/nowhere.ttf"), dict(font=str(CUBE))):
             with self.assertRaises(EngineError, msg=str(arguments)):
                 self.put(**arguments)

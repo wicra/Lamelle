@@ -66,7 +66,8 @@ class TextDraft {
     'text': text,
     'size': size,
     'depth': depth,
-    'carve': carve,
+    'type': carve ? 'negative' : 'part',
+    'wrap': 'surface',
     'angle': angle,
     'font': font,
   };
@@ -789,7 +790,7 @@ class Studio extends ChangeNotifier {
     final hit = draft.hit;
     if (hit == null || draft.text.trim().isEmpty || scene.instance(hit.instance) == null) return;
     await run(() async {
-      final reply = await engine.call('text.put', draft.request) as Json;
+      final reply = await engine.call('emboss', draft.request) as Json;
       await adoptScene(reply);
       draft = draft.copyWith(volume: () => reply['volume'] as int);
     });
