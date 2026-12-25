@@ -245,11 +245,15 @@ class SceneInstance {
       rotation = _doubles(j['rotation']),
       scale = _doubles(j['scale']),
       printable = j['printable'] == true,
-      inside = j['state'] == 'inside';
+      inside = j['state'] == 'inside',
+      square = j['square'] == true;
 
   final int id;
   final List<double> min, max, offset, rotation, scale;
   final bool printable, inside;
+
+  /// Its sides follow those of the plate: it can be sized along one of them only.
+  final bool square;
 
   List<double> get size => [for (var i = 0; i < 3; i++) max[i] - min[i]];
   List<double> get center => [for (var i = 0; i < 3; i++) (max[i] + min[i]) / 2];
@@ -263,6 +267,10 @@ class SceneVolume {
       extruder = j['extruder'] as int? ?? 1,
       triangles = j['triangles'] as int,
       openEdges = j['openEdges'] as int? ?? 0,
+      min = _doubles(j['min']),
+      max = _doubles(j['max']),
+      scale = _doubles(j['scale']),
+      square = j['square'] == true,
       config = (j['config'] as Json).cast(),
       painted = {
         for (final kind in ['support', 'seam', 'color', 'fuzzy'])
@@ -271,8 +279,16 @@ class SceneVolume {
 
   final int id, extruder, triangles, openEdges;
   final String name, type;
+
+  /// Its box on the plate, in the first copy of the object.
+  final List<double> min, max;
+  final List<double> scale;
+  final bool square;
   final Map<String, String> config;
   final Set<String> painted;
+
+  List<double> get size => [for (var i = 0; i < 3; i++) max[i] - min[i]];
+  List<double> get center => [for (var i = 0; i < 3; i++) (max[i] + min[i]) / 2];
 }
 
 /// What an object has of its own between two heights. In mm.
@@ -290,6 +306,7 @@ class SceneObject {
       extruder = j['extruder'] as int? ?? 1,
       variableLayers = j['variableLayers'] == true,
       ears = j['ears'] as int? ?? 0,
+      unit = j['unit'] as String? ?? 'mm',
       ranges = _list(j['ranges'], HeightRange.new),
       config = (j['config'] as Json).cast(),
       volumes = _list(j['volumes'], SceneVolume.new),
@@ -301,6 +318,9 @@ class SceneObject {
 
   /// How many brim ears hold it.
   final int ears;
+
+  /// What the numbers of its file were taken for: mm, inch or meter.
+  final String unit;
 
   /// From the lowest to the highest.
   final List<HeightRange> ranges;

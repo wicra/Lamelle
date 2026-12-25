@@ -146,7 +146,7 @@ void main() {
     // The object changes under the tool.
     await studio.edit('scale', {
       ...studio.target,
-      'factor': [2, 2, 2],
+      'by': [2, 2, 2],
     });
     await phone.idle();
     expect((cut.max, cut.width), (40, 12));

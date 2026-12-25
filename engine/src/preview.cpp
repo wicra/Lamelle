@@ -142,7 +142,7 @@ void Engine::register_preview()
         return json(true);
     };
     m_methods["view.select"] = [this](const json &a) {
-        view.set_selection(a.at("instances").get<std::set<size_t>>());
+        view.set_selection(a.at("instances").get<std::set<size_t>>(), a.contains("volume") && !a["volume"].is_null() ? a["volume"].get<size_t>() : 0);
         return json(true);
     };
 }

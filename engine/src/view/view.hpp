@@ -102,7 +102,8 @@ public:
     // ---- content
     void set_bed(const BuildVolume &volume, const std::string &model_file, const std::string &texture_file);
     void set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette);
-    void set_selection(std::set<size_t> instances);
+    // part: the one worked on, inside these copies of its object. The rest is only a shadow around it.
+    void set_selection(std::set<size_t> instances, size_t part = 0);
     void set_cut_plane(bool visible, const Transform3d &placement, double size);
     // Shapes a tool shows over the plate, in its coordinates. hidden: an instance that is not drawn meanwhile.
     struct Mark
@@ -193,6 +194,8 @@ private:
     void         move_camera(const Camera &to);
     ColorRGBA    filament_color(int extruder) const { return color_of(m_palette, extruder); }
     static ColorRGBA color_of(const std::vector<ColorRGBA> &palette, int extruder);
+    // What the finger moves: the part worked on, or whole objects.
+    bool         in_hand(const Volume &volume) const { return m_selection.count(volume.source.instance_id) != 0 && (m_part == 0 || volume.source.volume_id == m_part); }
     Transform3d  shown_at(const Volume &volume) const;
 
     std::mutex                            m_state_mutex;
@@ -204,6 +207,7 @@ private:
     std::map<PaintKey, Paint>             m_paint, m_live_paint;
     std::map<const TriangleMesh *, std::shared_ptr<RayMesh>> m_ray_meshes;
     std::set<size_t>                      m_selection;
+    size_t                                m_part = 0;
     Vec3d                                 m_drag = Vec3d::Zero();
     std::vector<Mark>                     m_marks;
     size_t                                m_hidden = 0, m_band_object = 0;

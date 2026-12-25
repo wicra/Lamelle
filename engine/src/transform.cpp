@@ -1,0 +1,182 @@
+// Moving, turning and sizing: copies of objects on the plate, or a part inside its object. Everything is asked for along the
+// axes of the plate, as the eye and the finger see them.
+#include "util.hpp"
+
+#include "libslic3r/Orient.hpp"
+
+namespace sc {
+namespace {
+// The same factors along its own axes, whatever way it is turned. When these are askew it would no longer be square: the
+// proportions are then kept, with the factor that changes most.
+Matrix3d sized(const Matrix3d &world, const Vec3d &by)
+{
+    const Matrix3d own   = world.inverse() * by.asDiagonal() * world;
+    const Matrix3d along = own.diagonal().asDiagonal();
+    if ((own - along).cwiseAbs().maxCoeff() < 1e-3) return world * along;
+    double most = by.x();
+    for (const double factor : {by.y(), by.z()})
+        if (std::abs(std::log(factor)) > std::abs(std::log(most))) most = factor;
+    return world * most;
+}
+
+Transform3d with_linear(const Transform3d &from, const Matrix3d &linear)
+{
+    Transform3d to = from;
+    to.linear()    = linear;
+    return to;
+}
+} // namespace
+
+// Each of its own axes lies along one of the plate: it can be sized along one of them only.
+bool square_to_plate(const Matrix3d &world)
+{
+    for (int i = 0; i < 3; ++i)
+        if (world.col(i).cwiseAbs().maxCoeff() < world.col(i).norm() * (1. - 1e-6)) return false;
+    return true;
+}
+
+// The copy in which a part is seen: {instance}, or the first one.
+ModelInstance *Engine::instance_showing(const ModelVolume &volume, const json &args)
+{
+    ModelObject *object = object_by_id(volume.get_object()->id().id);
+    if (args.contains("instance"))
+        if (ModelInstance *instance = instance_by_id(args["instance"].get<size_t>()); instance->get_object() == object) return instance;
+    return object->instances.front();
+}
+
+// What moved stands on the plate again.
+void Engine::settle(ModelInstance &instance)
+{
+    ModelObject *object = instance.get_object();
+    object->invalidate_bounding_box();
+    if (instance.auto_drop) object->ensure_on_bed();
+    forget_lost_ears(*object);
+}
+
+void Engine::settle(ModelObject &object)
+{
+    object.invalidate_bounding_box();
+    if (object.instances.front()->auto_drop) object.ensure_on_bed();
+    forget_lost_ears(object);
+}
+
+// Changes what {instances} or {volume, instance?} is on the plate, but where it stands: from its matrix there to the next one.
+void Engine::reshape(const json &args, const std::function<Matrix3d(const Matrix3d &)> &change)
+{
+    if (args.contains("volume")) {
+        ModelVolume   *volume = volume_by_id(args["volume"].get<size_t>());
+        const Matrix3d object = instance_showing(*volume, args)->get_matrix().linear();
+        volume->set_transformation(with_linear(volume->get_matrix(), object.inverse() * change(object * volume->get_matrix().linear())));
+        settle(*volume->get_object());
+        return;
+    }
+    for (ModelInstance *instance : instances_of(args)) {
+        instance->set_transformation(Geometry::Transformation(with_linear(instance->get_matrix(), change(instance->get_matrix().linear()))));
+        settle(*instance);
+    }
+}
+
+void Engine::register_transform()
+{
+    m_methods["move"] = edit("Move", [this](const json &a) {
+        const Vec3d delta = to_vec3(a.at("delta"));
+        if (a.contains("volume")) {
+            ModelVolume *volume = volume_by_id(a["volume"].get<size_t>());
+            volume->set_offset(volume->get_offset() + instance_showing(*volume, a)->get_matrix().linear().inverse() * delta);
+            settle(*volume->get_object());
+            return;
+        }
+        for (ModelInstance *instance : instances_of(a)) {
+            instance->set_offset(instance->get_offset() + delta);
+            settle(*instance);
+        }
+    });
+    // Around its own centre. {axis: [x, y, z], angle: degrees}
+    m_methods["rotate"] = edit("Rotate", [this](const json &a) {
+        const Vec3d    axis = to_vec3(a.at("axis")).normalized();
+        const Matrix3d turn = Eigen::AngleAxisd(radians(a.at("angle").get<double>()), axis).toRotationMatrix();
+        reshape(a, [&](const Matrix3d &world) { return Matrix3d(turn * world); });
+    });
+    // {by: [x, y, z]}: factors
+    m_methods["scale"] = edit("Scale", [this](const json &a) {
+        const Vec3d by = to_vec3(a.at("by"));
+        if (!(by.minCoeff() > 1e-6 && by.maxCoeff() < 1e6)) throw UserError(tr("Invalid value"));
+        reshape(a, [&](const Matrix3d &world) { return sized(world, by); });
+    });
+    // {axis: 0, 1 or 2}: what is on one side of its centre goes to the other
+    m_methods["mirror"] = edit("Mirror", [this](const json &a) {
+        const int axis = a.at("axis").get<int>();
+        if (axis < 0 || axis > 2) throw UserError("axis: 0, 1 or 2");
+        Vec3d sides = Vec3d::Ones();
+        sides[axis] = -1.;
+        reshape(a, [&](const Matrix3d &world) { return Matrix3d(sides.asDiagonal() * world); });
+    });
+    // As it was in its file.
+    m_methods["reset"] = edit("Reset", [this](const json &a) {
+        if (a.contains("volume")) {
+            ModelVolume *volume = volume_by_id(a["volume"].get<size_t>());
+            volume->set_transformation(with_linear(volume->get_matrix(), Matrix3d::Identity()));
+            settle(*volume->get_object());
+            return;
+        }
+        reshape(a, [](const Matrix3d &) { return Matrix3d(Matrix3d::Identity()); });
+    });
+    m_methods["fit"] = edit("Scale to fit", [this](const json &a) {
+        const Vec3d bed = m_volume.bounding_volume().size() - Vec3d(2., 2., 0.1);
+        for (ModelInstance *instance : instances_of(a)) {
+            const Vec3d  size  = instance->get_object()->instance_bounding_box(*instance).size();
+            const double ratio = bed.cwiseQuotient(size).minCoeff();
+            instance->set_scaling_factor(instance->get_scaling_factor() * ratio);
+            settle(*instance);
+            const Vec3d center = instance->get_object()->instance_bounding_box(*instance).center();
+            Vec3d       offset = instance->get_offset();
+            offset.x() += m_volume.bed_center().x() - center.x();
+            offset.y() += m_volume.bed_center().y() - center.y();
+            instance->set_offset(offset);
+            settle(*instance);
+        }
+    });
+    // Puts a face, given by its outward normal in world coordinates, on the plate.
+    m_methods["layflat"] = edit("Lay on face", [this](const json &a) {
+        const Matrix3d turn = Eigen::Quaterniond().setFromTwoVectors(to_vec3(a.at("normal")).normalized(), -Vec3d::UnitZ()).toRotationMatrix();
+        reshape({{"instances", {a.at("instance")}}}, [&](const Matrix3d &world) { return Matrix3d(turn * world); });
+    });
+    m_methods["drop"] = edit("Drop", [this](const json &a) {
+        const bool drop = a.value("auto", true);
+        for (ModelInstance *instance : instances_of(a)) {
+            instance->auto_drop = drop;
+            if (drop) instance->get_object()->ensure_on_bed();
+        }
+    });
+    m_methods["orient"] = edit("Auto orientation", [this](const json &a) {
+        const DynamicPrintConfig config = full_config();
+        orientation::OrientMeshs meshes, fixed;
+        for (ModelInstance *instance : instances_of(a)) {
+            orientation::OrientMesh item;
+            const ModelObject      *object = instance->get_object();
+            item.name                      = object->name;
+            item.mesh                      = object->mesh();
+            const auto *angle              = object->config.option("support_threshold_angle");
+            item.overhang_angle            = angle == nullptr ? config.opt_int("support_threshold_angle") : angle->getInt();
+            item.setter                    = [this, instance](const orientation::OrientMesh &result) {
+                instance->rotate(result.rotation_matrix);
+                instance->get_object()->invalidate_bounding_box();
+                instance->get_object()->ensure_on_bed();
+                forget_lost_ears(*instance->get_object());
+            };
+            meshes.push_back(std::move(item));
+        }
+        orientation::OrientParams params;
+        if (a.value("minimizeArea", false)) {
+            orientation::OrientParamsArea area;
+            static_assert(sizeof(params) == sizeof(area));
+            std::memcpy(static_cast<void *>(&params), &area, offsetof(orientation::OrientParams, progressind));
+            params.min_volume = false;
+        } else
+            params.min_volume = true;
+        params.progressind = [](unsigned, std::string) {};
+        orientation::orient(meshes, fixed, params);
+        for (auto &item : meshes) item.apply();
+    });
+}
+} // namespace sc

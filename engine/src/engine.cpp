@@ -50,6 +50,8 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
     register_filaments();
     register_flush();
     register_model();
+    register_transform();
+    register_parts();
     register_plates();
     register_cut();
     register_ranges();

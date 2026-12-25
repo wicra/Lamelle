@@ -303,11 +303,13 @@ class _ScalePanelState extends State<_ScalePanel> {
   Widget build(BuildContext context) {
     final studio = context.studio;
     final instance = studio.selectedInstances.first;
-    void scale(int axis, double ratio) {
+    // Neither straight nor a quarter turned: one dimension alone would make it askew.
+    final locked = _locked || !instance.square;
+    void scale(double ratio, {int? only}) {
       if (!(ratio > 0)) return;
       studio.edit('scale', {
         ...studio.target,
-        'factor': [for (var i = 0; i < 3; i++) instance.scale[i] * (_locked || i == axis ? ratio : 1)],
+        'by': [for (var i = 0; i < 3; i++) only == null || only == i ? ratio : 1],
       });
     }
 
@@ -324,16 +326,16 @@ class _ScalePanelState extends State<_ScalePanel> {
                     label: name,
                     unit: narrowUnit(context, 'mm'),
                     value: fieldNumber(instance.size[i]),
-                    onChanged: (v) => scale(i, double.parse(v) / instance.size[i]),
+                    onChanged: (v) => scale(double.parse(v) / instance.size[i], only: locked ? null : i),
                   ),
                 ),
               ],
               IconButton(
-                tooltip: 'Garder les proportions',
-                isSelected: _locked,
+                tooltip: instance.square ? 'Garder les proportions' : 'Tourné : ses proportions sont gardées',
+                isSelected: locked,
                 icon: const Icon(Icons.link_off),
-                selectedIcon: Icon(Icons.link, color: context.colors.primary),
-                onPressed: () => setState(() => _locked = !_locked),
+                selectedIcon: Icon(Icons.link, color: instance.square ? context.colors.primary : null),
+                onPressed: instance.square ? () => setState(() => _locked = !_locked) : null,
               ),
             ],
           ),
@@ -345,7 +347,7 @@ class _ScalePanelState extends State<_ScalePanel> {
                 label: 'Taille',
                 unit: '%',
                 value: fieldNumber(instance.scale[0] * 100, 1),
-                onChanged: (v) => scale(0, double.parse(v) / 100 / instance.scale[0]),
+                onChanged: (v) => scale(double.parse(v) / 100 / instance.scale[0]),
               ),
               Expanded(
                 child: SingleChildScrollView(
@@ -849,9 +851,9 @@ class _PartSheet extends StatelessWidget {
     final studio = context.studio;
     final part = studio.scene.objects.expand((o) => o.volumes).where((v) => v.id == volume).firstOrNull;
     if (part == null) return const SizedBox.shrink();
-    void nudge(int axis, double by) => studio.edit('volume.transform', {
+    void nudge(int axis, double by) => studio.edit('move', {
       'volume': volume,
-      'move': [for (var i = 0; i < 3; i++) i == axis ? by : 0],
+      'delta': [for (var i = 0; i < 3; i++) i == axis ? by : 0],
     });
     return ListView(
       shrinkWrap: true,
@@ -954,9 +956,9 @@ class _PartScaleState extends State<_PartScale> {
           label: '× ${formatNumber(_size)}',
           divisions: 99,
           onChanged: (v) => setState(() => _size = v),
-          onChangeEnd: (v) => context.readStudio.edit('volume.transform', {
+          onChangeEnd: (v) => context.readStudio.edit('scale', {
             'volume': widget.volume,
-            'scale': [v, v, v],
+            'by': [v, v, v],
           }),
         ),
       ),

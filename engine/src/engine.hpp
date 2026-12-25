@@ -125,6 +125,8 @@ private:
     void                          register_filaments();
     void                          register_flush();
     void                          register_model();
+    void                          register_transform();
+    void                          register_parts();
     void                          register_plates();
     void                          register_cut();
     void                          register_ranges();
@@ -194,6 +196,8 @@ private:
     ModelVolume   *volume_by_id(size_t id);
     std::vector<ModelInstance *> instances_of(const json &args);
     std::vector<ModelObject *>   objects_of(const json &args);
+    std::vector<ModelVolume *>   parts_of(const json &args);
+    Model          read_shapes(const std::string &path, json &notes);
     // {path, name, settings: take those of the file, plate: which one of the file (-1: all), restore: the project of the last time}
     json           add_file(const json &args);
     void           set_layer_code(const json &args);
@@ -214,6 +218,17 @@ private:
     ModelConfig   &config_target(const json &args);
     void           set_own_option(ModelConfig &target, const std::string &key, const json &value);
     void           save_project(const std::string &path);
+
+    // ---- placing (transform.cpp)
+    ModelInstance *instance_showing(const ModelVolume &volume, const json &args);
+    void           reshape(const json &args, const std::function<Matrix3d(const Matrix3d &)> &change);
+    void           settle(ModelInstance &instance);
+    void           settle(ModelObject &object);
+
+    // ---- shapes (parts.cpp)
+    void           combine(const json &args);
+    void           set_unit(const json &args);
+    void           replace_shape(const json &args);
 
     // ---- plates (plates.cpp)
     Plate                     &shown() { return m_plates[m_plate]; }
@@ -279,7 +294,7 @@ private:
     json                       cut_groove(const json &args);
 
     void           put_text(const json &args); // text.cpp
-    size_t         m_added_volume = 0;
+    size_t         m_added_volume = 0; // by the edit at work
 
     // ---- slicing (slicing.cpp)
     // One at work: tells the progress, can be cancelled, and keeps what the print engine has to say.

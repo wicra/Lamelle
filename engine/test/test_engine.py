@@ -407,7 +407,7 @@ class Plate(unittest.TestCase):
         turned = engine("rotate", instances=ids, axis=[1, 0, 0], angle=90)["objects"][0]["instances"][0]
         self.assertAlmostEqual(turned["max"][2] - turned["min"][2], size[1], places=2)
         self.assertAlmostEqual(turned["min"][2], 0, places=3)
-        scaled = engine("scale", instances=ids, factor=[2, 2, 2])["objects"][0]["instances"][0]
+        scaled = engine("scale", instances=ids, by=[2, 2, 2])["objects"][0]["instances"][0]
         self.assertAlmostEqual(scaled["max"][2] - scaled["min"][2], 2 * size[1], places=2)
         engine("mirror", instances=ids, axis=0)
         reset_scene = engine("reset", instances=ids)["objects"][0]["instances"][0]
@@ -473,7 +473,7 @@ class Plate(unittest.TestCase):
 
     def test_too_many_objects_are_reported(self):
         item = self.add()
-        engine("scale", instances=[item["instances"][0]["id"]], factor=[5, 5, 5])
+        engine("scale", instances=[item["instances"][0]["id"]], by=[5, 5, 5])
         self.assertIn("note", engine("duplicate", objects=[item["id"]], copies=4))
 
     def test_split_and_merge(self):
@@ -743,7 +743,7 @@ class Plates(unittest.TestCase):
             self.assertTrue(all(i["state"] == "inside" for o in scene["objects"] for i in o["instances"]))
         self.assertEqual(self.counts(engine("undo")), [1])
         # What is too large for any plate stays beside this one.
-        engine("scale", instances=[cube["instances"][0]["id"]], factor=[5, 1, 1])
+        engine("scale", instances=[cube["instances"][0]["id"]], by=[5, 1, 1])
         self.assertEqual(self.counts(engine("arrange")), [1])
         self.assertEqual(engine("scene")["objects"][0]["instances"][0]["state"], "outside")
 
@@ -1230,7 +1230,7 @@ class Cutting(unittest.TestCase):
         where = dict(instance=self.instance, axis=2, at=15)
         found = engine("cut.points", **where, connectors={"type": "dowel"}, count=2, fit=True)
         self.assertEqual((len(found["points"]), found["size"], found["depth"]), (2, 8, 8))
-        engine("scale", instances=[self.instance], factor=[1, 0.2, 1])  # 6 mm thick
+        engine("scale", instances=[self.instance], by=[1, 0.2, 1])  # 6 mm thick
         found = engine("cut.points", **where, connectors={"type": "plug"}, count=2, fit=True)
         self.assertEqual(len(found["points"]), 2)
         self.assertTrue(1 < found["size"] <= 2.5, found)
@@ -1702,8 +1702,8 @@ class Text(unittest.TestCase):
         self.assertEqual(len(engine("scene")["objects"][0]["volumes"]), 1)
 
     def test_turned_object(self):
+        engine("scale", instances=[self.item["id"]], by=[2, 1, 1])
         engine("rotate", instances=[self.item["id"]], axis=[0, 0, 1], angle=30)
-        engine("scale", instances=[self.item["id"]], factor=[2, 1, 1])
         scene = self.put()
         self.assertAlmostEqual(self.bounds(scene)["max"][2], 31.5, places=2)
 
@@ -1712,6 +1712,312 @@ class Text(unittest.TestCase):
             with self.assertRaises(EngineError, msg=str(arguments)):
                 self.put(**arguments)
         self.assertEqual(len(engine("scene")["objects"][0]["volumes"]), 1)
+
+
+class Parts(unittest.TestCase):
+    """What an object is made of: where its parts are, and one shape out of two."""
+
+    def setUp(self):
+        reset()
+        self.item = engine("shape.add", shape="cube", size=20)["objects"][0]
+        self.instance = self.item["instances"][0]["id"]
+
+    def part(self, shape="cube", size=10, kind="part", **place):
+        reply = engine("shape.add", shape=shape, size=size, object=self.item["id"], type=kind)
+        made = reply["volume"]
+        return self.of(engine("move", volume=made, **place) if place else reply, made)
+
+    def of(self, scene, volume=None):
+        volume = volume or scene["volume"]
+        return next(v for o in scene["objects"] for v in o["volumes"] if v["id"] == volume)
+
+    def size(self, box):
+        return [round(box["max"][i] - box["min"][i], 3) for i in range(3)]
+
+    def center(self, box):
+        return [round((box["max"][i] + box["min"][i]) / 2, 3) for i in range(3)]
+
+    def about(self, a, b, places=2):
+        for x, y in zip(a, b):
+            self.assertAlmostEqual(x, y, places=places, msg=f"{a} {b}")
+
+    def cubic_mm(self, item=None):
+        """What is printed of an object, without its negative parts."""
+        path = f"{work}/measured.stl"
+        engine("export.stl", objects=[(item or engine("scene")["objects"][0])["id"]], path=path)
+        data = pathlib.Path(path).read_bytes()
+        total = 0
+        for i in range(struct.unpack_from("<I", data, 80)[0]):
+            a, b, c = (struct.unpack_from("<3f", data, 84 + 50 * i + 12 * k) for k in (1, 2, 3))
+            total += sum(a[k] * (b[(k + 1) % 3] * c[(k + 2) % 3] - b[(k + 2) % 3] * c[(k + 1) % 3]) for k in range(3)) / 6
+        return total
+
+    def test_a_part_goes_where_it_is_told(self):
+        """Along the plate, whatever was done to the object."""
+        for turned in (False, True):
+            with self.subTest(turned=turned):
+                if turned:
+                    engine("scale", instances=[self.instance], by=[2, 1, 1.5])
+                    engine("rotate", instances=[self.instance], axis=[1, 2, 3], angle=40)
+                part = self.part(kind="modifier")
+                self.about(self.size(part), [10, 10, 10])
+                self.assertTrue(part["square"])
+                self.about(self.center(part), self.center(engine("scene")["objects"][0]["instances"][0]))
+                scene = engine("move", volume=part["id"], delta=[3, -4, 2])
+                self.assertEqual(self.of(scene, part["id"])["triangles"], 12)
+                moved = self.of(scene, part["id"])
+                self.about(self.center(moved), [c + d for c, d in zip(self.center(part), (3, -4, 2))])
+                self.about(self.size(self.of(engine("scale", volume=part["id"], by=[2, 1, 0.5]), part["id"])), [20, 10, 5])
+                turn = self.of(engine("rotate", volume=part["id"], axis=[0, 0, 1], angle=90), part["id"])
+                self.about(self.size(turn), [10, 20, 5])
+                self.about(self.center(turn), self.center(moved))
+                # Along the plate again: its own axes are no longer those of the plate, but still lie along them.
+                self.about(self.size(self.of(engine("scale", volume=part["id"], by=[3, 1, 1]), part["id"])), [30, 20, 5])
+                # Askew, it keeps its proportions.
+                askew = self.of(engine("rotate", volume=part["id"], axis=[0, 0, 1], angle=30), part["id"])
+                self.assertFalse(askew["square"])
+                bigger = self.of(engine("scale", volume=part["id"], by=[2, 1, 1]), part["id"])
+                self.about(self.size(bigger), [2 * s for s in self.size(askew)])
+                engine("mirror", volume=part["id"], axis=0)
+                self.about(self.size(self.of(engine("mirror", volume=part["id"], axis=0), part["id"])), self.size(bigger))
+                back = self.of(engine("reset", volume=part["id"]), part["id"])
+                self.about(self.center(back), self.center(moved))
+                if not turned:
+                    self.about(self.size(back), [10, 10, 10])
+
+    def test_an_object_grows_along_the_plate(self):
+        engine("scale", instances=[self.instance], by=[2, 1, 1])
+        turned = engine("rotate", instances=[self.instance], axis=[0, 0, 1], angle=90)["objects"][0]["instances"][0]
+        self.about(self.size(turned), [20, 40, 20])
+        self.assertTrue(turned["square"])
+        self.about(self.size(engine("scale", instances=[self.instance], by=[1, 1, 3])["objects"][0]["instances"][0]), [20, 40, 60])
+        self.about(self.size(engine("scale", instances=[self.instance], by=[2, 1, 1])["objects"][0]["instances"][0]), [40, 40, 60])
+        for wrong in ([0, 1, 1], [-1, 1, 1], [1, 1, 1e9]):
+            with self.assertRaises(EngineError):
+                engine("scale", instances=[self.instance], by=wrong)
+
+    def test_mirror_is_seen_as_asked(self):
+        """What is on the left goes to the right, even on an object that was turned."""
+        reset()
+        item = engine("model.add", path=str(TSHAPE))["scene"]["objects"][0]
+        self.item, self.instance = item, item["instances"][0]["id"]
+        engine("rotate", instances=[self.instance], axis=[0, 0, 1], angle=90)
+        part = self.part(size=4, delta=[2, 6, 0])
+        whole = engine("scene")["objects"][0]["instances"][0]
+        aside = self.center(part)[1] - self.center(whole)[1]
+        scene = engine("mirror", instances=[self.instance], axis=1)
+        whole = scene["objects"][0]["instances"][0]
+        self.assertAlmostEqual(self.center(self.of(scene, part["id"]))[1] - self.center(whole)[1], -aside, places=2)
+
+    def test_the_last_solid_part_stays_solid(self):
+        with self.assertRaises(EngineError):
+            engine("volume.type", volume=self.item["volumes"][0]["id"], type="modifier")
+        engine("volume.type", volume=self.part()["id"], type="negative")
+
+    def test_one_shape_out_of_two(self):
+        first = self.item["volumes"][0]["id"]
+        for operation, left, volume in (("union", 1, 8000 + 500), ("difference", 1, 8000 - 500), ("intersection", 1, 500)):
+            with self.subTest(operation):
+                second = self.part(delta=[10, 0, 0])
+                scene = engine("boolean", operation=operation, volume=first, **{"with": second["id"]})
+                self.assertEqual(len(scene["objects"][0]["volumes"]), left)
+                self.assertEqual(self.of(scene)["openEdges"], 0)
+                self.assertEqual(self.of(scene)["name"], "cube")
+                self.assertAlmostEqual(self.cubic_mm(), volume, delta=1)
+                picture(f"boolean-{operation}")
+                engine("undo")
+                engine("undo")
+                engine("undo")
+        # Kept to be used again.
+        second = self.part(delta=[10, 0, 0])
+        scene = engine("boolean", operation="difference", volume=first, keep=True, **{"with": second["id"]})
+        self.assertEqual(len(scene["objects"][0]["volumes"]), 2)
+
+    def test_what_cannot_be_combined_says_so(self):
+        first = self.item["volumes"][0]["id"]
+        far = self.part(delta=[60, 0, 0])
+        for operation in ("difference", "intersection"):
+            with self.assertRaisesRegex(EngineError, "no-overlap"):
+                engine("boolean", operation=operation, volume=first, **{"with": far["id"]})
+        with self.assertRaisesRegex(EngineError, "nothing-left"):
+            engine("boolean", operation="difference", volume=self.part(size=4, delta=[-30, 0, 0])["id"], **{"with": first})
+        with self.assertRaises(EngineError):
+            engine("boolean", operation="union", volume=first, **{"with": first})
+        engine("undo"), engine("undo")
+        scene = engine("boolean", operation="union", volume=first, **{"with": far["id"]})
+        self.assertAlmostEqual(self.cubic_mm(), 9000, delta=1)
+        self.assertEqual(len(scene["objects"][0]["volumes"]), 1)
+
+    def test_with_shapes_in_several_pieces(self):
+        """Two bars drilled at once."""
+        path = f"{work}/bars.stl"
+        write_stl(path, box_triangles(0, 0, 0, 40, 10, 10) + box_triangles(0, 20, 0, 40, 30, 10))
+        reset()
+        self.item = engine("model.add", path=path)["scene"]["objects"][0]
+        drill = self.part(shape="cylinder", size=6)
+        engine("scale", volume=drill["id"], by=[1, 1, 8])
+        engine("rotate", volume=drill["id"], axis=[1, 0, 0], angle=90)
+        scene = engine("boolean", operation="difference", volume=self.item["volumes"][0]["id"], **{"with": drill["id"]})
+        self.assertAlmostEqual(self.cubic_mm(), 2 * (4000 - math.pi * 9 * 10), delta=6)
+        self.assertEqual(self.of(scene)["openEdges"], 0)
+        picture("boolean-drill")
+
+    def test_objects_together(self):
+        other = engine("shape.add", shape="cylinder", size=20)["objects"][1]
+        here, there = (o["instances"][0] for o in engine("scene")["objects"])
+        engine("move", instances=[there["id"]], delta=[self.center(here)[i] - self.center(there)[i] + (0, 0, 5)[i] for i in range(3)])
+        engine("drop", instances=[there["id"]], auto=False)
+        engine("move", instances=[there["id"]], delta=[0, 0, 5])
+        scene = engine("boolean", operation="difference", objects=[self.item["id"], other["id"]])
+        self.assertEqual([o["name"] for o in scene["objects"]], ["cube"])
+        self.assertAlmostEqual(self.cubic_mm(), 8000 - math.pi * 100 * 15, delta=20)
+        self.about(self.center(scene["objects"][0]["instances"][0]), self.center(here))
+        engine("undo")
+        scene = engine("boolean", operation="intersection", objects=[self.item["id"], other["id"]], keep=True)
+        self.assertEqual(len(scene["objects"]), 2)
+        self.assertAlmostEqual(self.cubic_mm(), math.pi * 100 * 15, delta=20)
+
+    def test_fuse(self):
+        self.part(delta=[10, 0, 0])
+        self.part(size=4, kind="negative")
+        modifier = self.part(kind="modifier")
+        engine("object.config", object=self.item["id"], key="wall_loops", value=5)
+        item = engine("fuse", object=self.item["id"])["objects"][0]
+        self.assertEqual([v["type"] for v in item["volumes"]], ["part", "modifier"])
+        self.assertEqual(item["volumes"][1]["id"], modifier["id"])
+        self.assertEqual(item["config"]["wall_loops"], "5")
+        self.assertAlmostEqual(self.cubic_mm(), 8500 - 64, delta=1)
+        self.assertGreater(engine("slice")["grams"], 1)
+
+    def test_painting_stays(self):
+        engine("view.look", direction="top")
+        time.sleep(0.35)
+        engine.picture()
+        engine("paint.begin", kind="support")
+        engine("paint.tool", tool="sphere", radius=3, state=1)
+        x, y = engine.project(128, 128, 20)
+        engine.paint(0, x, y), engine.paint(2, x, y)
+        engine("paint.end", keep=True)
+        first = engine("scene")["objects"][0]["volumes"][0]
+        self.assertTrue(first["supportPainted"])
+        second = self.part(delta=[10, 0, 0])
+        for method, arguments in (("boolean", {"operation": "difference", "volume": first["id"], "with": second["id"]}), ("fuse", {"object": self.item["id"]}),
+                                  ("units", {"objects": [self.item["id"]], "unit": "inch"}), ("simplify", {"volume": first["id"], "keep": 0.9})):
+            with self.subTest(method):
+                scene = engine(method, **arguments)
+                self.assertTrue(scene["objects"][0]["volumes"][0]["supportPainted"])
+                engine("undo")
+
+    def test_units(self):
+        """A file says numbers, not what they are."""
+        path = f"{work}/unit.stl"
+        write_stl(path, box_triangles(0, 0, 0, 1, 1, 2) + box_triangles(3, 0, 0, 4, 1, 2))
+        reset()
+        item = engine("model.add", path=path)["scene"]["objects"][0]
+        self.assertEqual(item["unit"], "inch")  # guessed: it would be tiny
+        engine("split.parts", object=item["id"])
+        scene = engine("units", objects=[item["id"]], unit="mm")
+        self.about(self.size(scene["objects"][0]["instances"][0]), [4, 1, 2])
+        self.assertEqual((scene["objects"][0]["unit"], len(scene["objects"][0]["volumes"])), ("mm", 2))
+        scene = engine("units", objects=[item["id"]], unit="meter")
+        self.about(self.size(scene["objects"][0]["instances"][0]), [4000, 1000, 2000])
+        scene = engine("units", objects=[item["id"]], unit="inch")
+        self.about(self.size(scene["objects"][0]["instances"][0]), [4 * 25.4, 25.4, 2 * 25.4])
+        with self.assertRaises(EngineError):
+            engine("units", objects=[item["id"]], unit="feet")
+
+    def test_another_version_of_a_model(self):
+        """The hole moved in the drawing: the rest stays in place, with what was decided for it."""
+        before, after = f"{work}/before.stl", f"{work}/after.stl"
+        write_stl(before, box_triangles(0, 0, 0, 20, 20, 10))
+        write_stl(after, box_triangles(0, 0, 0, 20, 20, 10) + box_triangles(20, 0, 0, 30, 20, 10))
+        reset()
+        item = engine("model.add", path=before)["scene"]["objects"][0]
+        engine("rotate", instances=[item["instances"][0]["id"]], axis=[0, 0, 1], angle=90)
+        engine("object.config", object=item["id"], key="wall_loops", value=6)
+        old = engine("scene")["objects"][0]["instances"][0]
+        scene = engine("replace", volume=item["volumes"][0]["id"], path=after, name="Pièce v2.stl")
+        new = scene["objects"][0]
+        self.assertEqual((new["name"], new["config"]["wall_loops"]), ("Pièce v2", "6"))
+        self.assertEqual(scene["volume"], new["volumes"][0]["id"])
+        self.about(new["instances"][0]["min"], old["min"])
+        self.about(self.size(new["instances"][0]), [20, 30, 10])
+        # Drawn somewhere else: around the same centre.
+        write_stl(after, box_triangles(500, 0, 0, 512, 12, 10))
+        scene = engine("replace", volume=scene["volume"], path=after)
+        self.about(self.center(scene["objects"][0]["instances"][0])[:2], self.center(new["instances"][0])[:2])
+        with self.assertRaises(EngineError):
+            engine("replace", volume=scene["volume"], path=f"{work}/nothing.stl")
+
+    def test_smooth(self):
+        before = self.item["volumes"][0]["triangles"]
+        scene = engine("smooth", objects=[self.item["id"]])
+        self.assertEqual(scene["objects"][0]["volumes"][0]["triangles"], before * 4)
+        self.assertLess(self.cubic_mm(), 7000)
+        path = f"{work}/hole.stl"
+        write_stl(path, box_triangles(0, 0, 0, 20, 20, 20)[:-1])
+        with self.assertRaisesRegex(EngineError, "repair-first"):
+            engine("smooth", objects=[engine("model.add", path=path)["scene"]["objects"][-1]["id"]])
+
+    def test_pieces_stay_where_they_were(self):
+        """Also those of a part that was turned and stretched."""
+        path = f"{work}/three.stl"
+        write_stl(path, box_triangles(0, 0, 0, 4, 4, 4) + box_triangles(10, 0, 0, 14, 4, 4))
+        reset()
+        self.item = engine("model.add", path=path)["scene"]["objects"][0]
+        engine("boolean", operation="union", volume=self.item["volumes"][0]["id"], **{"with": self.part(size=2, delta=[0, 20, 0])["id"]})
+        first = self.part(size=6, delta=[0, 0, 30])
+        whole = engine("scene")["objects"][0]["volumes"][0]
+        engine("scale", volume=whole["id"], by=[2, 1, 1])
+        before = self.of(engine("rotate", volume=whole["id"], axis=[0, 0, 1], angle=90), whole["id"])
+        parts = [v for v in engine("split.parts", volume=whole["id"])["objects"][0]["volumes"] if v["id"] != first["id"]]
+        self.assertEqual(len(parts), 3)
+        self.about([min(p["min"][i] for p in parts) for i in range(3)], before["min"])
+        self.about([max(p["max"][i] for p in parts) for i in range(3)], before["max"])
+        engine("undo")
+        # The same alone, into objects.
+        scene = engine("delete", volume=first["id"])
+        box = scene["objects"][0]["instances"][0]
+        self.about(self.size(box), self.size(before))
+        boxes = [o["instances"][0] for o in engine("split.objects", object=scene["objects"][0]["id"])["objects"]]
+        self.assertEqual(len(boxes), 3)
+        self.about([min(b["min"][i] for b in boxes) for i in range(2)], box["min"][:2])
+        self.about([max(b["max"][i] for b in boxes) for i in range(2)], box["max"][:2])
+
+    def test_ears_follow_the_last_part(self):
+        """The part left becomes the object: its ears stay under it."""
+        second = self.part(delta=[0, 0, 2])
+        first = self.item["volumes"][0]["id"]
+        engine("rotate", volume=first, axis=[0, 0, 1], angle=90)
+        engine("move", volume=first, delta=[-9, 4, 0])
+        self.assertEqual(engine("ears.auto", instance=self.instance, size=8)["objects"][0]["ears"], 4)
+        item = engine("delete", volume=second["id"])["objects"][0]
+        self.assertEqual(item["ears"], 4)
+        engine("view.look", direction="top")
+        time.sleep(0.35)
+        x, y = engine.project(*item["instances"][0]["min"])
+        # The finger takes it away: it is there.
+        self.assertEqual(engine("ears.touch", instance=item["instances"][0]["id"], x=x, y=y, size=8)["objects"][0]["ears"], 3)
+
+    def test_the_part_worked_on(self):
+        """It is seen and touched through the others, and moves alone."""
+        inside = self.part(kind="negative")
+        engine("view.look", direction="front")
+        time.sleep(0.35)
+        plain = picture("part-none")
+        spot = engine.project(128, 100, 10)
+        self.assertEqual(engine.pick(*spot)["volume"], self.item["volumes"][0]["id"])
+        engine("view.select", instances=[self.instance], volume=inside["id"])
+        shown = picture("part-selected")
+        self.assertNotEqual(plain, shown)
+        self.assertEqual(engine.pick(*spot)["volume"], inside["id"])
+        engine.drag(0, 0, 12)
+        self.assertNotEqual(picture("part-dragged"), shown)
+        self.assertEqual(engine.pick(*engine.project(128, 100, 10))["volume"], self.item["volumes"][0]["id"])
+        self.assertEqual(engine.pick(*engine.project(128, 100, 25))["volume"], inside["id"])
+        # A part that is gone is no longer the one worked on.
+        left = engine("delete", volume=inside["id"])["objects"][0]["volumes"]
+        self.assertEqual((len(left), engine.pick(*spot)["volume"]), (1, left[0]["id"]))
 
 
 class Filaments(unittest.TestCase):
@@ -1871,7 +2177,7 @@ class Purge(unittest.TestCase):
         item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
         engine("shape.add", shape="cube", size=10, object=item["id"], type="part")
         part = engine("scene")["objects"][0]["volumes"][-1]["id"]
-        engine("volume.transform", volume=part, move=[14, 14, 12])
+        engine("move", volume=part, delta=[14, 14, 12])
         engine("extruder", volume=part, extruder=2)
         wasted = lambda: sum(f["flushed"] for f in engine("slice")["filaments"])
         before = wasted()
@@ -2348,7 +2654,7 @@ class SameAsDesktop(unittest.TestCase):
         item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
         engine("shape.add", shape="cube", size=12, object=item["id"], type="part")
         part = engine("scene")["objects"][0]["volumes"][-1]["id"]
-        engine("volume.transform", volume=part, move=[15, 0, 0])
+        engine("move", volume=part, delta=[15, 0, 0])
         engine("extruder", volume=part, extruder=2)
         engine("tower.move", x=40, y=60)
         engine("plate.config", plate=1, key="first_layer_print_sequence", value=[2, 1])
@@ -2372,7 +2678,7 @@ class SameAsDesktop(unittest.TestCase):
         def prepare(item):
             engine("shape.add", shape="cube", size=12, object=item["id"], type="part")
             part = engine("scene")["objects"][0]["volumes"][-1]["id"]
-            engine("volume.transform", volume=part, move=[15, 0, 0])
+            engine("move", volume=part, delta=[15, 0, 0])
             engine("extruder", volume=part, extruder=2)
             engine("flush.set", nozzle=0, **{"from": 0}, to=1, volume=150)
             engine("flush.set", nozzle=0, multiplier=0.7)

@@ -323,7 +323,7 @@ void Renderer::release(Gpu &gpu)
 void Renderer::free_unused_meshes(const Frame &frame)
 {
     std::set<const void *> used;
-    for (const auto *list : {&frame.opaque, &frame.transparent})
+    for (const auto *list : {&frame.opaque, &frame.transparent, &frame.shadows})
         for (const Frame::Item &item : *list) used.insert(item.mesh);
     for (auto it = m_meshes.begin(); it != m_meshes.end();)
         if (used.count(it->first) == 0) {
@@ -571,6 +571,16 @@ void Renderer::draw(const Frame &frame, int width, int height)
     glLineWidth(2.f);
     draw_lines(brackets, matrix, ColorRGBA(0.20f, 0.72f, 1.f, 1.f));
     glDepthMask(GL_TRUE);
+
+    // Over what they hide, and only their side in front: their depth first, then their colour.
+    if (!frame.shadows.empty()) {
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        draw_items(frame.shadows, frame, view, projection);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthFunc(GL_LEQUAL);
+        draw_items(frame.shadows, frame, view, projection);
+        glDepthFunc(GL_LESS);
+    }
     glDisable(GL_BLEND);
 }
 

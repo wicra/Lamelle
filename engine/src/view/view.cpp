@@ -338,15 +338,17 @@ void View::set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> pa
         for (auto it = m_selection.begin(); it != m_selection.end();)
             if (std::none_of(m_volumes.begin(), m_volumes.end(), [&](const Volume &v) { return v.source.instance_id == *it; })) it = m_selection.erase(it);
             else ++it;
+        if (std::none_of(m_volumes.begin(), m_volumes.end(), [&](const Volume &v) { return v.source.volume_id == m_part; })) m_part = 0;
     }
     touch();
 }
 
-void View::set_selection(std::set<size_t> instances)
+void View::set_selection(std::set<size_t> instances, size_t part)
 {
     {
         std::lock_guard<std::mutex> lock(m_state_mutex);
         m_selection = std::move(instances);
+        m_part      = part;
         m_drag      = Vec3d::Zero();
     }
     touch();
@@ -438,8 +440,7 @@ ColorRGBA View::color_of(const std::vector<ColorRGBA> &palette, int extruder)
 
 Transform3d View::shown_at(const Volume &volume) const
 {
-    if (m_selection.count(volume.source.instance_id) == 0) return volume.source.world;
-    return Geometry::translation_transform(m_drag) * volume.source.world;
+    return in_hand(volume) ? Geometry::translation_transform(m_drag) * volume.source.world : volume.source.world;
 }
 
 Frame View::build_frame()
@@ -463,7 +464,7 @@ Frame View::build_frame()
     for (const Volume &volume : m_volumes) {
         const SceneVolume &source   = volume.source;
         if (m_hidden != 0 && source.instance_id == m_hidden) continue;
-        const bool         selected = m_selection.count(source.instance_id) != 0;
+        const bool         selected = in_hand(volume), beside = m_part != 0 && !selected && m_selection.count(source.instance_id) != 0;
         const Transform3d  world    = shown_at(volume);
         if (selected) {
             BoundingBoxf3 box = volume.box;
@@ -489,6 +490,7 @@ Frame View::build_frame()
             case ModelVolumeType::SUPPORT_ENFORCER: item.color = ColorRGBA(ENFORCER.r(), ENFORCER.g(), ENFORCER.b(), 0.4f); break;
             default: item.color = ColorRGBA(0.95f, 0.85f, 0.2f, 0.35f);
             }
+            if (m_part != 0) item.color.a(selected ? 0.6f : item.color.a() * 0.4f);
             item.outside = false;
             frame.transparent.push_back(std::move(item));
             continue;
@@ -508,7 +510,10 @@ Frame View::build_frame()
             part.key         = owner;
             part.mesh        = &mesh;
             part.overhangs   = overhangs && item.overhangs;
-            if (!source.printable) {
+            if (beside) {
+                part.color = ColorRGBA(color.r(), color.g(), color.b(), 0.3f);
+                frame.shadows.push_back(std::move(part));
+            } else if (!source.printable) {
                 part.color = ColorRGBA(color.r(), color.g(), color.b(), 0.25f);
                 frame.transparent.push_back(std::move(part));
             } else {
@@ -861,11 +866,14 @@ bool View::pick(double x, double y, Pick &out)
     std::lock_guard<std::mutex> lock(m_state_mutex);
     Vec3d origin, direction;
     current_camera().ray(x, y, origin, direction);
-    double best = std::numeric_limits<double>::max();
+    double best  = std::numeric_limits<double>::max();
+    bool   taken = false; // the part worked on comes first, even behind the others
     for (const Volume &volume : m_volumes) {
         const auto found = m_ray_meshes.find(volume.source.mesh.get());
         if (found == m_ray_meshes.end()) continue;
         if (m_paint_kind != PaintKind::None && volume.source.type != ModelVolumeType::MODEL_PART) continue;
+        const bool first = m_part != 0 && in_hand(volume);
+        if (taken && !first) continue;
         const Transform3d world = shown_at(volume), local = world.inverse();
         const Vec3d       from = local * origin, along = local.linear() * direction;
         igl::Hit<float>   hit;
@@ -874,7 +882,8 @@ bool View::pick(double x, double y, Pick &out)
         const Vec3d  local_hit = from + along * double(hit.t);
         const Vec3d  point     = world * local_hit;
         const double distance  = (point - origin).norm();
-        if (distance >= best) continue;
+        if (distance >= best && (taken || !first)) continue;
+        taken           = first;
         best            = distance;
         out.object_id   = volume.source.object_id;
         out.instance_id = volume.source.instance_id;

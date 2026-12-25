@@ -9,6 +9,13 @@ std::string             tr(const std::string &english);
 // presets.cpp
 bool                    of_part(const std::string &key);
 bool                    of_object(const std::string &key);
+// transform.cpp
+bool                    square_to_plate(const Matrix3d &world);
+// parts.cpp
+const char             *volume_type(ModelVolumeType type);
+ModelVolumeType         volume_type(const std::string &name);
+const char             *file_unit(const ModelObject &object); // mm, inch or meter
+void                    remove_part(ModelObject &object, const ModelVolume *volume);
 // profiles.cpp
 std::string             checked_name(std::string name); // for a file
 // preview.cpp

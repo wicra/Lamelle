@@ -155,7 +155,7 @@ void main() {
       'delta': [-130, 0, 0],
     });
     await studio.edit('scale', {
-      'factor': [8, 8, 8],
+      'by': [8, 8, 8],
     });
     await studio.engine.call('config.set', {
       'type': 'print',
