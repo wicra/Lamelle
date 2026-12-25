@@ -56,7 +56,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
   /// The view keeps the plate in the middle of what the panels leave free.
   void _panelSized(Size size) {
     _panelSize = size;
-    _resizedAt = DateTime.now();
     _fit();
   }
 
@@ -98,13 +97,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
 
   /// What there is to say often comes with another panel: it is told above the new one.
   Future<void> _settled() async {
-    const pause = Duration(milliseconds: 60);
-    do {
-      await Future<void>.delayed(pause);
-    } while (mounted && DateTime.now().difference(_resizedAt) < pause);
+    var size = _panelSize;
+    // An animation only moves from its third picture on.
+    for (var still = 0; mounted && still < 5; still++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (_panelSize != size) still = 0;
+      size = _panelSize;
+    }
   }
 
-  DateTime _resizedAt = DateTime(0);
   Size _panelSize = Size.zero;
   Timer? _sized;
   Tool _fitted = Tool.none;

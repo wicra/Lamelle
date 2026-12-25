@@ -38,7 +38,8 @@ SC_API int  sc_progress(sc_engine *engine, char *text, int capacity);
 SC_API void sc_cancel(sc_engine *engine);
 
 /* ---- 3D view ------------------------------------------------------------------------------- */
-/* Attaches an ANativeWindow (Android). The view draws there from its own thread. NULL detaches. */
+/* Attaches an ANativeWindow (Android). The view draws there from its own thread. NULL detaches,
+   without waiting for a picture that is being drawn: the thread that calls is the one of the interface. */
 SC_API int  sc_view_window(sc_engine *engine, void *native_window, int width, int height);
 SC_API void sc_view_resize(sc_engine *engine, int width, int height);
 /* Draws the view and copies it as RGBA, first row on top. For platforms without a native window. */

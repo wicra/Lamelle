@@ -139,8 +139,7 @@ void main() {
     Brightness shown() => Theme.of(tester.element(find.text('Que voulez-vous imprimer ?'))).brightness;
     for (final b in Brightness.values) {
       tester.platformDispatcher.platformBrightnessTestValue = b;
-      await phone.wait();
-      expect(shown(), b);
+      await phone.until(() => shown() == b);
     }
     await phone.tap(Icons.more_vert);
     await phone.shoot('68-menu');

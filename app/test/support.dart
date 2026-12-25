@@ -152,9 +152,10 @@ class Phone {
 
   Future<void> wait([int milliseconds = 350]) async {
     final end = DateTime.now().add(Duration(milliseconds: milliseconds));
-    do {
+    // As many pictures on a slow machine as on a fast one.
+    for (var shown = 0; shown < milliseconds / 30 || DateTime.now().isBefore(end); shown++) {
       await tester.pump(const Duration(milliseconds: 30));
-    } while (DateTime.now().isBefore(end));
+    }
   }
 
   Future<void> until(bool Function() ready, {int seconds = 20}) async {
