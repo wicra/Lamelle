@@ -568,6 +568,10 @@ static UserError unreadable(const std::exception &e)
 Model Engine::read_shapes(const std::string &path, json &notes)
 {
     Model loaded;
+    if (boost::iends_with(path, ".mesh")) { // see scripts/pack-calibration.py
+        loaded.add_object()->add_volume(TriangleMesh(read_mesh(path)));
+        return loaded;
+    }
     try {
         if (boost::iends_with(path, ".step") || boost::iends_with(path, ".stp")) {
             Work       work(*this);
@@ -610,9 +614,16 @@ Model Engine::read_shapes(const std::string &path, json &notes)
     return loaded;
 }
 
+// {path} or {ready: one of the models that come with the app}
 json Engine::add_file(const json &args)
 {
-    const std::string         path = args.at("path"), given_name = args.value("name", std::string());
+    std::string path = args.value("path", std::string()), given_name = args.value("name", std::string());
+    if (args.contains("ready")) {
+        const std::string which = args["ready"];
+        if (which.empty() || which.find_first_not_of("abcdefghijklmnopqrstuvwxyz-") != std::string::npos) throw UserError("Unknown model: " + which);
+        path = m_resources + "/models/" + which + ".mesh";
+        if (!fs::exists(path)) path = m_resources + "/models/" + which + ".3mf";
+    }
     const int                 wanted = args.value("plate", -1);
     json                      notes  = json::array();
     DynamicPrintConfig        config;
@@ -727,6 +738,9 @@ json Engine::add_file(const json &args)
 
         std::vector<ModelObject *> added, lost;
         for (const ModelObject *source : part.model.objects) added.push_back(add(*source));
+        // The desktop asks: the raised letters of this one need all the walls, up to the top.
+        if (args.value("ready", std::string()) == "strings")
+            for (ModelObject *object : added) object->config.set_key_value("min_width_top_surface", new ConfigOptionFloatOrPercent(0., false));
         if (several && wanted < 0 && first == 0)
             for (const ModelObject *source : models.back().objects) lost.push_back(add(*source));
         for (const ModelObject *object : added) {
@@ -1122,6 +1136,18 @@ void Engine::register_model()
         if (object->layer_height_profile.empty()) return;
         object->layer_height_profile.clear();
         m_note = "layers-lost";
+    });
+    // These {objects} take the settings of another one, {from}, instead of theirs. Without it: those of the plate. Each keeps its filament.
+    m_methods["object.settings"] = edit("Object settings", [this](const json &a) {
+        DynamicPrintConfig given;
+        if (a.contains("from")) given = object_by_id(a["from"].get<size_t>())->config.get();
+        for (const json &id : a.at("objects")) {
+            ModelConfig       &own    = object_by_id(id.get<size_t>())->config;
+            DynamicPrintConfig config = given;
+            if (own.has("extruder")) config.set_key_value("extruder", own.option("extruder")->clone());
+            else config.erase("extruder");
+            own.assign_config(std::move(config));
+        }
     });
     // What the assistant proposed, see advisor.cpp.
     m_methods["advice.apply"] = edit("Best settings", [this](const json &a) { apply_plan(a); }, ALSO_PRINT);

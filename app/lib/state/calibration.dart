@@ -9,9 +9,9 @@ enum Test {
   pressure('Avance de pression', 'Avance de pression', ''),
   retraction('Rétraction', 'Tour de rétraction', 'mm'),
   volumetric('Débit maximal', 'Débit maximal', 'mm³/s'),
-  frequency('Fréquence des vibrations', 'Test de fréquence', 'Hz', ofPrinter: true),
-  damping('Amortissement des vibrations', 'Test d’amortissement', '', ofPrinter: true),
-  cornering('Vitesse dans les angles', 'Test des angles', 'mm/s', ofPrinter: true),
+  frequency('Vibrations', 'Test de fréquence', 'Hz', ofPrinter: true),
+  damping('Amortissement', 'Test d’amortissement', '', ofPrinter: true),
+  cornering('Angles', 'Test des angles', 'mm/s', ofPrinter: true),
   vfa('Fines rides (VFA)', 'Test de vitesse', 'mm/s', ofPrinter: true);
 
   const Test(this.title, this.object, this.unit, {this.ofPrinter = false});
@@ -292,9 +292,9 @@ class Calibration {
   List<String> get measures => switch (test) {
     Test.temperature || Test.flow => const [],
     Test.pressure when drawn => const ['Valeur lue'],
-    Test.frequency || Test.damping => const ['Hauteur en X', 'Hauteur en Y'],
-    Test.vfa => const ['Rides à partir de', 'Jusqu’à'],
-    _ => const ['Hauteur mesurée'],
+    Test.frequency || Test.damping => const ['En X', 'En Y'],
+    Test.vfa => const ['Début', 'Fin'],
+    _ => const ['Hauteur'],
   };
 
   /// What [measures] can be.

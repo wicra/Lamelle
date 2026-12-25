@@ -206,6 +206,29 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
+  testWidgets('an object gives its settings to the others', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await phone.add('Cylindre');
+    await studio.select({});
+    await phone.wait();
+    await phone.add('Cube');
+    await phone.scrollTo('Réglages', within: find.byType(Scrollable).last, by: 60);
+    await phone.tap('Réglages');
+    expect(find.text('Donner ces réglages aux autres'), findsNothing);
+    await studio.edit('object.config', {'object': studio.scene.objects.last.id, 'key': 'wall_loops', 'value': 5});
+    await phone.wait();
+    await phone.scrollTo('Revenir aux réglages du plateau');
+    await phone.shoot('70-give-settings');
+    await phone.tap('Donner ces réglages aux autres');
+    expect([for (final o in studio.scene.objects) o.config['wall_loops']], ['5', '5']);
+    expect(find.text('Cylindre a maintenant ces réglages.'), findsOneWidget);
+    await phone.tap('Revenir aux réglages du plateau');
+    expect([for (final o in studio.scene.objects) o.config['wall_loops']], ['5', null]);
+    expect(find.text('Donner ces réglages aux autres'), findsNothing);
+    await phone.stop();
+  }, skip: noEngine != false);
+
   testWidgets('an object is only offered what it can have of its own', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;

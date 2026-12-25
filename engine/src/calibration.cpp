@@ -36,6 +36,8 @@ void allow_layer(DynamicPrintConfig &config, double height)
 double retraction_layer(double nozzle) { return nozzle <= 0.1 ? 0.05 : nozzle <= 0.2 ? 0.1 : 0.2; }
 double first_layer(const DynamicPrintConfig &config, double layer) { return std::max(config.opt_float("initial_layer_print_height"), layer); }
 
+} // namespace
+
 indexed_triangle_set read_mesh(const std::string &path)
 {
     std::ifstream file(path, std::ios::binary);
@@ -51,6 +53,8 @@ indexed_triangle_set read_mesh(const std::string &path)
     if (!file || mesh.indices.empty()) throw UserError("Missing file: " + path);
     return mesh;
 }
+
+namespace {
 
 void keep_below(indexed_triangle_set &mesh, double z)
 {

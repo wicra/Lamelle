@@ -53,7 +53,7 @@ class LayerSlider extends StatelessWidget {
         if (room < 0) return const SizedBox.shrink();
         final across = room >= buttons.length * _button + _leastSlider
             ? 1
-            : room >= buttons.length / 2 * _button
+            : room >= (buttons.length / 2).ceil() * _button
             ? 2
             : 0;
         return SizedBox(
@@ -90,7 +90,7 @@ class LayerSlider extends StatelessWidget {
               if (below) _Tag('${formatNumber(layers[model.low], 2)} mm\n${model.low + 1}'),
               if (across > 0) ...[
                 const SizedBox(height: 6),
-                for (var i = 0; i < buttons.length; i += across) Row(mainAxisAlignment: MainAxisAlignment.center, children: buttons.sublist(i, i + across)),
+                for (var i = 0; i < buttons.length; i += across) Row(mainAxisAlignment: MainAxisAlignment.center, children: [...buttons.skip(i).take(across)]),
               ],
             ],
           ),

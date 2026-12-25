@@ -6,8 +6,17 @@
 - L'imprimante a ses propres tests : fréquence et amortissement des vibrations, vitesse dans les angles, vitesses qui laissent de fines rides.
 - L'avance de pression se règle aussi avec des lignes ou des chevrons, imprimés en quelques minutes, leur valeur écrite à côté.
 
+**Des pièces d'essai**
+- Benchy, test de tolérance, test des fils, petit chat… : huit modèles connus sont dans « Ajouter », avec ce que chacun permet de juger.
+
+**Les réglages d'un objet**
+- Un objet réglé à part peut donner ses réglages à tous les autres, ou revenir d'un coup à ceux du plateau.
+
 **Mélanger des matières**
 - Des filaments faits pour des températures différentes, comme le PLA et le PETG, s'impriment ensemble si vous le voulez : l'app prévient du risque et demande.
+
+**Corrigé**
+- Ouvrir un G-code avec le téléphone couché, ou sur un petit écran, pouvait afficher une erreur à la place des couches.
 
 ## 0.11.0
 

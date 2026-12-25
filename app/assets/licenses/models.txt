@@ -1,0 +1,9 @@
+The test pieces come with ElegooSlicer and OrcaSlicer. Their authors:
+
+3DBenchy: Creative Tools (3dbenchy.com)
+ELEGOO Cube, Elegoo String Hell: ELEGOO
+Orca Tolerance Test: OrcaSlicer
+FDM Test (KSR FDM Test v4): Autodesk and Kickstarter
+Voron Design Cube v7: Voron Design (vorondesign.com)
+Cali Cat: Dezign
+Stanford Bunny: Stanford University Computer Graphics Laboratory

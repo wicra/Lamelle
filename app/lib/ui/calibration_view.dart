@@ -292,6 +292,9 @@ class _CalibrationTestPageState extends State<CalibrationTestPage> {
   Widget _numbers() {
     final digits = _test == Test.pressure || _test == Test.damping || _next.deviation ? 4 : 2;
     const gap = SizedBox(width: 10);
+    // Three fields side by side leave no room for the unit on a small screen.
+    final wide = MediaQuery.sizeOf(context).width >= MediaQuery.textScalerOf(context).scale(360);
+    final unit = _next.step > 0 && !wide ? '' : _next.unit;
     return Column(
       children: [
         const SizedBox(height: 6), // for the labels
@@ -300,17 +303,17 @@ class _CalibrationTestPageState extends State<CalibrationTestPage> {
             padding: const EdgeInsets.only(bottom: 12),
             child: Row(
               children: [
-                _field('Fréquence en X', 'Hz', _next.x, (v) => _next.copyWith(x: v)),
+                _field('X trouvé', 'Hz', _next.x, (v) => _next.copyWith(x: v)),
                 gap,
-                _field('Fréquence en Y', 'Hz', _next.y, (v) => _next.copyWith(y: v)),
+                _field('Y trouvé', 'Hz', _next.y, (v) => _next.copyWith(y: v)),
               ],
             ),
           ),
         Row(
           children: [
-            _field('De', _next.unit, _next.start, (v) => _next.copyWith(start: v), digits: digits),
+            _field('De', unit, _next.start, (v) => _next.copyWith(start: v), digits: digits),
             gap,
-            _field('À', _next.unit, _next.end, (v) => _next.copyWith(end: v), digits: digits),
+            _field('À', unit, _next.end, (v) => _next.copyWith(end: v), digits: digits),
             if (_test != Test.temperature && _next.step > 0) ...[
               gap,
               _field(
@@ -318,7 +321,7 @@ class _CalibrationTestPageState extends State<CalibrationTestPage> {
                   Test.vfa => 'Par étage',
                   _ => _next.drawn ? 'Par ligne' : 'Par mm',
                 },
-                _next.unit,
+                unit,
                 _next.step,
                 (v) => _next.copyWith(step: v),
                 digits: digits,

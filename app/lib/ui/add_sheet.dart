@@ -52,6 +52,7 @@ class AddSheet extends StatelessWidget {
         ),
         const SectionTitle('Formes simples'),
         const _Shapes(),
+        ..._ready(context),
       ],
     );
   }
@@ -61,8 +62,35 @@ class ShapesSheet extends StatelessWidget {
   const ShapesSheet({super.key});
 
   @override
-  Widget build(BuildContext context) => ListView(shrinkWrap: true, children: const [SectionTitle('Formes simples'), _Shapes()]);
+  Widget build(BuildContext context) => ListView(shrinkWrap: true, children: [const SectionTitle('Formes simples'), const _Shapes(), ..._ready(context)]);
 }
+
+/// The models that come with the app, and what they are good for.
+const _models = [
+  ('benchy', 'Benchy', 'Le petit bateau qui montre tout : ponts, surplombs, détails'),
+  ('cube', 'Cube ELEGOO', 'Dimensions, angles et arrondis'),
+  ('tolerance', 'Test de tolérance', 'Le jeu qu’il faut entre deux pièces qui s’emboîtent'),
+  ('fdm-test', 'Test complet', 'Celui d’Autodesk et Kickstarter, à noter point par point'),
+  ('strings', 'Test des fils', 'Des pointes fines : les fils se voient tout de suite'),
+  ('voron-cube', 'Cube Voron', 'Dimensions et finition des faces'),
+  ('cat', 'Petit chat', 'Court à imprimer, pour essayer un filament'),
+  ('bunny', 'Lapin de Stanford', 'Des formes rondes, pour juger la surface'),
+];
+
+List<Widget> _ready(BuildContext context) => [
+  const SectionTitle('Pièces d’essai'),
+  for (final (id, name, use) in _models)
+    ListTile(
+      title: Text(name),
+      subtitle: Text(use),
+      onTap: () {
+        final studio = context.readStudio;
+        Navigator.pop(context);
+        studio.addReady(id, name);
+      },
+    ),
+  const SizedBox(height: 12),
+];
 
 class _Shapes extends StatelessWidget {
   const _Shapes();

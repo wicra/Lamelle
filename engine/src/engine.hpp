@@ -33,6 +33,9 @@ struct UserError : std::runtime_error
     using std::runtime_error::runtime_error;
 };
 
+// Of the format of scripts/pack-calibration.py.
+indexed_triangle_set read_mesh(const std::string &path);
+
 /// The print profile in use, with the changes made to it.
 struct PrintSettings
 {
@@ -208,7 +211,7 @@ private:
     std::vector<ModelInstance *> instances_of(const json &args);
     std::vector<ModelObject *>   objects_of(const json &args);
     std::vector<ModelVolume *>   parts_of(const json &args);
-    Model          read_shapes(const std::string &path, json &notes);
+    Model          read_shapes(const std::string &path, json &notes); // of any kind of file
     // {path, name, settings: take those of the file, plate: which one of the file (-1: all), restore: the project of the last time}
     json           add_file(const json &args);
     void           set_layer_code(const json &args);

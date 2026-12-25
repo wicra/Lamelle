@@ -1655,6 +1655,45 @@ class Slicing(unittest.TestCase):
         self.assertTrue(scene["objects"][0]["volumes"][0]["supportPainted"])
         self.assertGreater(engine("slice")["filaments"][0]["support"], 0.1)
 
+    def test_settings_given_to_other_objects(self):
+        ids = [engine("shape.add", shape=s, size=10, name=s)["objects"][-1]["id"] for s in ("cube", "sphere", "cone")]
+        engine("extruder", objects=[ids[1]], extruder=1)
+        engine("object.config", object=ids[0], key="wall_loops", value=6)
+        engine("object.config", object=ids[0], key="enable_support", value=True)
+        engine("object.config", object=ids[1], key="sparse_infill_density", value="40%")
+        own = lambda scene: [{k: v for k, v in o["config"].items() if k != "extruder"} for o in scene["objects"]]
+        before = engine("scene")
+        self.assertEqual(own(before), [{"wall_loops": "6", "enable_support": "1"}, {"sparse_infill_density": "40%"}, {}])
+        scene = engine("object.settings", **{"from": ids[0], "objects": ids[1:]})
+        self.assertEqual(own(scene), [{"wall_loops": "6", "enable_support": "1"}] * 3)
+        self.assertEqual([o["extruder"] for o in scene["objects"]], [o["extruder"] for o in before["objects"]])
+        self.assertEqual(own(engine("undo")), own(before))
+        self.assertEqual(own(engine("object.settings", objects=ids)), [{}] * 3)
+        with self.assertRaises(EngineError):
+            engine("object.settings", objects=[12345])
+
+    def test_ready_models(self):
+        sizes = {"benchy": (60, 31, 48), "cube": None, "tolerance": (57.9, 14.4, 6.4), "fdm-test": (75, 70, 92), "cat": (28.5, 28.5, 35),
+                 "voron-cube": (30, 30, 30), "bunny": (120, 92.1, 118.4), "strings": None}
+        for name, size in sizes.items():
+            engine("clear")
+            scene = engine("model.add", ready=name, name="Test", settings=False)["scene"]
+            picture(f"ready-{name}")
+            low = min(i["min"][2] for o in scene["objects"] for i in o["instances"])
+            self.assertAlmostEqual(low, 0, delta=0.01, msg=name)
+            self.assertTrue(all(i["state"] == "inside" for o in scene["objects"] for i in o["instances"]), name)
+            if size:
+                item = scene["objects"][0]["instances"][0]
+                for axis in range(3):
+                    self.assertAlmostEqual(item["max"][axis] - item["min"][axis], size[axis], delta=0.11, msg=name)
+                self.assertEqual(scene["objects"][0]["name"], "Test")
+            self.assertEqual("min_width_top_surface" in scene["objects"][0]["config"], name == "strings", name)
+            if name in ("tolerance", "cat", "strings"):
+                engine("slice")
+        for name in ("../calibration/vfa", "", "nothing"):
+            with self.assertRaises(EngineError):
+                engine("model.add", ready=name)
+
     def test_filaments_of_different_temperatures(self):
         engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#112233"}, {"preset": "Elegoo PETG @EC2", "color": "#FFEEDD"}])
         engine("shape.add", shape="cube", size=10)

@@ -457,6 +457,33 @@ class ObjectPage extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => openPage<void>(context, OwnSettings(title: item.name, create: (s) => SettingsModel.object(s, item.id))),
             ),
+            if (_own(item.config) > 0) ...[
+              if (studio.scene.objects.length > 1)
+                ListTile(
+                  leading: const Icon(Icons.format_paint_outlined),
+                  title: const Text('Donner ces réglages aux autres'),
+                  subtitle: const Text('À tous les objets du plateau, à la place des leurs'),
+                  onTap: () async {
+                    final others = [...studio.scene.objects.where((o) => o.id != item.id)];
+                    if (!await studio.edit('object.settings', {
+                      'from': item.id,
+                      'objects': [for (final o in others) o.id],
+                    })) {
+                      return;
+                    }
+                    studio.notify(
+                      others.length > 1 ? '${others.length} objets ont maintenant ces réglages.' : '${others.single.name} a maintenant ces réglages.',
+                    );
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.settings_backup_restore),
+                title: const Text('Revenir aux réglages du plateau'),
+                onTap: () => studio.edit('object.settings', {
+                  'objects': [item.id],
+                }),
+              ),
+            ],
             ListTile(
               leading: const Icon(Icons.layers_outlined),
               title: const Text('Changer entre deux hauteurs'),
@@ -476,8 +503,10 @@ class ObjectPage extends StatelessWidget {
     );
   }
 
+  static int _own(Map<String, String> config) => config.keys.where((k) => k != 'extruder').length;
+
   static String _describe(Map<String, String> config) {
-    final own = config.keys.where((k) => k != 'extruder').length;
+    final own = _own(config);
     return own == 0 ? 'Comme le reste du plateau' : '$own réglage${own > 1 ? 's' : ''} modifié${own > 1 ? 's' : ''}';
   }
 }

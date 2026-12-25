@@ -50,7 +50,7 @@ void main() {
     await phone.until(() => phone.studio.scene.calibration?['kind'] == 'pressure');
     await phone.idle();
     await phone.tap('Résultat');
-    await phone.type('Hauteur mesurée', '14,7');
+    await phone.type('Hauteur', '14,7');
     await phone.shoot('95-pressure-result');
     await phone.tap(find.textContaining('sur 0,028'));
     await phone.idle();
@@ -106,7 +106,7 @@ void main() {
       await phone.idle();
     }
 
-    await open('Fréquence des vibrations');
+    await open('Vibrations');
     await phone.tap('Autres fréquences en Y');
     await phone.type('Y à', '80');
     await phone.shoot('101-frequency');
@@ -123,9 +123,9 @@ void main() {
     await phone.idle();
     await phone.back();
     await phone.tap('Résultat');
-    await phone.scrollTo(find.text('Hauteur en X'));
-    await phone.type('Hauteur en X', '30');
-    await phone.type('Hauteur en Y', '30');
+    await phone.scrollTo(find.text('En X'));
+    await phone.type('En X', '30');
+    await phone.type('En Y', '30');
     await phone.scrollTo(find.textContaining('sur X 62,5 Hz, Y 47,5 Hz'));
     await phone.shoot('103-frequency-result');
     await phone.tap(find.textContaining('sur X 62,5 Hz, Y 47,5 Hz'));
@@ -139,7 +139,7 @@ void main() {
     );
 
     // It goes on from there.
-    await open('Amortissement des vibrations');
+    await open('Amortissement');
     expect(find.text('62,5'), findsOneWidget);
     expect(find.text('47,5'), findsOneWidget);
     await phone.shoot('104-damping');
@@ -151,15 +151,15 @@ void main() {
       [62.5, 47.5],
     );
 
-    await open('Vitesse dans les angles');
+    await open('Angles');
     await phone.type('À', '30');
     expect(find.textContaining('risquent de se décaler'), findsOneWidget);
     await phone.tap('Tour en dents');
     await phone.shoot('105-cornering');
     await make('cornering');
     await phone.tap('Résultat');
-    await phone.scrollTo(find.text('Hauteur mesurée'));
-    await phone.type('Hauteur mesurée', '40');
+    await phone.scrollTo(find.text('Hauteur'));
+    await phone.type('Hauteur', '40');
     await phone.scrollTo(find.textContaining('sur 12,6 mm/s'));
     await phone.tap(find.textContaining('sur 12,6 mm/s'));
     await phone.idle();
@@ -170,9 +170,9 @@ void main() {
     await phone.shoot('106-vfa');
     await make('vfa');
     await phone.tap('Résultat');
-    await phone.scrollTo(find.text('Rides à partir de'));
-    await phone.type('Rides à partir de', '21');
-    await phone.type('Jusqu’à', '34');
+    await phone.scrollTo(find.text('Début'));
+    await phone.type('Début', '21');
+    await phone.type('Fin', '34');
     await phone.scrollTo(find.textContaining('Éviter de 70 à 110 mm/s'));
     await phone.shoot('107-vfa-result');
     await phone.tap(find.textContaining('Éviter de 70 à 110 mm/s'));

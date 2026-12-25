@@ -710,6 +710,16 @@ class Studio extends ChangeNotifier {
     await engine.call('view.frame');
   }
 
+  /// One of the models that come with the app.
+  Future<void> addReady(String id, String name) => run(() async {
+    final reply = await engine.call('model.add', {'ready': id, 'name': name, 'settings': false}) as Json;
+    if (projectName.isEmpty) projectName = name;
+    await adoptScene(reply['scene'] as Json);
+    await show(Stage.prepare);
+    await select({for (final o in scene.objects.where((o) => (reply['objects'] as List).contains(o.id))) o.instances.first.id});
+    await engine.call('view.frame');
+  });
+
   // ---- Test prints
 
   /// The last object made for this test: its result is read hours later.
