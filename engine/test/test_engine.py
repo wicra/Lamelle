@@ -492,6 +492,33 @@ class Plate(unittest.TestCase):
         with self.assertRaises(EngineError):
             engine("split.objects", object=self.add()["id"])
 
+    def test_scope_of_settings(self):
+        """What a setting applies to: the plate only, an object, or a part of it."""
+        scopes = {d["key"]: d.get("scope") for d in engine("definitions", type="print")}
+        self.assertEqual({key: scopes[key] for key in ("wall_loops", "layer_height", "enable_support", "travel_speed", "skirt_loops", "print_sequence")},
+                         {"wall_loops": "part", "layer_height": "object", "enable_support": "object", "travel_speed": None, "skirt_loops": None, "print_sequence": None})
+        self.assertFalse(any(d.get("scope") for d in engine("definitions", type="filament")))
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]["id"]
+        scene = engine("shape.add", object=item, shape="cube", type="modifier")
+        modifier = scene["objects"][0]["volumes"][-1]["id"]
+        for target, key in (({"object": item}, "skirt_loops"), ({"volume": modifier}, "enable_support"), ({"object": item}, "no_such_key")):
+            with self.assertRaises(EngineError):
+                engine("object.config", **target, key=key, value=1)
+        self.assertNotIn("skirt_loops", engine("scene")["objects"][0]["config"])  # nothing is left of a refusal
+
+    def test_settings_shown_for_an_object(self):
+        """The fields that a choice hides follow what the object itself asks for."""
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]["id"]
+        plate = engine("config", type="print")
+        self.assertIn("support_threshold_angle", plate["disabled"] + plate["hidden"])
+        engine("object.config", object=item, key="enable_support", value=True)
+        own = engine("config", type="print", object=item)
+        self.assertNotIn("support_threshold_angle", own["disabled"] + own["hidden"])
+        again = engine("config", type="print")
+        self.assertEqual((again["disabled"], again["hidden"]), (plate["disabled"], plate["hidden"]))
+        with self.assertRaises(EngineError):
+            engine("config", type="print", object=999999)
+
     def test_shapes_modifiers_and_object_settings(self):
         scene = engine("shape.add", shape="cylinder", size=25)
         item = scene["objects"][0]
@@ -3883,6 +3910,20 @@ class Ranges(unittest.TestCase):
         engine("config.set", type="print", values={"layer_height": 0.16})
         heights = self.layers()
         self.assertEqual(steps(1, 29), {0.16})
+
+    def test_one_way_to_vary_the_layers(self):
+        """Heights along the whole object and heights of a range: the last one asked for wins, and says so."""
+        self.put(10, 15)
+        engine("layers.adaptive", object=self.item)
+        scene = engine("object.config", object=self.item, range=0, key="layer_height", value=0.12)
+        self.assertEqual(scene["note"], "layers-lost")
+        self.assertIsNone(engine("object.config", object=self.item, range=0, key="wall_loops", value=4).get("note"))
+        scene = engine("layers.adaptive", object=self.item)
+        self.assertEqual(scene["note"], "heights-lost")
+        self.assertEqual(scene["objects"][0]["ranges"][0]["config"], {"wall_loops": "4"})  # only the height goes
+        self.assertIsNone(engine("layers.adaptive", object=self.item).get("note"))
+        self.assertEqual(engine("undo")["objects"][0]["ranges"][0]["config"], {"wall_loops": "4"})
+        self.assertEqual(engine("undo")["objects"][0]["ranges"][0]["config"], {"wall_loops": "4", "layer_height": "0.12"})
 
     def test_in_a_project(self):
         self.put(5, 10)

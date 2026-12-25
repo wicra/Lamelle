@@ -1157,17 +1157,21 @@ void Engine::register_model()
             object->layer_height_profile.clear();
             return;
         }
-        const DynamicPrintConfig config = full_config();
-        const auto               params = PrintObject::slicing_parameters(config, *object, 0.f, Vec3d(1., 1., 1.));
-        std::vector<double>      profile = layer_height_profile_adaptive(params, *object, float(a.value("quality", 0.5)));
-        const int                smooth  = a.value("smooth", 5);
-        if (smooth > 0) profile = smooth_height_profile(profile, params, HeightProfileSmoothingParams(unsigned(smooth), false));
-        object->layer_height_profile.set(std::move(profile));
-        for (auto &[range, own] : object->layer_config_ranges)
+        // The desktop expects a height in every range, and follows it. Here a range may have other settings only, and these layers replace its height.
+        t_layer_config_ranges ranges;
+        ranges.swap(object->layer_config_ranges);
+        for (auto &[range, own] : ranges)
             if (own.has("layer_height")) {
                 own.erase("layer_height");
                 m_note = "heights-lost";
             }
+        const DynamicPrintConfig config  = full_config();
+        const auto               params  = PrintObject::slicing_parameters(config, *object, 0.f, Vec3d(1., 1., 1.));
+        std::vector<double>      profile = layer_height_profile_adaptive(params, *object, float(a.value("quality", 0.5)));
+        const int                smooth  = a.value("smooth", 5);
+        if (smooth > 0) profile = smooth_height_profile(profile, params, HeightProfileSmoothingParams(unsigned(smooth), false));
+        object->layer_height_profile.set(std::move(profile));
+        object->layer_config_ranges.swap(ranges);
     });
 
     m_methods["tower.move"] = edit("Move tower", [this](const json &a) { shown().tower = {a.at("x").get<double>(), a.at("y").get<double>()}; }, ONLY_PLATES);
