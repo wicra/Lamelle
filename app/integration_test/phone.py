@@ -66,11 +66,18 @@ def tap(text, then, exact=False, seconds=120):
     raise SystemExit(f"« {text} » did not lead to « {then} ». On the screen: {[label for label, _ in seen]}")
 
 
+def button(seen, *names):
+    """Where one of these buttons of Android is: they are in capitals on some phones."""
+    return next((centre for label, centre in seen if label.lower() in names), None)
+
+
 def allow(seen):
     """Asked by Android the first time the app works for long, over whatever is on the screen."""
     if any("to send you notifications" in label for label, _ in seen):
-        touch(dict(seen)["Allow"])
-        print("Notifications are allowed.", flush=True)
+        found = button(seen, "allow")
+        if found:
+            touch(found)
+            print("Notifications are allowed.", flush=True)
 
 
 def process():

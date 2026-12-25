@@ -11,7 +11,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from phone import APP, adb, process, screen, start, tap, touch, wait
+from phone import APP, adb, button, process, screen, start, tap, touch, wait
 
 FILE = pathlib.Path(sys.argv[1]).read_bytes()
 FOLDER = f"/data/data/{APP}/files"
@@ -46,8 +46,13 @@ def replaced(since, by=None, seconds=150):
     while time.time() < end:
         if installed() != since:
             return
-        if by and time.time() - last > 40:
-            found = dict(screen()).get(by)
+        seen = screen()
+        asked = button(seen, "update", "install") if any("update this app" in label.lower() for label, _ in seen) else None
+        if asked:
+            print("Android asked to confirm.", flush=True)
+            touch(asked)
+        elif by and time.time() - last > 40:
+            found = dict(seen).get(by)
             if found:
                 print("touched", by, flush=True)
                 touch(found)
