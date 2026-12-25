@@ -16,7 +16,7 @@
 - Des filaments faits pour des températures différentes, comme le PLA et le PETG, s'impriment ensemble si vous le voulez : l'app prévient du risque et demande.
 
 **Un aperçu net, même en mouvement**
-- L'aperçu des couches garde ses détails pendant qu'on le tourne : plus de rayures ni de trous. Les traits trop petits pour être vus sont reliés, au lieu de sauter des couches.
+- Pendant qu'on le tourne, l'aperçu des couches ressemble à celui qu'on voit à l'arrêt. Avant, il sautait des couches, ce qui faisait des rayures et des trous ; maintenant, il relie d'abord les traits trop petits pour être vus.
 - Il prend aussi moins de mémoire.
 
 **Plus rapide à l'ouverture**
