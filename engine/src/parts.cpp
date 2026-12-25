@@ -144,6 +144,7 @@ void become(ModelObject &object, TriangleMesh mesh, const std::vector<std::optio
     const ModelVolume *like = nullptr;
     for (const ModelVolume *volume : object.volumes)
         if (volume->is_model_part() && like == nullptr) like = volume;
+    if (like == nullptr) throw UserError(tr("Unable to perform boolean operation on selected parts"));
     ModelVolume *made = object.add_volume(std::move(mesh));
     made->name        = object.name;
     made->config.assign_config(like->config);
@@ -250,6 +251,7 @@ void Engine::combine(const json &a)
     if (both) made->restore_painting(painting_of(*second, Transform3d::Identity()), true);
     remove_part(*object, first);
     if (!keep) remove_part(*object, second);
+    if (object->parts_count() == 0) throw UserError(tr("Deleting the last solid part is not allowed.")); // a modifier took it
     object->sort_volumes(true);
     m_added_volume = made->id().id;
     settle(*object);

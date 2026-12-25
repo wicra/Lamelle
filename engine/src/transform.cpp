@@ -172,7 +172,7 @@ void Engine::register_transform()
         for (ModelInstance *instance : instances_of(a)) {
             const Vec3d  size  = instance->get_object()->instance_bounding_box(*instance).size();
             const double ratio = bed.cwiseQuotient(size).minCoeff();
-            instance->set_scaling_factor(instance->get_scaling_factor() * ratio);
+            instance->set_transformation(Geometry::Transformation(with_linear(instance->get_matrix(), instance->get_matrix().linear() * ratio)));
             settle(*instance);
             const Vec3d center = instance->get_object()->instance_bounding_box(*instance).center();
             Vec3d       offset = instance->get_offset();

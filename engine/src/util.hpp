@@ -11,6 +11,8 @@ bool                    of_part(const std::string &key);
 bool                    of_object(const std::string &key);
 // transform.cpp
 bool                    square_to_plate(const Matrix3d &world);
+// How much each axis of a shape was stretched. That of the core is wrong for a shape that was mirrored, then turned.
+inline Vec3d own_scale(const Matrix3d &matrix) { return matrix.colwise().norm(); }
 bool                    round_on_plate(const TriangleMesh &mesh, const Matrix3d &world);
 // parts.cpp
 const char             *volume_type(ModelVolumeType type);

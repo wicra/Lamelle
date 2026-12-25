@@ -492,6 +492,28 @@ class Plate(unittest.TestCase):
         with self.assertRaises(EngineError):
             engine("split.objects", object=self.add()["id"])
 
+    def test_mirrored_then_turned(self):
+        """The core takes such a shape for one without thickness."""
+        for mirror in range(3):
+            for turn in ([1, 0, 0], [0, 1, 0], [0, 0, 1]):
+                with self.subTest(mirror=mirror, turn=turn):
+                    reset()
+                    item = engine("shape.add", shape="cube", size=[40, 30, 20])["objects"][0]["instances"][0]["id"]
+                    engine("mirror", instances=[item], axis=mirror)
+                    before = engine("rotate", instances=[item], axis=turn, angle=90)["objects"][0]["instances"][0]
+                    self.assertEqual([round(v, 4) for v in before["scale"]], [1, 1, 1])
+                    after = engine("fit", instances=[item])["objects"][0]["instances"][0]
+                    size = lambda box: [box["max"][i] - box["min"][i] for i in range(3)]
+                    ratios = [a / b for a, b in zip(size(after), size(before))]
+                    self.assertGreater(min(ratios), 5)
+                    self.assertAlmostEqual(min(ratios), max(ratios), places=3)
+
+    def test_nothing_is_too_small_to_have_a_place(self):
+        item = engine("shape.add", shape="cube", size=20)["objects"][0]["instances"][0]["id"]
+        for _ in range(3): engine("scale", instances=[item], by=[0.001] * 3)
+        self.assertEqual(len(engine("shape.add", shape="cube", size=20)["objects"]), 2)
+        self.assertEqual(len(engine("arrange")["objects"]), 2)
+
     def test_scope_of_settings(self):
         """What a setting applies to: the plate only, an object, or a part of it."""
         scopes = {d["key"]: d.get("scope") for d in engine("definitions", type="print")}
@@ -3505,6 +3527,19 @@ class Parts(unittest.TestCase):
         scene = engine("boolean", operation="union", volume=first, **{"with": far["id"]})
         self.assertAlmostEqual(self.cubic_mm(), 9000, delta=1)
         self.assertEqual(len(scene["objects"][0]["volumes"]), 1)
+
+    def test_the_last_solid_part_stays(self):
+        """An object without any cannot be printed, nor worked on. Whatever would take it is refused, and changes nothing."""
+        solid = self.item["volumes"][0]["id"]
+        modifier = self.part(kind="modifier", delta=[10, 0, 0])["id"]
+        before = engine("scene")["objects"]
+        for method, arguments in (("boolean", {"operation": "union", "volume": modifier, "with": solid}), ("boolean", {"operation": "difference", "volume": modifier, "with": solid}),
+                                  ("delete", {"volume": solid}), ("volume.type", {"volume": solid, "type": "negative"})):
+            with self.subTest(method=method), self.assertRaisesRegex(EngineError, "solid|solide"):
+                engine(method, **arguments)
+            self.assertEqual(engine("scene")["objects"], before)
+        engine("boolean", operation="difference", volume=modifier, keep=True, **{"with": solid})  # it is still there
+        self.assertEqual(len(engine("fuse", object=self.item["id"])["objects"]), 1)
 
     def test_with_shapes_in_several_pieces(self):
         """Two bars drilled at once."""

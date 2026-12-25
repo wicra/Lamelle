@@ -25,6 +25,9 @@
 **Corrigé**
 - La barre de peinture tient à l'écran avec de grandes lettres, et ses tailles se tapent au clavier.
 - Ouvrir un G-code avec le téléphone couché, ou sur un petit écran, pouvait afficher une erreur à la place des couches.
+- Une pièce mise en miroir puis tournée d'un quart de tour s'aplatissait avec « Ajuster au plateau », et son échelle affichait 0 %.
+- « Fusionner les parties » fermait l'app quand un modificateur avait absorbé la dernière partie pleine de l'objet.
+- Ajouter une pièce fermait l'app quand une autre, sur le plateau, était devenue trop petite pour avoir un contour.
 - « Couches variables » fermait l'app quand l'objet avait une tranche de hauteur réglée sans hauteur de couche à elle.
 
 ## 0.11.0

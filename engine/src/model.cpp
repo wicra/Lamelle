@@ -134,7 +134,7 @@ json Engine::scene()
                                {"extruder", volume->extruder_id()},
                                {"min", to_json(box.min)}, // on the plate, in the first copy of the object
                                {"max", to_json(box.max)},
-                               {"scale", to_json(volume->get_scaling_factor())},
+                               {"scale", to_json(own_scale(volume->get_matrix().linear()))},
                                {"square", square_to_plate(world.linear())},
                                {"round", round_on_plate(volume->mesh(), world.linear())},
                                {"triangles", volume->mesh().facets_count()},
@@ -154,8 +154,7 @@ json Engine::scene()
             instances.push_back({{"id", instance->id().id},
                                  {"offset", to_json(instance->get_offset())},
                                  {"rotation", {degrees(rotation.x()), degrees(rotation.y()), degrees(rotation.z())}},
-                                 {"scale", to_json(instance->get_scaling_factor())},
-                                 {"mirror", to_json(instance->get_mirror())},
+                                 {"scale", to_json(own_scale(instance->get_matrix().linear()))},
                                  {"min", to_json(box.min)},
                                  {"max", to_json(box.max)},
                                  {"square", square_to_plate(instance->get_matrix().linear())},
@@ -438,6 +437,11 @@ std::vector<ModelInstance *> Engine::place(const std::vector<ModelInstance *> &m
     const DynamicPrintConfig config = full_config();
     auto                     shape  = [&](ModelInstance *instance) {
         Polygon outline = Geometry::convex_hull(get_instance_arrange_poly(instance, config).transformed_poly().contour.points);
+        if (outline.points.size() < 3) { // too thin or too small to have one
+            const Vec3d center = instance->get_object()->instance_bounding_box(*instance).center();
+            const Point at     = scaled(Vec2d(center.x(), center.y())), corner(scaled(0.05), scaled(0.05));
+            return BoundingBox(at - corner, at + corner).polygon();
+        }
         outline.douglas_peucker(scaled<double>(0.02));
         return outline;
     };
