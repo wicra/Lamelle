@@ -123,7 +123,7 @@ class PrinterSheet extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Advice(
-              serious: false,
+              kind: AdviceKind.note,
               text: 'Reliez votre imprimante pour lancer et suivre vos impressions d’ici.',
               action: 'Relier',
               onAction: () => open(const AddPrinterPage()),

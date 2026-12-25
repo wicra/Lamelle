@@ -189,43 +189,60 @@ class _FadedRowState extends State<FadedRow> {
 
 /// Something to know about the plate, with what can be done about it.
 class Advice extends StatelessWidget {
-  const Advice({super.key, required this.text, this.action, this.onAction, this.serious = true});
+  const Advice({
+    super.key,
+    required this.text,
+    this.action,
+    this.onAction,
+    this.onClose,
+    this.kind = AdviceKind.warning,
+    this.margin = const EdgeInsets.only(bottom: 10),
+  });
 
   final String text;
   final String? action;
-  final VoidCallback? onAction;
-  final bool serious;
+  final VoidCallback? onAction, onClose;
+  final AdviceKind kind;
+  final EdgeInsets margin;
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 10),
-    padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-    constraints: const BoxConstraints(minHeight: 48),
-    decoration: BoxDecoration(
-      color: serious ? context.colors.errorContainer.withValues(alpha: .45) : context.colors.surfaceContainer,
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Row(
-      children: [
-        Icon(serious ? Icons.warning_amber_rounded : Icons.info_outline, size: 20, color: serious ? context.colors.error : context.colors.onSurfaceVariant),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, height: 1.3)),
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final (icon, color, back) = switch (kind) {
+      AdviceKind.warning => (Icons.warning_amber_rounded, colors.error, colors.errorContainer.withValues(alpha: .45)),
+      AdviceKind.note => (Icons.info_outline, colors.onSurfaceVariant, colors.surfaceContainer),
+      AdviceKind.idea => (Icons.auto_awesome, colors.onPrimaryContainer, colors.primaryContainer),
+    };
+    return Container(
+      margin: margin,
+      padding: EdgeInsets.fromLTRB(12, 4, onClose == null ? 4 : 0, 4),
+      constraints: const BoxConstraints(minHeight: 48),
+      decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, height: 1.3)),
+            ),
           ),
-        ),
-        if (action != null)
-          TextButton(
-            onPressed: onAction,
-            child: Text(action!, style: const TextStyle(fontWeight: FontWeight.w700)),
-          )
-        else
-          const SizedBox(width: 8),
-      ],
-    ),
-  );
+          if (action != null)
+            TextButton(
+              onPressed: onAction,
+              child: Text(action!, style: const TextStyle(fontWeight: FontWeight.w700)),
+            )
+          else
+            const SizedBox(width: 8),
+          if (onClose != null) IconButton(tooltip: 'Fermer le conseil', onPressed: onClose, icon: const Icon(Icons.close, size: 18)),
+        ],
+      ),
+    );
+  }
 }
+
+enum AdviceKind { warning, note, idea }
 
 /// A filament: its colour and number.
 class FilamentDot extends StatelessWidget {

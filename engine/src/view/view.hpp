@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -77,6 +78,8 @@ public:
         std::vector<Volume>       volumes;
         std::map<PaintKey, Paint> paint;
         std::vector<ColorRGBA>    palette;
+        // Drawn with them, in the coordinates of the plate.
+        std::vector<std::pair<std::shared_ptr<const indexed_triangle_set>, ColorRGBA>> extra;
     };
 
     View();
@@ -93,6 +96,8 @@ public:
     ThumbnailData thumbnail(int width, int height, const Shot *shot = nullptr);
     // The scene as it is now, for thumbnails made later.
     Shot capture();
+    // Another scene, that only thumbnails will show. What it shares with the one on the screen is not computed again.
+    Shot prepare(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette);
 
     // ---- content
     void set_bed(const BuildVolume &volume, const std::string &model_file, const std::string &texture_file);
@@ -147,6 +152,10 @@ public:
     bool ray(double x, double y, Vec3d &origin, Vec3d &direction);
     bool project(const Vec3d &point, Vec2d &pixel);
     Camera camera();
+    // For a mesh of the scene: where a ray first meets it, in units of its direction, and the facet. Nothing when it misses.
+    // Everything is in the coordinates of the mesh.
+    using Ray = std::function<std::optional<std::pair<double, int>>(const Vec3d &from, const Vec3d &along)>;
+    Ray ray_to(const TriangleMesh *mesh);
 
 private:
     using Job = std::function<void(Renderer &)>;

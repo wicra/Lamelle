@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -30,10 +31,18 @@ struct UserError : std::runtime_error
     using std::runtime_error::runtime_error;
 };
 
+/// The print profile in use, with the changes made to it.
+struct PrintSettings
+{
+    std::string        printer, preset;
+    DynamicPrintConfig config;
+};
+
 struct Snapshot
 {
-    std::string name;
-    Model       model;
+    std::string                  name;
+    Model                        model;
+    std::optional<PrintSettings> settings; // for the edits that also change them
 };
 
 struct SliceResult
@@ -66,6 +75,7 @@ private:
     void                          register_model();
     void                          register_paint();
     void                          register_slicing();
+    void                          register_advisor();
     void                          register_preview();
 
     // ---- presets (presets.cpp)
@@ -83,12 +93,18 @@ private:
     void              update_flush_volumes();
     void              after_printer_change();
     DynamicPrintConfig full_config() const;
+    PrintSettings     print_settings() const;
+    void              set_print_settings(const PrintSettings &settings);
 
     // ---- model (model.cpp)
     json           scene();
+    std::vector<SceneVolume> scene_volumes() const;
+    std::vector<ColorRGBA>   palette() const;
     void           sync_view();
-    void           take_snapshot(const std::string &name);
-    void           restore(const Snapshot &snapshot);
+    // Records what the plate was before an edit.
+    void           remember(Snapshot before);
+    // Goes back, and leaves in the other list how to come here again.
+    json           step(std::vector<Snapshot> &from, std::vector<Snapshot> &to);
     ModelObject   *object_by_id(size_t id);
     ModelInstance *instance_by_id(size_t id);
     ModelVolume   *volume_by_id(size_t id);
@@ -102,14 +118,39 @@ private:
     void           update_volume_states();
     json           object_config_state(ModelConfig &config);
     ModelConfig   &config_target(const json &args);
+    void           set_own_option(ModelConfig &target, const std::string &key, const json &value);
     void           save_project(const std::string &path);
 
     void           put_text(const json &args); // text.cpp
     size_t         m_added_volume = 0;
 
     // ---- slicing (slicing.cpp)
+    // One at work: tells the progress, can be cancelled, and keeps what the print engine has to say.
+    struct Run
+    {
+        Run(Engine &engine, Print &print);
+        ~Run();
+        // Gives the plate to the print engine. Refuses what cannot be printed.
+        void apply(const Model &model, const DynamicPrintConfig &config);
+        // The rest of the engine stays usable meanwhile: the job must not touch the plate.
+        void work(std::unique_lock<std::recursive_mutex> &lock, const std::function<void()> &job);
+        bool asks_for_supports();
+        void forget_warnings();
+        json notes();
+
+        Engine                                             &engine;
+        Print                                              &print;
+        std::mutex                                          mutex; // warnings may come from several threads
+        std::set<std::tuple<int, std::string, std::string>> warnings; // level, text, what the app can do about it
+    };
     json slice();
-    json summarize(const Print &print, SliceResult &result, json warnings);
+    static json summarize(const SliceResult &result, json warnings);
+
+    // ---- the best way to print an object (advisor.cpp)
+    json postures(const json &args);
+    void apply_plan(const json &plan);
+    json try_plan(const json &plan);
+    int  m_trials = 0;
 
     // ---- calibration prints (calibration.cpp)
     struct Calibration
@@ -150,6 +191,7 @@ private:
 
     std::unique_ptr<Print>        m_print;
     std::shared_ptr<SliceResult>  m_result;
+    Print                        *m_running = nullptr; // the one at work, under m_status_mutex
     std::atomic<bool>             m_slicing{false};
     std::atomic<int>              m_percent{-1};
     mutable std::mutex            m_status_mutex;

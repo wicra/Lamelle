@@ -196,14 +196,19 @@ json Engine::scene()
             {"redo", m_redo.empty() ? json(nullptr) : json(m_redo.back().name)}};
 }
 
-void Engine::sync_view()
+std::vector<ColorRGBA> Engine::palette() const
 {
-    std::vector<ColorRGBA> palette;
+    std::vector<ColorRGBA> colors;
     for (const std::string &text : m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values) {
         ColorRGBA color;
         decode_color(text, color);
-        palette.push_back(color);
+        colors.push_back(color);
     }
+    return colors;
+}
+
+std::vector<SceneVolume> Engine::scene_volumes() const
+{
     std::vector<SceneVolume> volumes;
     for (const ModelObject *object : m_model.objects)
         for (const ModelInstance *instance : object->instances)
@@ -226,7 +231,12 @@ void Engine::sync_view()
                 }
                 volumes.push_back(std::move(item));
             }
-    view.set_scene(std::move(volumes), std::move(palette));
+    return volumes;
+}
+
+void Engine::sync_view()
+{
+    view.set_scene(scene_volumes(), palette());
 
     place_tower_inside();
     const Tower tower = prime_tower();
@@ -234,17 +244,28 @@ void Engine::sync_view()
                         Geometry::translation_transform(Vec3d(tower.x, tower.y, 0.)) * Geometry::rotation_transform(radians(tower.rotation) * Vec3d::UnitZ()));
 }
 
-void Engine::take_snapshot(const std::string &name)
+void Engine::remember(Snapshot before)
 {
-    m_undo.push_back({name, m_model});
+    m_undo.push_back(std::move(before));
     if (m_undo.size() > MAX_UNDO) m_undo.erase(m_undo.begin());
     m_redo.clear();
 }
 
-void Engine::restore(const Snapshot &snapshot)
+json Engine::step(std::vector<Snapshot> &from, std::vector<Snapshot> &to)
 {
-    m_model = snapshot.model;
-    sync_view();
+    bool settings = false;
+    if (!from.empty()) {
+        Snapshot next = std::move(from.back());
+        from.pop_back();
+        settings = next.settings.has_value();
+        to.push_back({next.name, m_model, settings ? std::optional<PrintSettings>(print_settings()) : std::nullopt});
+        m_model = std::move(next.model);
+        if (settings) set_print_settings(*next.settings);
+        sync_view();
+    }
+    json result = scene();
+    if (settings) result["presets"] = true;
+    return result;
 }
 
 // ---- Loading and placing -----------------------------------------------------------------------
@@ -540,6 +561,23 @@ ModelConfig &Engine::config_target(const json &args)
     return object_by_id(args.at("object").get<size_t>())->config;
 }
 
+// A setting of one object or part. Null: back to the one of the plate.
+void Engine::set_own_option(ModelConfig &target, const std::string &key, const json &value)
+{
+    if (value.is_null()) {
+        target.erase(key);
+        return;
+    }
+    DynamicPrintConfig config = target.get();
+    if (!config.has(key)) {
+        const ConfigOption *global = m_presets->prints.get_edited_preset().config.option(key);
+        if (global == nullptr) throw UserError("Unknown option: " + key);
+        config.set_key_value(key, global->clone());
+    }
+    assign_option(config, key, value);
+    target.assign_config(std::move(config));
+}
+
 void Engine::save_project(const std::string &path)
 {
     DynamicPrintConfig config = m_presets->full_config_secure();
@@ -570,20 +608,20 @@ void Engine::save_project(const std::string &path)
 void Engine::register_model()
 {
     // Runs an edit, records it for undo, refreshes the view and returns the new scene.
-    auto edit = [this](const char *name, std::function<void(const json &)> action) {
-        return [this, name, action](const json &args) {
-            const Snapshot before{name, m_model};
+    auto edit = [this](const char *name, std::function<void(const json &)> action, bool settings = false) {
+        return [this, name, action, settings](const json &args) {
+            Snapshot before{name, m_model, settings ? std::optional<PrintSettings>(print_settings()) : std::nullopt};
             m_note.clear();
             try {
                 action(args);
             } catch (...) {
                 m_model = before.model;
+                if (settings) set_print_settings(*before.settings);
                 throw;
             }
-            m_undo.push_back(before);
-            if (m_undo.size() > MAX_UNDO) m_undo.erase(m_undo.begin());
-            m_redo.clear();
+            remember(std::move(before));
             json result = scene();
+            if (settings) result["presets"] = true;
             if (!m_note.empty()) result["note"] = m_note;
             sync_view();
             return result;
@@ -596,7 +634,7 @@ void Engine::register_model()
 
     m_methods["scene"] = [this](const json &) { return scene(); };
     m_methods["model.add"] = [this](const json &args) {
-        const Snapshot before{"Import", m_model};
+        Snapshot before{"Import", m_model, std::nullopt};
         json           result;
         try {
             result = add_file(args.at("path"), args.value("name", std::string()), args.value("settings", true), args.value("plate", -1));
@@ -604,8 +642,7 @@ void Engine::register_model()
             m_model = before.model;
             throw;
         }
-        m_undo.push_back(before);
-        m_redo.clear();
+        remember(std::move(before));
         result["scene"] = scene();
         sync_view();
         return result;
@@ -943,22 +980,9 @@ void Engine::register_model()
     });
 
     // Settings of one object or part. {object|volume, key, value (null: back to the plate's)}
-    m_methods["object.config"] = edit("Object settings", [this](const json &a) {
-        ModelConfig      &target = config_target(a);
-        const std::string key    = a.at("key");
-        if (a.at("value").is_null()) {
-            target.erase(key);
-            return;
-        }
-        DynamicPrintConfig config = target.get();
-        if (!config.has(key)) {
-            const ConfigOption *global = m_presets->prints.get_edited_preset().config.option(key);
-            if (global == nullptr) throw UserError("Unknown option: " + key);
-            config.set_key_value(key, global->clone());
-        }
-        assign_option(config, key, a["value"]);
-        target.assign_config(std::move(config));
-    });
+    m_methods["object.config"] = edit("Object settings", [this](const json &a) { set_own_option(config_target(a), a.at("key"), a.at("value")); });
+    // What the assistant proposed, see advisor.cpp.
+    m_methods["advice.apply"] = edit("Best settings", [this](const json &a) { apply_plan(a); }, true);
     m_methods["layers.adaptive"] = edit("Variable layer height", [this](const json &a) {
         ModelObject *object = object_by_id(a.at("object").get<size_t>());
         if (a.value("off", false)) {
@@ -980,24 +1004,8 @@ void Engine::register_model()
         return scene();
     };
 
-    m_methods["undo"] = [this](const json &) {
-        if (!m_undo.empty()) {
-            Snapshot last = std::move(m_undo.back());
-            m_undo.pop_back();
-            m_redo.push_back({last.name, m_model});
-            restore(last);
-        }
-        return scene();
-    };
-    m_methods["redo"] = [this](const json &) {
-        if (!m_redo.empty()) {
-            Snapshot next = std::move(m_redo.back());
-            m_redo.pop_back();
-            m_undo.push_back({next.name, m_model});
-            restore(next);
-        }
-        return scene();
-    };
+    m_methods["undo"] = [this](const json &) { return step(m_undo, m_redo); };
+    m_methods["redo"] = [this](const json &) { return step(m_redo, m_undo); };
 
     m_methods["project.save"] = [this](const json &a) {
         save_project(a.at("path"));

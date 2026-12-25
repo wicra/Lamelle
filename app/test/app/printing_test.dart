@@ -26,7 +26,7 @@ void main() {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
     await phone.add('Cube');
-    await phone.tap(Icons.close);
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
     await phone.tap(find.byTooltip('Ajouter un filament'));
     await studio.edit('object.config', {'object': studio.scene.objects.single.id, 'key': 'sparse_infill_filament_id', 'value': 2});
     await phone.tap('Découper');
@@ -130,7 +130,7 @@ void main() {
     await phone.back();
 
     await phone.add('Cube');
-    await phone.tap(Icons.close);
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
     await phone.tap('Découper');
     home.values.addAll({'sensor.current_status': 'printing', 'sensor.percent_complete': '68.0', 'sensor.ticks_remaining': '184.6'});
     await phone.tap('Imprimer');
@@ -178,7 +178,7 @@ void main() {
   testWidgets('shares the plate and tells who made what', (tester) async {
     final phone = await Phone.ready(tester, folder);
     await phone.add('Anneau');
-    await phone.tap(Icons.close);
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
     for (final (action, end) in [('Partager en 3MF', '.3mf'), ('Partager en STL', '.stl')]) {
       await phone.tap(Icons.more_vert);
       await phone.tap(action);

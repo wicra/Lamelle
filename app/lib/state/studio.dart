@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart' show WidgetsBinding;
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../platform.dart';
+import 'advisor.dart';
 import 'calibration.dart';
 import 'printers.dart';
 import 'watch.dart';
@@ -119,6 +120,16 @@ class Studio extends ChangeNotifier {
 
   /// What the printer of the user is doing.
   late final PrinterWatch watch = PrinterWatch(this);
+
+  /// Compares better ways to print the plate.
+  late final Advisor advisor = Advisor(this);
+
+  /// What could be better in the objects just added. Said until the user answers, or slices.
+  ({String text, bool gain})? hint;
+  void dropHint() {
+    hint = null;
+    notifyListeners();
+  }
 
   int _running = 0;
   bool get busy => _running > 0;
@@ -233,11 +244,12 @@ class Studio extends ChangeNotifier {
   /// Keeps the plate and the settings for the next start.
   Future<void> remember() async {
     if (firstRun && printers.isNotEmpty && !_chosen) return;
-    if (slicing) return _saving;
-    return _save();
+    // The engine would only answer once it is done, and all was saved just before.
+    if (slicing || advisor.running) return _saving;
+    return saveNow();
   }
 
-  Future<void> _save() {
+  Future<void> saveNow() {
     return _saving ??= () async {
       try {
         prefs['session'] = await engine.call('session');
@@ -283,6 +295,7 @@ class Studio extends ChangeNotifier {
   Future<bool> edit(String method, [Json arguments = const {}]) async {
     final done = await run(() async {
       final reply = await engine.call(method, arguments) as Json;
+      if (reply['presets'] == true) presets = Presets(await engine.call('presets') as Json);
       _adoptScene(reply);
       if (reply['note'] case final String note) notify(note);
       return true;
@@ -296,6 +309,7 @@ class Studio extends ChangeNotifier {
     _plateChanged = true;
     final kept = selection.where((id) => scene.instance(id) != null).toSet();
     if (kept.length != selection.length) unawaited(select(kept));
+    if (scene.isEmpty) hint = null;
     if (selection.isEmpty && tool != Tool.paint) unawaited(_setTool(Tool.none));
     notifyListeners();
   }
@@ -354,6 +368,7 @@ class Studio extends ChangeNotifier {
 
   Future<void> addFiles(List<PickedFile> files) => run(() async {
     final added = <int>[];
+    var decided = false;
     for (final file in files) {
       final empty = scene.isEmpty;
       final Json reply;
@@ -377,6 +392,7 @@ class Studio extends ChangeNotifier {
       }
       if (reply['settings'] == true) {
         presets = Presets(await engine.call('presets') as Json);
+        decided = true;
         notify('Les réglages du fichier ont été repris.');
       }
     }
@@ -387,7 +403,21 @@ class Studio extends ChangeNotifier {
         if (added.contains(o.id)) o.instances.first.id,
     });
     await engine.call('view.frame');
+    await _lookAt(added.take(20).toList(), decided: decided);
   });
+
+  /// Would the objects just added be better otherwise?
+  Future<void> _lookAt(List<int> objects, {required bool decided}) async {
+    final config = ConfigValues(await engine.call('config', {'type': 'print'}) as Json);
+    final look = firstLook([
+      for (final id in objects)
+        [
+          for (final p in await engine.call('advice', {'object': id}) as List) Posture(p as Json),
+        ],
+    ], supportsOn: config.text('enable_support') == '1');
+    // The author of a project already thought about it.
+    hint = look.gain || !decided ? look : null;
+  }
 
   Future<void> addShape(String shape, String name) async {
     if (!await edit('shape.add', {'shape': shape, 'name': name, 'size': 20})) return;
@@ -657,11 +687,12 @@ class Studio extends ChangeNotifier {
       return false;
     }
     slicing = true;
+    hint = null;
     percent = 0;
     step = '';
     notifyListeners();
     if (painting != null) await endPainting();
-    await _save();
+    await saveNow();
     var told = -1;
     final since = DateTime.now();
     final timer = Timer.periodic(const Duration(milliseconds: 120), (_) {
@@ -703,6 +734,7 @@ class Studio extends ChangeNotifier {
   @override
   void dispose() {
     watch.dispose();
+    advisor.dispose();
     _notices.close();
     super.dispose();
   }

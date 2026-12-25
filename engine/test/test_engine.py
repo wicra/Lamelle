@@ -595,6 +595,163 @@ class Slicing(unittest.TestCase):
         self.assertGreater(result["filamentChanges"], 0)
 
 
+class Advisor(unittest.TestCase):
+    """The assistant: which side down, and what it costs."""
+
+    def setUp(self):
+        reset()
+
+    def add(self, path=TSHAPE):
+        reply = engine("model.add", path=str(path), name=pathlib.Path(path).name)
+        return reply["objects"][0]
+
+    def test_postures(self):
+        # A T standing on its foot: it needs supports, unless it lies on its side or upside down.
+        postures = engine("advice", object=self.add())
+        first, best = postures[0], postures[1]
+        self.assertEqual(first["up"], [0, 0, 1])
+        self.assertGreater(first["hanging"], 100)
+        self.assertGreater(first["support"], 1)
+        self.assertEqual(best["hanging"], 0)
+        self.assertLess(best["height"], first["height"])
+        self.assertLess(best["cost"], first["cost"])
+        self.assertEqual([p["cost"] for p in postures[1:]], sorted(p["cost"] for p in postures[1:]))
+        self.assertTrue(all(p["contact"] > 0 for p in postures))
+
+    def test_equal_postures_are_not_repeated(self):
+        self.assertEqual(len(engine("advice", object=self.add(CUBE))), 1)
+
+    def test_postures_follow_the_plate(self):
+        object = self.add()
+        best = engine("advice", object=object)[1]
+        engine("advice.apply", turns=[{"object": object, "up": best["up"]}])
+        now = engine("advice", object=object)[0]
+        for key in ("height", "contact", "hanging"):
+            self.assertAlmostEqual(now[key], best[key], delta=max(1, best[key] * 0.03), msg=key)
+
+    def test_closed_holes_need_no_support(self):
+        # A small hole closes by itself, a large opening does not.
+        def bridge(width, height):
+            path = f"{work}/bridge-{width}-{height}.stl"
+            right = 20 + width
+            write_stl(path, box_triangles(0, 0, 0, 10, 20, height) + box_triangles(right - 10, 0, 0, right, 20, height) + box_triangles(0, 0, height, right, 20, height + 8))
+            engine("clear")
+            return engine("advice.try", turns=[{"object": self.add(path), "up": [0, 0, 1]}])
+
+        self.assertTrue(bridge(40, 30)["needed"])
+        self.assertFalse(bridge(1, 30)["needed"])
+
+    def test_try_changes_nothing(self):
+        object = self.add()
+        engine("config.set", type="print", values={"wall_loops": 4})
+        before, presets, values = engine("scene"), engine("presets"), engine("config", type="print")
+        up = engine("advice", object=object)[1]["up"]
+        reply = engine("advice.try", turns=[{"object": object, "up": up}], preset="0.28mm Extra Draft @Elegoo C2 0.4 nozzle", values={"wall_loops": 2})
+        self.assertEqual(engine("scene"), before)
+        self.assertEqual(engine("presets"), presets)
+        self.assertEqual(engine("config", type="print"), values)
+        self.assertEqual(before["undo"], engine("scene")["undo"])
+        self.assertGreater(reply["time"], 60)
+        self.assertGreater(reply["grams"], 1)
+        with open(reply["picture"], "rb") as file:
+            self.assertEqual(file.read(4), b"\x89PNG")
+
+    def test_supports_only_when_needed(self):
+        object = self.add()
+        upright = engine("advice.try")
+        self.assertTrue(upright["needed"])
+        self.assertGreater(upright["supports"], 0.5)
+        lying = engine("advice.try", turns=[{"object": object, "up": engine("advice", object=object)[1]["up"]}])
+        self.assertFalse(lying["needed"])
+        self.assertEqual(lying["supports"], 0)
+        self.assertLess(lying["time"], upright["time"])
+        self.assertLess(lying["grams"], upright["grams"])
+
+    def test_an_edge_needs_supports(self):
+        # A cube on its corner has nothing on the plate.
+        object = self.add(CUBE)
+        reply = engine("advice.try", turns=[{"object": object, "up": [1, 1, 1]}])
+        self.assertTrue(reply["needed"])
+
+    def test_applied_as_it_was_tried(self):
+        object = self.add()
+        plan = {
+            "turns": [{"object": object, "up": engine("advice", object=object)[1]["up"]}],
+            "preset": "0.28mm Extra Draft @Elegoo C2 0.4 nozzle",
+            "values": {"wall_loops": 3},
+        }
+        tried = engine("advice.try", **plan)
+        plan["values"]["enable_support"] = tried["needed"]
+        reply = engine("advice.apply", **plan)
+        self.assertTrue(reply["presets"])
+        self.assertTrue(engine("presets")["print"]["preset"].startswith("0.28mm"))
+        result = engine("slice")
+        self.assertAlmostEqual(result["time"], tried["time"], delta=1)
+        self.assertAlmostEqual(result["grams"], tried["grams"], places=3)
+
+        # One step back: the object and the settings.
+        reply = engine("undo")
+        self.assertTrue(reply["presets"])
+        self.assertTrue(engine("presets")["print"]["preset"].startswith("0.20mm"))
+        self.assertFalse(engine("presets")["print"]["dirty"])
+        self.assertAlmostEqual(reply["objects"][0]["instances"][0]["max"][2], 38, places=2)
+        reply = engine("redo")
+        self.assertTrue(engine("presets")["print"]["preset"].startswith("0.28mm"))
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "3")
+        self.assertLess(reply["objects"][0]["instances"][0]["max"][2], 30)
+
+    def test_one_object_among_others(self):
+        self.add(CUBE)
+        object = self.add()
+        plate = engine("advice.try")
+        alone = engine("advice.try", objects=[object], values={"sparse_infill_density": "50%"})
+        self.assertLess(alone["time"], plate["time"])
+        reply = engine("advice.apply", objects=[object], values={"sparse_infill_density": "50%", "enable_support": True})
+        changed = [o for o in reply["objects"] if o["id"] == object][0]
+        self.assertEqual(changed["config"]["sparse_infill_density"], "50%")
+        self.assertEqual(engine("config", type="print")["values"]["enable_support"], "0")
+        self.assertFalse(engine("presets")["print"]["dirty"])
+
+    def test_copies_turn_together(self):
+        object = self.add()
+        scene = engine("duplicate", objects=[object], copies=2)
+        engine("rotate", instances=[scene["objects"][0]["instances"][1]["id"]], axis=[0, 0, 1], angle=37)
+        scene = engine("advice.apply", turns=[{"object": object, "up": [0, 0, -1]}])
+        Plate.assert_inside(self, scene)
+        plate = engine("advice.try")
+        self.assertFalse(plate["needed"])
+
+    def test_refusals(self):
+        self.add(CUBE)
+        for plan in ({"preset": "nothing like it"}, {"objects": [424242]}, {"values": {"no_such_option": 1}}, {"values": {"wall_loops": -4}}):
+            with self.subTest(plan):
+                before = engine("scene"), engine("presets"), engine("config", type="print")
+                for method in ("advice.try", "advice.apply"):
+                    with self.assertRaises(EngineError):
+                        engine(method, **plan)
+                    self.assertEqual((engine("scene"), engine("presets"), engine("config", type="print")), before)
+
+    def test_cancel(self):
+        engine("shape.add", shape="sphere", size=120)
+        problems = []
+
+        def run():
+            try:
+                engine("advice.try", values={"layer_height": 0.08})
+            except EngineError as error:
+                problems.append(str(error))
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        while engine.progress()[0] < 5 and thread.is_alive():
+            time.sleep(0.02)
+        engine.cancel()
+        thread.join(20)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(problems, ["canceled"])
+        self.assertGreater(engine("advice.try")["time"], 60)
+
+
 class Step(unittest.TestCase):
     """The drawings of the CAD software, here a plate of 30 × 20 × 4 mm with a peg of 5 mm around and 16 mm high."""
 

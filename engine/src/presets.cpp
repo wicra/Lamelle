@@ -515,6 +515,23 @@ void Engine::restore_session(const json &state)
     }
 }
 
+PrintSettings Engine::print_settings() const
+{
+    return {m_presets->printers.get_selected_preset_name(), m_presets->prints.get_selected_preset_name(), m_presets->prints.get_edited_preset().config};
+}
+
+void Engine::set_print_settings(const PrintSettings &settings)
+{
+    // Those of another printer, or of a profile deleted since, would not fit.
+    if (m_presets->printers.get_selected_preset_name() != settings.printer || m_presets->prints.find_preset(settings.preset, false) == nullptr) return;
+    if (m_presets->prints.get_selected_preset_name() != settings.preset) {
+        m_presets->prints.select_preset_by_name(settings.preset, true);
+        m_presets->update_compatible(PresetSelectCompatibleType::Never);
+    }
+    m_presets->prints.get_edited_preset().config = settings.config;
+    m_presets->prints.update_dirty();
+}
+
 void Engine::register_presets()
 {
     m_methods["session"]         = [this](const json &) { return session_state(); };

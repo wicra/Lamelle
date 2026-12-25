@@ -183,7 +183,43 @@ bool View::read(int width, int height, uint8_t *rgba)
 View::Shot View::capture()
 {
     std::lock_guard<std::mutex> lock(m_state_mutex);
-    return {m_volumes, m_paint, m_palette};
+    return {m_volumes, m_paint, m_palette, {}};
+}
+
+View::Shot View::prepare(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette)
+{
+    const Shot                                          old = capture();
+    std::map<std::pair<size_t, size_t>, const Volume *> known;
+    for (const Volume &volume : old.volumes) known[{volume.source.instance_id, volume.source.volume_id}] = &volume;
+
+    Shot shot;
+    shot.palette = std::move(palette);
+    for (SceneVolume &source : volumes) {
+        Volume     item;
+        const auto before = known.find({source.instance_id, source.volume_id});
+        if (before != known.end() && before->second->source.mesh == source.mesh && before->second->source.world.isApprox(source.world, 1e-12))
+            item.box = before->second->box;
+        else
+            item.box = source.mesh->transformed_bounding_box(source.world);
+
+        for (int kind = 0; kind < 4; ++kind) {
+            const PaintSource &from = source.paint[kind];
+            const PaintKey     key{source.volume_id, kind};
+            if (from.facets == nullptr || from.facets->empty() || shot.paint.count(key) != 0) continue;
+            const auto cached = old.paint.find(key);
+            if (cached != old.paint.end() && cached->second.timestamp == from.timestamp)
+                shot.paint[key] = cached->second;
+            else {
+                auto meshes = std::make_shared<PaintMeshes>();
+                from.facets->get_facets(*from.volume, *meshes);
+                shot.paint[key] = {from.timestamp, meshes};
+            }
+        }
+        source.paint = {}; // points into the model, must not outlive this call
+        item.source  = std::move(source);
+        shot.volumes.push_back(std::move(item));
+    }
+    return shot;
 }
 
 // Same angle and framing as the desktop: seen from the front right corner, on a transparent background.
@@ -219,6 +255,16 @@ ThumbnailData View::thumbnail(int width, int height, const Shot *given)
             item.color = color_of(shot.palette, state == 0 ? source.extruder : int(state));
             frame.opaque.push_back(item);
         }
+    }
+    for (const auto &[mesh, color] : shot.extra) {
+        if (mesh->indices.empty()) continue;
+        box.merge(Slic3r::bounding_box(*mesh));
+        Frame::Item item;
+        item.key   = mesh;
+        item.mesh  = mesh.get();
+        item.model = Matrix4f::Identity();
+        item.color = color;
+        frame.opaque.push_back(item);
     }
     ThumbnailData data;
     if (!box.defined) return data;
@@ -262,64 +308,31 @@ void View::set_bed(const BuildVolume &volume, const std::string &model_file, con
 
 void View::set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette)
 {
-    std::map<PaintKey, Paint>                                old_paint;
-    std::vector<Volume>                                      old_volumes;
-    std::map<const TriangleMesh *, std::shared_ptr<RayMesh>> old_rays;
+    std::map<const TriangleMesh *, std::shared_ptr<RayMesh>> old_rays, rays;
     {
         std::lock_guard<std::mutex> lock(m_state_mutex);
-        old_paint   = m_paint;
-        old_volumes = m_volumes;
-        old_rays    = m_ray_meshes;
+        old_rays = m_ray_meshes;
     }
-    // Only what changed is recomputed, without blocking the drawing thread.
-    std::map<std::pair<size_t, size_t>, const Volume *> known;
-    for (const Volume &volume : old_volumes) known[{volume.source.instance_id, volume.source.volume_id}] = &volume;
-
-    std::vector<Volume>                                      list;
-    std::map<PaintKey, Paint>                                paint;
-    std::map<const TriangleMesh *, std::shared_ptr<RayMesh>> rays;
-    for (SceneVolume &source : volumes) {
-        Volume     item;
-        const auto before = known.find({source.instance_id, source.volume_id});
-        if (before != known.end() && before->second->source.mesh == source.mesh && before->second->source.world.isApprox(source.world, 1e-12))
-            item.box = before->second->box;
-        else
-            item.box = source.mesh->transformed_bounding_box(source.world);
-
-        for (int kind = 0; kind < 4; ++kind) {
-            const PaintSource &from = source.paint[kind];
-            const PaintKey     key{source.volume_id, kind};
-            if (from.facets == nullptr || from.facets->empty() || paint.count(key) != 0) continue;
-            const auto cached = old_paint.find(key);
-            if (cached != old_paint.end() && cached->second.timestamp == from.timestamp)
-                paint[key] = cached->second;
-            else {
-                auto meshes = std::make_shared<PaintMeshes>();
-                from.facets->get_facets(*from.volume, *meshes);
-                paint[key] = {from.timestamp, meshes};
-            }
+    // Only what changed is computed, without blocking the drawing thread.
+    Shot next = prepare(std::move(volumes), std::move(palette));
+    for (const Volume &volume : next.volumes) {
+        const auto &mesh = volume.source.mesh;
+        auto       &ray  = rays[mesh.get()];
+        if (ray) continue;
+        const auto cached = old_rays.find(mesh.get());
+        if (cached != old_rays.end()) ray = cached->second;
+        else {
+            ray       = std::make_shared<RayMesh>();
+            ray->mesh = mesh;
+            ray->tree = AABBTreeIndirect::build_aabb_tree_over_indexed_triangle_set(mesh->its.vertices, mesh->its.indices);
         }
-        source.paint = {}; // points into the model, must not outlive this call
-
-        auto &ray = rays[source.mesh.get()];
-        if (!ray) {
-            const auto cached = old_rays.find(source.mesh.get());
-            if (cached != old_rays.end()) ray = cached->second;
-            else {
-                ray       = std::make_shared<RayMesh>();
-                ray->mesh = source.mesh;
-                ray->tree = AABBTreeIndirect::build_aabb_tree_over_indexed_triangle_set(source.mesh->its.vertices, source.mesh->its.indices);
-            }
-        }
-        item.source = std::move(source);
-        list.push_back(std::move(item));
     }
     {
         std::lock_guard<std::mutex> lock(m_state_mutex);
-        m_volumes    = std::move(list);
-        m_paint      = std::move(paint);
+        m_volumes    = std::move(next.volumes);
+        m_paint      = std::move(next.paint);
+        m_palette    = std::move(next.palette);
         m_ray_meshes = std::move(rays);
-        m_palette    = std::move(palette);
         m_live_paint.clear();
         m_drag = Vec3d::Zero();
         for (auto it = m_selection.begin(); it != m_selection.end();)
@@ -793,6 +806,19 @@ bool View::project(const Vec3d &point, Vec2d &pixel)
 {
     std::lock_guard<std::mutex> lock(m_state_mutex);
     return current_camera().project(point, pixel);
+}
+
+View::Ray View::ray_to(const TriangleMesh *mesh)
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    const auto                  found = m_ray_meshes.find(mesh);
+    if (found == m_ray_meshes.end()) return {};
+    return [ray = found->second](const Vec3d &from, const Vec3d &along) -> std::optional<std::pair<double, int>> {
+        igl::Hit<float> hit;
+        const auto     &its = ray->mesh->its;
+        if (!AABBTreeIndirect::intersect_ray_first_hit(its.vertices, its.indices, ray->tree, from, along, hit)) return std::nullopt;
+        return std::make_pair(double(hit.t), hit.id);
+    };
 }
 
 bool View::pick(double x, double y, Pick &out)

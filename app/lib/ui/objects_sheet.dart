@@ -32,6 +32,14 @@ class ObjectsSheet extends StatelessWidget {
                   },
                   child: const Text('Tout sélectionner'),
                 ),
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.pop(context);
+                  studio.edit('arrange', {'rotate': false});
+                },
+                icon: const Icon(Icons.grid_view, size: 18),
+                label: const Text('Disposer'),
+              ),
             ],
           ),
         ),

@@ -1,0 +1,545 @@
+// The best way to print an object: which side down, and what each choice costs.
+// The geometry finds the postures worth a try, then real slicings compare them.
+#include "util.hpp"
+
+#include <chrono>
+
+#include <boost/filesystem.hpp>
+#include <tbb/parallel_for.h>
+
+#include "libslic3r/ClipperUtils.hpp"
+#include "libslic3r/Geometry.hpp"
+#include "libslic3r/Layer.hpp"
+#include "libslic3r/MinAreaBoundingBox.hpp"
+#include "libslic3r/Tesselate.hpp"
+
+namespace fs = boost::filesystem;
+
+namespace sc {
+namespace {
+// In mm, or mm².
+constexpr double FIRST_LAYER   = 0.25; // what is this close to the plate rests on it
+constexpr double TOO_LOW       = 0.8;  // no support fits under an overhang this low, and it prints well without
+constexpr double SMALL_CEILING = 8.;   // the top of a hole this low closes by itself
+constexpr double HANGING       = 60.;  // an object with more than this hanging needs supports
+constexpr double EDGE          = 2.;   // on less than this, it stands on an edge or a corner
+constexpr size_t SAMPLES       = 12000;
+const ColorRGBA  SUPPORT_COLOR(0.36f, 0.80f, 0.47f, 1.f);
+
+struct Side
+{
+    Vec3f  normal;
+    double area;
+};
+
+// The flat sides, or nearly so, the largest first. Each one with the normal of its largest triangle: an average would
+// not lie flat on the plate.
+class Sides
+{
+public:
+    void add(const Vec3f &normal, double area)
+    {
+        const std::array<int, 3> key{int(std::lround(normal.x() * 60.f)), int(std::lround(normal.y() * 60.f)), int(std::lround(normal.z() * 60.f))};
+        auto                    &side = m_sides[key];
+        side.area += area;
+        if (area > side.largest) {
+            side.largest = area;
+            side.normal  = normal;
+        }
+    }
+
+    std::vector<Side> largest(size_t count) const
+    {
+        std::vector<Side> list;
+        for (const auto &[key, side] : m_sides) list.push_back({side.normal, side.area});
+        std::stable_sort(list.begin(), list.end(), [](const Side &a, const Side &b) { return a.area > b.area; });
+        if (list.size() > count) list.resize(count);
+        return list;
+    }
+
+private:
+    struct Known
+    {
+        Vec3f  normal  = Vec3f::Zero();
+        double largest = 0., area = 0.;
+    };
+    std::map<std::array<int, 3>, Known> m_sides;
+};
+
+struct Posture
+{
+    Vec3d  up      = Vec3d::UnitZ();
+    double height  = 0., width = 0., depth = 0.;
+    double contact = 0.; // on the plate
+    double base    = 0.; // the smallest width of what is on the plate
+    double hanging = 0.; // seen from below, without the ceilings that close by themselves
+    double support = 0.; // the space below, down to the plate or the object
+    double scars   = 0.; // the supports that would stand on the object itself
+    double shallow = 0.; // gentle slopes, where the layers show
+    bool   fits    = true;
+    double cost    = 0.; // see weigh()
+    double risk    = 0.;
+
+    bool needs_supports() const { return hanging > HANGING || contact < EDGE; }
+
+    bool same_as(const Posture &other) const
+    {
+        auto close = [](double a, double b, double least) { return std::abs(a - b) <= std::max(least, std::max(a, b) * 0.04); };
+        return close(height, other.height, 0.1) && close(contact, other.contact, 2.) && close(hanging, other.hanging, 4.) && close(support, other.support, 40.) &&
+               close(shallow, other.shallow, 20.);
+    }
+};
+
+// The solid parts of an object, turned and scaled as they are on the plate.
+class Shape
+{
+public:
+    Shape(const ModelObject &object, const ModelInstance &instance, View &view)
+    {
+        double total = 0.;
+        for (const ModelVolume *volume : object.volumes) {
+            if (!volume->is_model_part()) continue;
+            const Transform3d           world = instance.get_matrix_no_offset() * volume->get_matrix();
+            const indexed_triangle_set &its   = volume->mesh().its;
+            m_parts.push_back({view.ray_to(volume->mesh_ptr().get()), world.inverse(), &its});
+            const int   first  = int(m_points.size());
+            const float inside = world.linear().determinant() < 0. ? -1.f : 1.f;
+            for (const stl_vertex &p : its.vertices) m_points.push_back((world * p.cast<double>()).cast<float>());
+            for (const stl_triangle_vertex_indices &corners : its.indices) {
+                const Vec3i32 at     = corners + Vec3i32(first, first, first);
+                const Vec3f   across = (m_points[at.y()] - m_points[at.x()]).cross(m_points[at.z()] - m_points[at.x()]) * inside;
+                const float   length = across.norm();
+                if (!(length > 1e-9f)) continue;
+                m_facets.push_back({across / length, length / 2.f, at});
+                total += length / 2.f;
+            }
+        }
+        // Points spread evenly over the surface: large triangles get several, small ones share.
+        m_sample_area = std::max(1e-6, total / double(SAMPLES));
+        double   due  = m_sample_area / 2.;
+        uint32_t n    = 0;
+        for (const Facet &facet : m_facets)
+            for (due += facet.area; due >= m_sample_area; due -= m_sample_area) {
+                // A sequence without gaps nor heaps, folded into the triangle.
+                ++n;
+                float a = std::fmod(0.7548776662f * float(n % 1000003), 1.f), b = std::fmod(0.5698402910f * float(n % 1000003), 1.f);
+                if (a + b > 1.f) { a = 1.f - a; b = 1.f - b; }
+                const Vec3f &p = m_points[facet.corners.x()], &q = m_points[facet.corners.y()], &r = m_points[facet.corners.z()];
+                m_samples.push_back({p + (q - p) * a + (r - p) * b, facet.normal});
+            }
+    }
+
+    // The directions worth pointing up, the present one first.
+    std::vector<Vec3d> directions()
+    {
+        const indexed_triangle_set hull = its_convex_hull(m_points);
+        if (!hull.vertices.empty()) m_outline = hull.vertices;
+
+        std::vector<Vec3d> list{Vec3d::UnitZ()};
+        auto add = [&list](const Vec3d &up) {
+            if (std::none_of(list.begin(), list.end(), [&](const Vec3d &known) { return known.dot(up) > 0.9998; })) list.push_back(up);
+        };
+        Sides own, outer;
+        for (const Facet &facet : m_facets) own.add(facet.normal, facet.area);
+        for (const stl_triangle_vertex_indices &corners : hull.indices) {
+            const Vec3f across = (hull.vertices[corners.y()] - hull.vertices[corners.x()]).cross(hull.vertices[corners.z()] - hull.vertices[corners.x()]);
+            if (across.norm() > 1e-6f) outer.add(across.normalized(), across.norm() / 2.f);
+        }
+        for (const Side &side : outer.largest(16)) add(-side.normal.cast<double>().normalized());
+        for (const Side &side : own.largest(10)) add(-side.normal.cast<double>().normalized());
+        for (int x = -1; x <= 1; ++x)
+            for (int y = -1; y <= 1; ++y)
+                for (int z = -1; z <= 1; ++z)
+                    if (const int count = std::abs(x) + std::abs(y) + std::abs(z); count == 1 || count == 2) add(Vec3d(x, y, z).normalized());
+        return list;
+    }
+
+    // threshold: the steepest overhang that needs a support, in degrees from the horizontal.
+    Posture measure(const Vec3d &direction, double threshold) const
+    {
+        Posture posture;
+        posture.up     = direction;
+        const Vec3f up = direction.cast<float>();
+        float       low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest();
+        for (const Vec3f &p : m_outline.empty() ? m_points : m_outline) {
+            const float z = p.dot(up);
+            low  = std::min(low, z);
+            high = std::max(high, z);
+        }
+        posture.height = double(high) - double(low);
+
+        // Seen from above.
+        const Matrix3f flat = Eigen::Quaternionf().setFromTwoVectors(up, Vec3f::UnitZ()).toRotationMatrix();
+        auto           seen = [&flat](const Vec3f &p) { const Vec3f q = flat * p; return Point::new_scale(q.x(), q.y()); };
+        auto           box  = [](const Points &points) {
+            if (points.size() < 3) return Vec2d(0., 0.);
+            const MinAreaBoundigBox around(points);
+            const double            a = unscaled(double(around.width())), b = unscaled(double(around.height()));
+            return Vec2d(std::max(a, b), std::min(a, b));
+        };
+        Points outline;
+        for (const Vec3f &p : m_outline.empty() ? m_points : m_outline) outline.push_back(seen(p));
+        const Vec2d size = box(outline);
+        posture.width    = size.x();
+        posture.depth    = size.y();
+
+        Points      resting;
+        const float near_plate = low + float(FIRST_LAYER);
+        for (const Facet &facet : m_facets) {
+            const float facing = facet.normal.dot(up);
+            if (facing > 0.9703f && facing < 0.9997f) posture.shallow += facet.area; // from 1.4 to 14 degrees, as the desktop
+            if (facing > -0.9f) continue;
+            const Vec3f &p = m_points[facet.corners.x()], &q = m_points[facet.corners.y()], &r = m_points[facet.corners.z()];
+            if (std::max({p.dot(up), q.dot(up), r.dot(up)}) > near_plate) continue;
+            posture.contact -= double(facet.area) * facing;
+            for (const Vec3f &corner : {p, q, r}) resting.push_back(seen(corner));
+        }
+        posture.base = box(resting).y();
+
+        const float steep = -float(std::cos(radians(threshold)));
+        const Vec3d down  = -direction;
+        for (const Sample &sample : m_samples) {
+            const float facing = sample.normal.dot(up);
+            if (facing > steep) continue;
+            const double above = double(sample.at.dot(up)) - low;
+            if (above < TOO_LOW) continue;
+            const auto [gap, on_object] = space_below(sample.at.cast<double>(), down, above);
+            if (gap < 0.3 || (on_object && gap < SMALL_CEILING)) continue;
+            const double area = m_sample_area * -facing;
+            posture.hanging += area;
+            posture.support += area * gap;
+            if (on_object) posture.scars += area;
+        }
+        return posture;
+    }
+
+private:
+    struct Part
+    {
+        View::Ray                   ray;
+        Transform3d                 to_mesh;
+        const indexed_triangle_set *its;
+    };
+    struct Facet
+    {
+        Vec3f   normal; // outwards
+        float   area;
+        Vec3i32 corners;
+    };
+    struct Sample
+    {
+        Vec3f at, normal;
+    };
+
+    // Down to the object itself, or to the plate. Nothing at all inside of another part.
+    std::pair<double, bool> space_below(const Vec3d &at, const Vec3d &down, double above) const
+    {
+        const Vec3d from = at + down * 0.01;
+        double      gap  = above;
+        bool        on_object = false;
+        for (const Part &part : m_parts) {
+            if (!part.ray) continue;
+            const Vec3d along = part.to_mesh.linear() * down;
+            const auto  hit   = part.ray(part.to_mesh * from, along);
+            if (!hit) continue;
+            if (its_face_normal(*part.its, hit->second).cast<double>().dot(along) > 0.) return {0., true};
+            if (hit->first < gap) {
+                gap       = hit->first;
+                on_object = true;
+            }
+        }
+        return {gap, on_object};
+    }
+
+    std::vector<Part>   m_parts;
+    std::vector<Vec3f>  m_points, m_outline;
+    std::vector<Facet>  m_facets;
+    std::vector<Sample> m_samples;
+    double              m_sample_area = 1.;
+};
+
+// In minutes, more or less: printing the supports then taking them off, the layers, the marks left, and the risk to fall.
+void weigh(Posture &posture, double layer_height)
+{
+    const double supports = posture.support * 0.12 / 480. + posture.hanging * 0.01 + posture.scars * 0.01;
+    const double layers   = posture.height / layer_height * 0.04;
+    // The larger the object, the more it needs to hold on; and nothing tall stands well on a narrow base.
+    const double enough   = std::clamp(posture.width * posture.depth * 0.03, 25., 250.);
+    const double grip     = std::clamp((enough - posture.contact) / enough, 0., 1.) * 12.;
+    const double balance  = std::clamp(posture.height / std::max(1., posture.base) - 4., 0., 14.) * 2.;
+    posture.risk          = grip + balance;
+    posture.cost          = supports + layers + posture.shallow * 0.002 + posture.risk;
+}
+
+double overhang_threshold(const ModelObject &object, const DynamicPrintConfig &config)
+{
+    const ConfigOption *own   = object.config.option("support_threshold_angle");
+    const int           angle = own == nullptr ? config.opt_int("support_threshold_angle") : own->getInt();
+    return angle > 0 ? std::min(angle, 80) : 30.;
+}
+
+// Turns an object around until this direction points up, with its sides along those of the plate.
+void stand(ModelInstance &instance, const Vec3d &up)
+{
+    auto turn = [&instance](const Eigen::Quaterniond &by) {
+        const auto &placed = instance.get_transformation();
+        instance.set_transformation(Geometry::Transformation(placed.get_offset_matrix() * Transform3d(by) * placed.get_matrix_no_offset()));
+    };
+    turn(Eigen::Quaterniond().setFromTwoVectors(up, Vec3d::UnitZ()));
+    const Polygon outline = instance.get_object()->convex_hull_2d(instance.get_matrix());
+    if (outline.points.size() >= 3)
+        if (const double angle = std::remainder(MinAreaBoundigBox(outline, MinAreaBoundigBox::pcConvex).angle_to_X(), PI / 2.); std::abs(angle) > radians(0.5))
+            turn(Eigen::Quaterniond(Eigen::AngleAxisd(angle, Vec3d::UnitZ())));
+    instance.get_object()->invalidate_bounding_box();
+    instance.get_object()->ensure_on_bed();
+}
+
+// The supports of a sliced plate as blocks, for a picture.
+indexed_triangle_set support_blocks(const Print &print)
+{
+    indexed_triangle_set mesh;
+    for (const PrintObject *object : print.objects()) {
+        const auto  &layers = object->support_layers();
+        const size_t every  = layers.size() / 70 + 1;
+        for (size_t i = 0; i < layers.size(); i += every) {
+            const float low = float(layers[i]->bottom_z()), high = float(layers[std::min(i + every, layers.size()) - 1]->print_z);
+            for (const PrintInstance &instance : object->instances())
+                for (ExPolygon island : expolygons_simplify(layers[i]->support_islands, scale_(0.15))) {
+                    island.translate(instance.shift);
+                    for (const Polygon &ring : to_polygons(island)) {
+                        const int first = int(mesh.vertices.size()), count = int(ring.points.size());
+                        for (const Point &p : ring.points)
+                            for (const float z : {low, high}) mesh.vertices.emplace_back(unscaled<float>(p.x()), unscaled<float>(p.y()), z);
+                        for (int k = 0; k < count; ++k) {
+                            const int a = first + 2 * k, b = first + 2 * ((k + 1) % count);
+                            mesh.indices.emplace_back(a, b, b + 1);
+                            mesh.indices.emplace_back(a, b + 1, a + 1);
+                        }
+                    }
+                    const std::vector<Vec2f> top = triangulate_expolygon_2f(island, NORMALS_UP);
+                    for (size_t k = 0; k + 2 < top.size(); k += 3) {
+                        const int first = int(mesh.vertices.size());
+                        for (size_t c = 0; c < 3; ++c) mesh.vertices.emplace_back(top[k + c].x(), top[k + c].y(), high);
+                        mesh.indices.emplace_back(first, first + 1, first + 2);
+                    }
+                }
+        }
+    }
+    return mesh;
+}
+} // namespace
+
+// {object} -> the present posture first, then those worth a try, the most promising first.
+json Engine::postures(const json &args)
+{
+    const ModelObject &object = *object_by_id(args.at("object").get<size_t>());
+    if (object.instances.empty()) throw UserError("Object without a place on the plate");
+    const DynamicPrintConfig &config    = m_presets->prints.get_edited_preset().config;
+    const double              threshold = overhang_threshold(object, config), layer_height = std::max(0.05, config.opt_float("layer_height"));
+    const Vec3d               room      = m_volume.bounding_volume().size();
+
+    Shape                    shape(object, *object.instances.front(), view);
+    const std::vector<Vec3d> directions = shape.directions();
+    std::vector<Posture>     all(directions.size());
+    tbb::parallel_for(size_t(0), directions.size(), [&](size_t i) {
+        Posture posture = shape.measure(directions[i], threshold);
+        posture.fits    = posture.width <= std::max(room.x(), room.y()) && posture.depth <= std::min(room.x(), room.y()) && posture.height <= room.z();
+        weigh(posture, layer_height);
+        all[i] = posture;
+    });
+
+    std::vector<Posture> kept{all.front()};
+    const bool           stands = std::any_of(all.begin(), all.end(), [](const Posture &posture) { return posture.contact >= EDGE; });
+    std::stable_sort(all.begin() + 1, all.end(), [](const Posture &a, const Posture &b) { return a.cost < b.cost; });
+    for (size_t i = 1; i < all.size() && kept.size() < 9; ++i) {
+        const Posture &posture = all[i];
+        if (!posture.fits || (stands && posture.contact < EDGE)) continue;
+        // Symmetrical objects have many equal postures.
+        if (std::none_of(kept.begin(), kept.end(), [&](const Posture &known) { return known.same_as(posture); })) kept.push_back(posture);
+    }
+
+    json list = json::array();
+    for (const Posture &posture : kept)
+        list.push_back({{"up", to_json(posture.up)}, {"height", posture.height}, {"width", posture.width}, {"depth", posture.depth}, {"contact", posture.contact},
+                        {"base", posture.base}, {"hanging", posture.hanging}, {"support", posture.support / 1000.}, {"scars", posture.scars},
+                        {"shallow", posture.shallow}, {"fits", posture.fits}, {"needed", posture.needs_supports()}, {"risk", posture.risk}, {"cost", posture.cost}});
+    return list;
+}
+
+// {turns?: [{object, up}], preset?, values?: {key: value}, objects?: [ids]}
+// With objects, the values are for these ones only. Without, they go in the settings of the plate.
+void Engine::apply_plan(const json &plan)
+{
+    if (plan.contains("objects") && objects_of(plan).empty()) throw UserError("Unknown object");
+    std::set<const ModelInstance *> turned;
+    for (const json &item : plan.value("turns", json::array())) {
+        ModelObject &object = *object_by_id(item.at("object").get<size_t>());
+        const Vec3d  up     = to_vec3(item.at("up")).normalized();
+        // The same side of every copy goes down, however each one is turned.
+        const Vec3d  side   = object.instances.front()->get_matrix_no_offset().linear().transpose() * up;
+        for (ModelInstance *instance : object.instances) {
+            stand(*instance, (instance->get_matrix_no_offset().linear().inverse().transpose() * side).normalized());
+            turned.insert(instance);
+        }
+        object.layer_height_profile.clear(); // was made for the other posture
+    }
+    if (plan.contains("preset")) {
+        const std::string name = plan["preset"];
+        if (m_presets->prints.find_preset(name, false) == nullptr) throw UserError("Unknown print settings: " + name);
+        if (m_presets->prints.get_selected_preset_name() != name) {
+            m_presets->prints.select_preset_by_name(name, true);
+            m_presets->update_compatible(PresetSelectCompatibleType::Never);
+        }
+    }
+    if (const json values = plan.value("values", json::object()); !values.empty()) {
+        if (plan.contains("objects")) {
+            for (ModelObject *object : objects_of(plan))
+                for (const auto &[key, value] : values.items()) set_own_option(object->config, key, value);
+        } else {
+            if (values.contains("enable_support"))
+                for (ModelObject *object : m_model.objects) object->config.erase("enable_support");
+            // Yes to what the desktop would ask: these settings go together.
+            set_options({{"type", "print"}, {"values", values}, {"answers", {true, true, true}}});
+        }
+    }
+    if (turned.empty()) return;
+
+    update_volume_states();
+    bool crowded = false;
+    for (const ModelInstance *instance : turned) {
+        const BoundingBoxf3 box = instance->get_object()->instance_bounding_box(*instance);
+        crowded |= instance->print_volume_state != ModelInstancePVS_Inside;
+        for (const ModelInstance *other : instances_of(json::object())) crowded |= other != instance && box.intersects(other->get_object()->instance_bounding_box(*other));
+    }
+    if (crowded) arrange(false, 0.);
+}
+
+// Slices what a plan would give, apart from the plate, which does not change. With supports only if the object needs them.
+json Engine::try_plan(const json &plan)
+{
+    if (m_slicing) throw UserError(tr("Slicing"));
+    end_paint(true);
+    const auto since = std::chrono::steady_clock::now();
+
+    Model              model;
+    DynamicPrintConfig config;
+    View::Shot         shot;
+    Calib_Params       test;
+    std::set<size_t>   decided; // the user already painted the supports of these objects
+    bool               hanging = false;
+    Vec3d              size    = Vec3d::Zero();
+    {
+        struct Borrowed // the plate and the settings, given back whatever happens
+        {
+            Engine             &engine;
+            const Model         model;
+            const PrintSettings settings;
+            const double        x, y;
+            ~Borrowed()
+            {
+                engine.m_model = model;
+                engine.m_note.clear();
+                engine.set_print_settings(settings);
+                engine.m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front() = x;
+                engine.m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front() = y;
+            }
+        } borrowed{*this, m_model, print_settings(), m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front(),
+                   m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front()};
+
+        if (plan.contains("objects")) {
+            const std::vector<ModelObject *> only = objects_of(plan);
+            for (ModelObject *object : ModelObjectPtrs(m_model.objects))
+                if (std::find(only.begin(), only.end(), object) == only.end()) m_model.delete_object(object);
+            m_model.plates_custom_gcodes.clear();
+        }
+        for (const ModelObject *object : m_model.objects)
+            if (std::any_of(object->volumes.begin(), object->volumes.end(), [](const ModelVolume *v) { return v->is_fdm_support_painted() || v->is_support_enforcer(); }))
+                decided.insert(object->id().id);
+        apply_plan(plan);
+        update_volume_states();
+        place_tower_inside();
+        BoundingBoxf3 around;
+        for (const ModelObject *object : m_model.objects)
+            for (const ModelInstance *instance : object->instances) {
+                if (!instance->printable) continue;
+                if (instance->print_volume_state != ModelInstancePVS_Inside)
+                    throw UserError(object->name + ": " + tr("An object is laid over the boundary of plate or exceeds the height limit.\nPlease solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume."));
+                around.merge(object->instance_bounding_box(*instance));
+            }
+        size   = around.size();
+        config = full_config();
+        test   = calibration_params(config);
+        for (const ModelObject *object : m_model.objects)
+            if (!hanging && !object->instances.empty() && decided.count(object->id().id) == 0)
+                hanging = Shape(*object, *object->instances.front(), view).measure(Vec3d::UnitZ(), overhang_threshold(*object, config)).needs_supports();
+        shot  = view.prepare(scene_volumes(), palette());
+        model = m_model;
+    }
+
+    m_print.reset(); // a phone has little memory, and the last result does not need it
+    const auto owner = std::make_unique<Print>(); // never on the stack: libslic3r counts on members being zero
+    Print     &print = *owner;
+    Run        run(*this, print);
+    Model::setExtruderParams(config, int(m_presets->filament_presets.size()));
+    Model::setPrintSpeedTable(config, print.config());
+    print.is_BBL_printer() = m_presets->is_bbl_vendor();
+    print.set_check_multi_filaments_compatibility(true);
+    print.set_calib_params(test);
+    auto set_supports = [&](bool on) {
+        for (ModelObject *object : model.objects)
+            if (decided.count(object->id().id) == 0) object->config.set("enable_support", on);
+        run.apply(model, config);
+    };
+
+    bool             needed = hanging;
+    const fs::path   path   = fs::path(m_temp) / ("trial-" + std::to_string(++m_trials));
+    const fs::path   gcode = path.string() + ".gcode", picture = path.string() + ".png";
+    SliceResult      result;
+    result.gcode_path = gcode.string();
+    struct Cleaned
+    {
+        const fs::path &file;
+        ~Cleaned() { boost::system::error_code ignored; fs::remove(file, ignored); }
+    } cleaned{gcode};
+
+    set_supports(hanging);
+    run.work(*m_call_lock, [&] {
+        print.process();
+        if (!needed && run.asks_for_supports()) {
+            // Only the supports are computed again.
+            needed = true;
+            run.forget_warnings();
+            set_supports(true);
+            print.process();
+        }
+        print.export_gcode(result.gcode_path, &result.gcode, [](const ThumbnailsParams &) { return ThumbnailsList(); });
+        shot.extra.emplace_back(std::make_shared<const indexed_triangle_set>(support_blocks(print)), SUPPORT_COLOR);
+        write_png(view.thumbnail(480, 360, &shot), picture.string());
+    });
+
+    json   reply   = summarize(result, run.notes());
+    double support = 0., contact = 0.;
+    size_t layers  = 0;
+    for (const json &filament : reply["filaments"]) support += filament["support"].get<double>();
+    for (const PrintObject *object : print.objects()) {
+        layers = std::max(layers, object->layer_count());
+        if (object->layer_count() > 0)
+            contact += area(object->layers().front()->lslices) * SCALING_FACTOR * SCALING_FACTOR * double(object->instances().size());
+    }
+    reply["layers"]   = layers;
+    reply["size"]     = to_json(size);
+    reply["contact"]  = contact;
+    reply["supports"] = support;
+    reply["needed"]   = !needed && !decided.empty() ? json() : json(needed); // null: painted supports need the setting as it is
+    reply["picture"]  = picture.string();
+    reply["seconds"]  = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
+    reply.erase("path");
+    return reply;
+}
+
+void Engine::register_advisor()
+{
+    m_methods["advice"]     = [this](const json &a) { return postures(a); };
+    m_methods["advice.try"] = [this](const json &a) { return try_plan(a); };
+}
+} // namespace sc

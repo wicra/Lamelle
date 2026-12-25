@@ -6,6 +6,8 @@ namespace sc {
 json                    option_value(const ConfigOption &option);
 void                    assign_option(DynamicPrintConfig &config, const std::string &key, const json &value, int index = -1);
 std::string             tr(const std::string &english);
+// preview.cpp
+bool                    write_png(const ThumbnailData &image, const std::string &path);
 // plates.cpp
 json                    file_plates(const std::string &path, const std::string &folder);
 void                    keep_plate(Model &model, const PlateDataPtrs &plates, const DynamicPrintConfig &config, int index);

@@ -49,7 +49,7 @@ std::string message_of(const SlicingErrors &problems, const Print &print)
 }
 } // namespace
 
-json Engine::summarize(const Print &print, SliceResult &result, json warnings)
+json Engine::summarize(const SliceResult &result, json warnings)
 {
     const GCodeProcessorResult     &gcode = result.gcode;
     const PrintEstimatedStatistics &stats = gcode.print_statistics;
@@ -86,10 +86,6 @@ json Engine::summarize(const Print &print, SliceResult &result, json warnings)
         warnings.push_back({{"level", 2}, {"text", text}});
     }
 
-    size_t left_out = 0;
-    for (const ModelObject *object : m_model.objects)
-        for (const ModelInstance *instance : object->instances) left_out += instance->printable && !instance->is_printable();
-
     return {{"time", stats.modes[0].time},
             {"prepareTime", stats.modes[0].prepare_time},
             {"filaments", filaments},
@@ -98,101 +94,150 @@ json Engine::summarize(const Print &print, SliceResult &result, json warnings)
             {"cost", cost},
             {"filamentChanges", stats.total_filament_changes},
             {"warnings", warnings},
-            {"leftOut", left_out},
             {"path", result.gcode_path},
             {"bytes", fs::file_size(result.gcode_path)}};
 }
 
+Engine::Run::Run(Engine &engine, Print &print) : engine(engine), print(print)
+{
+    {
+        std::lock_guard<std::mutex> status(engine.m_status_mutex);
+        engine.m_running = &print;
+        engine.m_percent = 0;
+        engine.m_status.clear();
+        engine.m_slicing = true;
+    }
+    print.set_plate_origin(Vec3d::Zero()); // the desktop sets it for each of its plates
+    print.restart();
+    print.set_status_callback([this](const PrintBase::SlicingStatus &status) {
+        if ((status.flags & (PrintBase::SlicingStatus::UPDATE_PRINT_STEP_WARNINGS | PrintBase::SlicingStatus::UPDATE_PRINT_OBJECT_STEP_WARNINGS)) != 0) {
+            if (status.text.empty()) return;
+            std::lock_guard<std::mutex> guard(mutex);
+            warnings.emplace(status.warning_level == PrintStateBase::WarningLevel::CRITICAL ? 1 : 0, status.text,
+                             status.message_type == PrintStateBase::SlicingNeedSupportOn ? "supports" : "");
+            return;
+        }
+        std::lock_guard<std::mutex> guard(this->engine.m_status_mutex);
+        if (status.percent >= 0) this->engine.m_percent = std::max(int(this->engine.m_percent), std::min(status.percent, 99));
+        if (!status.text.empty()) this->engine.m_status = tr(status.text);
+    });
+}
+
+Engine::Run::~Run()
+{
+    print.set_status_silent();
+    std::lock_guard<std::mutex> status(engine.m_status_mutex);
+    engine.m_running = nullptr;
+    engine.m_slicing = false;
+    engine.m_percent = -1;
+}
+
+void Engine::Run::apply(const Model &model, const DynamicPrintConfig &config)
+{
+    // Print::apply() decides on the prime tower from the filaments it found the time before. The desktop applies again at
+    // each change of the plate, so it always ends up right.
+    for (int i = 0; i < 3 && print.apply(model, config) != PrintBase::APPLY_STATUS_UNCHANGED; ++i) {}
+    if (print.empty()) throw UserError(tr("No object can be printed. It may be too small"));
+    StringObjectException       caution;
+    const StringObjectException problem = print.validate(&caution);
+    if (!problem.string.empty()) throw UserError(message_of(problem));
+    if (!caution.string.empty()) {
+        std::lock_guard<std::mutex> guard(mutex);
+        warnings.emplace(1, message_of(caution), "");
+    }
+}
+
+void Engine::Run::work(std::unique_lock<std::recursive_mutex> &lock, const std::function<void()> &job)
+{
+    struct Unlocked
+    {
+        std::unique_lock<std::recursive_mutex> &lock;
+        explicit Unlocked(std::unique_lock<std::recursive_mutex> &held) : lock(held) { lock.unlock(); }
+        ~Unlocked() { lock.lock(); }
+    } unlocked(lock);
+    try {
+        job();
+    } catch (const CanceledException &) {
+        throw;
+    } catch (const UserError &) {
+        throw;
+    } catch (const SlicingErrors &e) {
+        throw UserError(message_of(e, print));
+    } catch (const std::exception &e) {
+        throw UserError(tr(e.what()));
+    }
+}
+
+bool Engine::Run::asks_for_supports()
+{
+    std::lock_guard<std::mutex> guard(mutex);
+    return std::any_of(warnings.begin(), warnings.end(), [](const auto &warning) { return std::get<2>(warning) == "supports"; });
+}
+
+void Engine::Run::forget_warnings()
+{
+    std::lock_guard<std::mutex> guard(mutex);
+    warnings.clear();
+}
+
+json Engine::Run::notes()
+{
+    std::lock_guard<std::mutex> guard(mutex);
+    json                        list = json::array();
+    for (const auto &[level, text, remedy] : warnings) list.push_back({{"level", level}, {"text", text}, {"remedy", remedy}});
+    return list;
+}
+
 json Engine::slice()
 {
-    std::unique_lock<std::recursive_mutex> &lock = *m_call_lock;
     if (m_slicing) throw UserError(tr("Slicing"));
     end_paint(true);
 
     update_volume_states();
-    bool any = false;
-    for (const ModelObject *object : m_model.objects)
+    const ModelObject *first = nullptr;
+    bool               any   = false;
+    for (const ModelObject *object : m_model.objects) {
         for (const ModelInstance *instance : object->instances) {
             any |= instance->is_printable();
             if (instance->printable && instance->print_volume_state == ModelInstancePVS_Partly_Outside)
                 throw UserError(object->name + ": " + tr("An object is laid over the boundary of plate or exceeds the height limit.\nPlease solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume."));
         }
-    if (!any) throw UserError(tr("No object can be printed. It may be too small"));
-
-    const DynamicPrintConfig config = full_config();
-    {
-        std::lock_guard<std::mutex> status(m_status_mutex);
-        if (!m_print) m_print = std::make_unique<Print>();
-        m_percent = 0;
-        m_status.clear();
-        m_slicing = true;
+        if (first == nullptr && !object->instances.empty() && object->instances.front()->is_printable()) first = object;
     }
-    m_print->restart();
-    struct Finish // whatever happens
-    {
-        Engine &engine;
-        ~Finish()
-        {
-            std::lock_guard<std::mutex> status(engine.m_status_mutex);
-            engine.m_slicing = false;
-            engine.m_percent = -1;
-        }
-    } finish{*this};
+    if (!any) throw UserError(tr("No object can be printed. It may be too small"));
+    const std::string name = (first == nullptr ? m_model.objects.front() : first)->name;
 
-    // Warnings may come from several threads.
-    std::mutex                                           warnings_mutex;
-    std::set<std::tuple<int, std::string, std::string>>  warnings; // level, text, what the app can do about it
-    m_print->set_status_callback([&](const PrintBase::SlicingStatus &status) {
-        if ((status.flags & (PrintBase::SlicingStatus::UPDATE_PRINT_STEP_WARNINGS | PrintBase::SlicingStatus::UPDATE_PRINT_OBJECT_STEP_WARNINGS)) != 0) {
-            if (status.text.empty()) return;
-            std::lock_guard<std::mutex> guard(warnings_mutex);
-            warnings.emplace(status.warning_level == PrintStateBase::WarningLevel::CRITICAL ? 1 : 0, status.text,
-                             status.message_type == PrintStateBase::SlicingNeedSupportOn ? "supports" : "");
-            return;
-        }
-        std::lock_guard<std::mutex> guard(m_status_mutex);
-        if (status.percent >= 0) m_percent = std::max(int(m_percent), std::min(status.percent, 99));
-        if (!status.text.empty()) m_status = tr(status.text);
-    });
-
+    const DynamicPrintConfig       config = full_config();
+    const std::vector<std::string> colors = m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values;
+    if (!m_print) m_print = std::make_unique<Print>();
+    Run run(*this, *m_print);
     Model::setExtruderParams(config, int(m_presets->filament_presets.size()));
     Model::setPrintSpeedTable(config, m_print->config());
     m_print->is_BBL_printer() = m_presets->is_bbl_vendor();
     m_print->set_check_multi_filaments_compatibility(true);
     m_print->set_calib_params(calibration_params(config));
-    // Print::apply() decides on the prime tower from the filaments it found the time before. The desktop applies again at
-    // each change of the plate, so it always ends up right.
-    for (int i = 0; i < 3 && m_print->apply(m_model, config) != PrintBase::APPLY_STATUS_UNCHANGED; ++i) {}
-    if (m_print->empty()) throw UserError(tr("No object can be printed. It may be too small"));
-    StringObjectException       caution;
-    const StringObjectException problem = m_print->validate(&caution);
-    if (!problem.string.empty()) throw UserError(message_of(problem));
-    if (!caution.string.empty()) warnings.emplace(1, message_of(caution), "");
+    run.apply(m_model, config);
+    auto file_name = [&] { return fs::path(m_print->print_statistics().finalize_output_path(m_print->output_filename(name))).filename().string(); };
     // Nothing changed since the last time: Print would not write the G-code again, and the one we have is still right.
     if (m_print->finished()) {
-        if (m_result) return m_result->summary;
+        if (m_result && m_result->colors == colors) {
+            m_result->summary["name"] = file_name();
+            return m_result->summary;
+        }
         m_print->clear();
-        for (int i = 0; i < 3 && m_print->apply(m_model, config) != PrintBase::APPLY_STATUS_UNCHANGED; ++i) {}
+        run.apply(m_model, config);
     }
 
     const View::Shot shot = view.capture();
-    std::string      name = m_model.objects.front()->name;
-    for (const ModelObject *object : m_model.objects)
-        if (!object->instances.empty() && object->instances.front()->is_printable()) {
-            name = object->name;
-            break;
-        }
-
     view.clear_preview();
     m_result.reset();
     auto result        = std::make_shared<SliceResult>();
     result->gcode_path = m_temp + "/plate.gcode";
-    result->colors     = m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values;
+    result->colors     = colors;
 
-    // The app stays usable: the model is only read again once this is done.
-    std::string file_name;
-    lock.unlock();
-    try {
+    // The model is only read again once this is done.
+    std::string file;
+    run.work(*m_call_lock, [&] {
         m_print->process();
         m_print->export_gcode(result->gcode_path, &result->gcode, [&](const ThumbnailsParams &params) {
             ThumbnailsList list;
@@ -202,26 +247,11 @@ json Engine::slice()
             }
             return list;
         });
-        file_name = fs::path(m_print->print_statistics().finalize_output_path(m_print->output_filename(name))).filename().string();
-    } catch (const CanceledException &) {
-        lock.lock();
-        throw;
-    } catch (const SlicingErrors &e) {
-        lock.lock();
-        throw UserError(message_of(e, *m_print));
-    } catch (const std::exception &e) {
-        lock.lock();
-        throw UserError(tr(e.what()));
-    } catch (...) {
-        lock.lock();
-        throw;
-    }
-    lock.lock();
+        file = file_name();
+    });
 
-    json notes = json::array();
-    for (const auto &[level, text, remedy] : warnings) notes.push_back({{"level", level}, {"text", text}, {"remedy", remedy}});
-    result->summary             = summarize(*m_print, *result, std::move(notes));
-    result->summary["name"]     = file_name;
+    result->summary         = summarize(*result, run.notes());
+    result->summary["name"] = file;
     try {
         view.load_preview(std::shared_ptr<const GCodeProcessorResult>(result, &result->gcode), result->colors);
         const auto info           = view.preview_info();

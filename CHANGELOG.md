@@ -2,6 +2,11 @@
 
 ## 0.10.0
 
+**Meilleure configuration**
+- À l'ouverture d'une pièce, l'app dit si une autre posture éviterait des supports. « Comparer » découpe alors pour de vrai plusieurs postures et profils, et montre le temps, la matière et les supports de chacun, en image.
+- Quatre propositions : recommandée, rapide, solide, soignée. Un geste applique, un geste annule, réglages compris.
+- Les supports ne sont ajoutés que si la pièce en a besoin.
+
 **Plus simple**
 - Un accueil qui propose d'ouvrir un fichier, une forme ou un projet récent ; ajout d'objets et liste des objets du plateau.
 - Les réglages essentiels d'abord : qualité, remplissage, parois, supports, adhérence. Tous les autres restent à côté.

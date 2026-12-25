@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../engine/models.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
+import 'advisor_sheet.dart';
 import 'export.dart';
 import 'filaments_view.dart';
 import 'widgets.dart';
@@ -35,6 +36,7 @@ class ObjectBar extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const HintCard(margin: EdgeInsets.fromLTRB(10, 10, 10, 2)),
         Padding(
           padding: EdgeInsets.fromLTRB(slots.length > 1 ? 8 : 16, 6, 4, 0),
           child: Row(
@@ -60,6 +62,7 @@ class ObjectBar extends StatelessWidget {
                   ],
                 ),
               ),
+              if (studio.scene.calibration == null) const _OptimizeButton(),
               IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: () => studio.edit('delete', studio.target)),
               IconButton(tooltip: 'Ne plus sélectionner', icon: const Icon(Icons.close), onPressed: () => studio.select({})),
             ],
@@ -97,6 +100,25 @@ class ObjectBar extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// The best way to print the selection. Only the icon when the name of the object needs the room.
+class _OptimizeButton extends StatelessWidget {
+  const _OptimizeButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Icon(Icons.auto_awesome, size: 20, color: context.colors.primary);
+    final roomy = MediaQuery.sizeOf(context).width >= 390 && !isLowScreen(context) && MediaQuery.textScalerOf(context).scale(14) <= 16;
+    return roomy
+        ? TextButton.icon(
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10)),
+            onPressed: () => openAdvisor(context),
+            icon: icon,
+            label: const Text('Optimiser', style: TextStyle(fontWeight: FontWeight.w700)),
+          )
+        : IconButton(tooltip: 'Optimiser', onPressed: () => openAdvisor(context), icon: icon);
   }
 }
 

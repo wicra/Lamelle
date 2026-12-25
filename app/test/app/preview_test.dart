@@ -21,7 +21,7 @@ void main() {
     phone.device.picked = [(path: '${Directory.current.path}/test/fixtures/tshape.stl', name: 'Pièce en T.stl')];
     await phone.tap('Ouvrir un fichier');
     expect(studio.projectName, 'Pièce en T');
-    await phone.tap(Icons.close);
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
     await phone.tap('Découper');
     expect(studio.stage, Stage.preview);
     LayerSlider slider() => tester.widget(find.byType(LayerSlider));
@@ -79,7 +79,7 @@ void main() {
     final studio = phone.studio;
     phone.device.picked = [(path: '${Directory.current.path}/test/fixtures/tshape.stl', name: 'T.stl')];
     await phone.tap('Ouvrir un fichier');
-    await phone.tap(Icons.close);
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
     await phone.tap('Découper');
     await phone.shoot('56-unsupported');
     final grams = studio.result!.grams;
@@ -133,7 +133,7 @@ void main() {
     final studio = phone.studio;
     await phone.add('Cube');
     await studio.edit('printable', {'value': false});
-    await phone.tap(Icons.close);
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
     await phone.tap('Découper');
     expect((studio.stage, studio.result), (Stage.prepare, null));
     expect(find.textContaining('rien à imprimer'), findsOneWidget);

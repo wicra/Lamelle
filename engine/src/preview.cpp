@@ -34,6 +34,17 @@ const char *option_name(int option)
 }
 } // namespace
 
+bool write_png(const ThumbnailData &image, const std::string &path)
+{
+    if (!image.is_valid()) return false;
+    size_t size = 0;
+    void  *png  = tdefl_write_image_to_png_file_in_memory_ex(image.pixels.data(), int(image.width), int(image.height), 4, &size, MZ_DEFAULT_LEVEL, 1);
+    if (png == nullptr) return false;
+    boost::nowide::ofstream(path, std::ios::binary).write(static_cast<const char *>(png), std::streamsize(size));
+    mz_free(png);
+    return true;
+}
+
 void Engine::register_preview()
 {
     m_methods["preview.show"] = [this](const json &a) {
@@ -107,13 +118,7 @@ void Engine::register_preview()
     // ---- camera and display
     // PNG of the plate: {path, width, height}
     m_methods["view.snapshot"] = [this](const json &a) {
-        const ThumbnailData image = view.thumbnail(a.at("width"), a.at("height"));
-        size_t              size  = 0;
-        void               *png   = image.is_valid() ? tdefl_write_image_to_png_file_in_memory_ex(image.pixels.data(), int(image.width), int(image.height), 4, &size, MZ_DEFAULT_LEVEL, 1) : nullptr;
-        if (png == nullptr) return json(false);
-        std::ofstream(a.at("path").get<std::string>(), std::ios::binary).write(static_cast<const char *>(png), std::streamsize(size));
-        mz_free(png);
-        return json(true);
+        return json(write_png(view.thumbnail(a.at("width"), a.at("height")), a.at("path")));
     };
     m_methods["view.look"] = [this](const json &a) {
         view.look(a.at("direction"));

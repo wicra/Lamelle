@@ -10,6 +10,7 @@ import '../state/settings.dart';
 import '../state/studio.dart';
 import 'about.dart';
 import 'add_sheet.dart';
+import 'advisor_sheet.dart';
 import 'calibration_view.dart';
 import 'export.dart';
 import 'filaments_view.dart';
@@ -439,7 +440,7 @@ class _PrepareBar extends StatelessWidget {
               action: fits ? 'Replacer' : null,
               onAction: () => studio.edit('arrange', {'rotate': false}),
             ),
-          if (studio.scene.calibration case final Json request) CalibrationBanner(request: request),
+          if (studio.scene.calibration case final Json request) CalibrationBanner(request: request) else if (outside.isEmpty) const HintCard(),
           SizedBox(
             height: 44,
             child: ListView(
@@ -476,7 +477,9 @@ class _PrepareBar extends StatelessWidget {
             Row(
               children: [
                 ToolButton(icon: Icons.add, label: 'Ajouter', onTap: () => openSheet<void>(context, const AddSheet())),
-                ToolButton(icon: Icons.grid_view, label: 'Disposer', onTap: () => studio.edit('arrange', {'rotate': false})),
+                studio.scene.calibration == null
+                    ? ToolButton(icon: Icons.auto_awesome, label: 'Optimiser', onTap: () => openAdvisor(context))
+                    : ToolButton(icon: Icons.grid_view, label: 'Disposer', onTap: () => studio.edit('arrange', {'rotate': false})),
                 if (!wide) ToolButton(icon: Icons.tune, label: 'Réglages', onTap: () => _openSettings(context)),
                 const SizedBox(width: 8),
                 Expanded(

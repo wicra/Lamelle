@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../support.dart';
 
@@ -25,7 +24,7 @@ void main() {
     await phone.shoot('03-add');
     await phone.tap('Cube');
     await phone.shoot('04-selected');
-    await phone.tap(Icons.close);
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
     await phone.shoot('05-prepare');
     await phone.tap('Découper');
     await phone.idle();

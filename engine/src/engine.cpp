@@ -49,6 +49,7 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
     register_model();
     register_paint();
     register_slicing();
+    register_advisor();
     register_preview();
     m_methods["version"] = [](const json &) { return json({{"engine", SLIC3R_VERSION}, {"name", SLIC3R_APP_NAME}}); };
 
@@ -87,7 +88,7 @@ int Engine::progress(std::string &text) const
 void Engine::cancel()
 {
     std::lock_guard<std::mutex> lock(m_status_mutex);
-    if (m_slicing && m_print) m_print->cancel();
+    if (m_running != nullptr) m_running->cancel();
 }
 } // namespace sc
 

@@ -15,8 +15,9 @@ void main() {
     var phone = await Phone.ready(tester, folder);
     for (final shape in ['Cube', 'Cylindre', 'Sphère']) {
       await phone.add(shape);
-      await phone.tap(Icons.close);
+      await phone.tap(find.byTooltip('Ne plus sélectionner'));
     }
+    await phone.tap(find.byTooltip('Objets'));
     await phone.tap('Disposer');
     expect(phone.studio.scene.instances.every((i) => i.inside), isTrue);
     final [a, b, ...] = phone.studio.scene.instances.toList();
