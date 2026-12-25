@@ -11,7 +11,12 @@
 - Un accueil qui propose d'ouvrir un fichier, une forme ou un projet récent ; ajout d'objets et liste des objets du plateau.
 - Les réglages essentiels d'abord : qualité, remplissage, parois, supports, adhérence. Tous les autres restent à côté.
 - Apparence claire, sombre, ou comme le téléphone. Boutons plus grands, noms lus par TalkBack, très grandes polices.
+- Depuis l'aperçu, un bouton « Plateau » ramène aux objets.
 - L'app dit ce qui ne va pas et propose le remède : ajouter les supports qui manquent, ranger un objet qui dépasse.
+
+**Se met à jour toute seule**
+- Les versions suivantes arrivent en Wi-Fi. L'app les vérifie, puis les installe quand le téléphone ne sert pas (Android 12 et plus), ou d'un geste. Vos objets, vos réglages et vos imprimantes restent.
+- Menu › À propos › Mises à jour : ce qui change, et comment vous voulez être prévenu.
 
 **Plusieurs plateaux dans un projet**
 - Autant de plateaux que vous voulez, comme sur PC. Ce qui ne tient pas sur l'un passe sur le suivant, et un objet change de plateau en deux gestes.

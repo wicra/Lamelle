@@ -170,6 +170,40 @@ class Phone {
     await idle();
   }
 
+  /// What Android tells a screen reader, and integration_test/phone.py: the names on the screen, and their middle.
+  List<(String, Offset)> heard() {
+    final found = <(String, Offset)>[];
+    void visit(SemanticsNode node, Matrix4 to) {
+      final here = node.transform == null ? to : to.multiplied(node.transform!);
+      final data = node.getSemanticsData(), said = [data.value, data.label, data.hint].where((t) => t.isNotEmpty).join(', ');
+      final name = said.isEmpty ? data.tooltip : said;
+      if (name.isNotEmpty && !data.flagsCollection.scopesRoute && !node.isInvisible) {
+        found.add((name, MatrixUtils.transformPoint(here, node.rect.center) / tester.view.devicePixelRatio));
+      }
+      node.visitChildren((child) {
+        visit(child, here);
+        return true;
+      });
+    }
+
+    visit(tester.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!, Matrix4.identity());
+    return found;
+  }
+
+  /// Touches what is heard as [name].
+  Future<void> tapHeard(String name, {bool exact = false}) async {
+    bool called((String, Offset) it) => exact ? it.$1 == name : it.$1.contains(name);
+    final end = DateTime.now().add(const Duration(seconds: 20));
+    while (!heard().any(called)) {
+      if (DateTime.now().isAfter(end)) {
+        await shoot('failure');
+        fail('Not heard: $name, among ${[for (final (label, _) in heard()) label]}');
+      }
+      await wait(100);
+    }
+    await tapAt(heard().firstWhere(called).$2);
+  }
+
   /// Puts a simple shape on the plate, from the card of an empty plate or from the button.
   Future<void> add(String shape) async {
     await tap(studio.scene.isEmpty ? 'Formes' : 'Ajouter');

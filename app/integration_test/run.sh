@@ -30,6 +30,7 @@ if [ $status -eq 0 ] && [ -f "$release" ]; then
   sleep 4 # one more picture
 fi
 kill $shots $log 2>/dev/null
+df -h / | tail -1
 if [ $status -ne 0 ]; then
   echo "---- What the phone says"
   grep -aE 'AndroidRuntime|FATAL|DEBUG  |libc  |flutter |slicer|lowmemorykiller|ANR in' "$out/logcat.txt" | tail -120

@@ -336,13 +336,34 @@ class _TopBar extends StatelessWidget {
               if (studio.stage == Stage.prepare) ...[
                 IconButton(tooltip: 'Annuler', onPressed: idle && studio.scene.undo != null ? studio.undo : null, icon: const Icon(Icons.undo)),
                 IconButton(tooltip: 'Rétablir', onPressed: idle && studio.scene.redo != null ? studio.redo : null, icon: const Icon(Icons.redo)),
-              ],
+              ] else
+                const _BackToPlate(),
               const _Menu(),
             ],
           ),
         ),
       ],
     );
+  }
+}
+
+/// From the layers to the objects, to change something.
+class _BackToPlate extends StatelessWidget {
+  const _BackToPlate();
+
+  @override
+  Widget build(BuildContext context) {
+    void back() => context.readStudio.show(Stage.prepare);
+    const icon = Icon(Icons.arrow_back);
+    final roomy = MediaQuery.sizeOf(context).width >= 380 && MediaQuery.textScalerOf(context).scale(14) <= 17;
+    return roomy
+        ? TextButton.icon(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: context.colors.onSurface),
+            onPressed: back,
+            icon: icon,
+            label: const Text('Plateau'),
+          )
+        : IconButton(tooltip: 'Revenir au plateau', onPressed: back, icon: icon);
   }
 }
 

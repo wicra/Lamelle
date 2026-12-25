@@ -39,6 +39,11 @@ def wait(text, seconds=90, exact=False):
         for label, centre in seen:
             if label == text or (not exact and text in label):
                 return centre
+        # Asked by Android the first time the app works for long, over whatever is on the screen.
+        if any("to send you notifications" in label for label, _ in seen):
+            x, y = dict(seen)["Allow"]
+            adb("shell", "input", "tap", str(x), str(y))
+            print("Notifications are allowed.", flush=True)
         time.sleep(0.7)
     raise SystemExit(f"« {text} » never came. On the screen: {[label for label, _ in seen]}")
 
