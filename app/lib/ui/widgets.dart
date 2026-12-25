@@ -293,6 +293,44 @@ class FilamentDot extends StatelessWidget {
   );
 }
 
+/// The filament of something on the plate, one touch away.
+class FilamentMenu extends StatelessWidget {
+  const FilamentMenu({super.key, required this.tooltip, required this.current, required this.onChosen, this.like});
+
+  final String tooltip;
+
+  /// From 1. A part may also have 0: that of its object, which is [like].
+  final int current;
+  final int? like;
+  final ValueChanged<int> onChosen;
+
+  @override
+  Widget build(BuildContext context) {
+    final slots = context.studio.presets.filaments;
+    Color color(int n) => slots.elementAtOrNull((n == 0 ? like! : n) - 1)?.color ?? Colors.grey;
+    PopupMenuItem<int> item(int n, String text) => PopupMenuItem(
+      value: n,
+      child: Row(
+        children: [
+          FilamentDot(color: color(n), label: n == 0 ? '' : '$n'),
+          const SizedBox(width: 12),
+          Flexible(child: Text(text)),
+        ],
+      ),
+    );
+    return PopupMenuButton<int>(
+      tooltip: tooltip,
+      initialValue: current,
+      onSelected: onChosen,
+      itemBuilder: (_) => [if (like != null) item(0, 'Comme l’objet'), for (final (i, f) in slots.indexed) item(i + 1, f.label.replaceFirst('Elegoo ', ''))],
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: FilamentDot(color: color(current), label: current == 0 ? '' : '$current', size: 32),
+      ),
+    );
+  }
+}
+
 /// A filament or a colour to choose: easy to touch, and with a name for those who cannot see it.
 class DotButton extends StatelessWidget {
   const DotButton({super.key, required this.color, required this.name, required this.onTap, this.label = '', this.size = 40, this.selected = false});
@@ -418,25 +456,42 @@ class SlideField extends StatelessWidget {
     required this.value,
     this.min = 0,
     required this.max,
+    double? least,
+    double? most,
+    this.digits = 1,
     required this.onChanged,
     this.onDone,
     this.label,
-  });
+    this.labelWidth,
+  }) : least = least ?? min,
+       most = most ?? max;
 
   final String name, unit;
-  final double value, min, max;
+
+  /// The ends of the slider, and what can be typed beyond.
+  final double value, min, max, least, most;
+
+  /// After the comma: by default a tenth, which is as precise as a finger.
+  final int digits;
   final ValueChanged<double> onChanged;
 
   /// Once the finger is up, or the number typed.
   final ValueChanged<double>? onDone;
 
-  /// Shown before the slider when it is not alone.
+  /// Shown before the slider when it is not alone. As wide as those above and below.
   final String? label;
+  final double? labelWidth;
+
+  double _round(double v) => double.parse(v.toStringAsFixed(digits));
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      if (label != null) Text(label!),
+      if (label != null)
+        SizedBox(
+          width: labelWidth,
+          child: FitText(label!, alignment: Alignment.centerLeft),
+        ),
       Expanded(
         child: Semantics(
           label: name,
@@ -444,14 +499,13 @@ class SlideField extends StatelessWidget {
             value: value.clamp(min, max),
             min: min,
             max: max,
-            semanticFormatterCallback: (v) => '${formatNumber(v)} $unit',
-            // A tenth is as precise as a finger.
-            onChanged: (v) => onChanged((v * 10).roundToDouble() / 10),
-            onChangeEnd: onDone == null ? null : (v) => onDone!((v * 10).roundToDouble() / 10),
+            semanticFormatterCallback: (v) => '${formatNumber(v, digits)} $unit',
+            onChanged: (v) => onChanged(_round(v)),
+            onChangeEnd: onDone == null ? null : (v) => onDone!(_round(v)),
           ),
         ),
       ),
-      NumberField(width: 92, unit: unit, value: fieldNumber(value), onChanged: (v) => (onDone ?? onChanged)(double.parse(v).clamp(min, max))),
+      NumberField(width: 92, unit: unit, value: fieldNumber(value), onChanged: (v) => (onDone ?? onChanged)(double.parse(v).clamp(least, most))),
     ],
   );
 }

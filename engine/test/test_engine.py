@@ -1091,6 +1091,66 @@ class View(unittest.TestCase):
         x, y = engine.project(168, 128, 30)
         self.assertIsNotNone(engine.pick(x, y))
 
+    def test_comes_close_to_work(self):
+        """A tool brings a small object close and keeps it in sight, until the user moves the view."""
+        item = engine("shape.add", shape="cube", size=20)["objects"][0]["instances"][0]
+        ends = [(item[x][0], item[y][1], item[z][2]) for x in ("min", "max") for y in ("min", "max") for z in ("min", "max")]
+
+        def seen():
+            """Its edges on the screen: left, right, top, bottom."""
+            time.sleep(0.35)
+            engine.picture()
+            across, down = zip(*(engine.project(*end) for end in ends))
+            return min(across), max(across), min(down), max(down)
+
+        def gesture(kind, a, b=0.0, c=0.0):
+            engine.lib.sc_view_gesture(engine.handle, kind, a, b, c)
+
+        try:
+            engine("view.select", instances=[item["id"]])
+            engine("view.margins", bottom=300)
+            engine("view.look", direction="iso")
+            left, right, *_ = far = seen()
+            self.assertLess(right - left, 150)
+            engine("view.margins", bottom=320)  # a panel of another size does not move what the user chose to see
+            self.assertAlmostEqual(seen()[1] - seen()[0], right - left, delta=2)
+            engine("view.margins", bottom=300)
+            engine("view.approach")
+            left, right, top, bottom = seen()
+            self.assertGreater(max((right - left) / 900, (bottom - top) / 900), 0.6)
+            self.assertTrue(0 < left and right < 900 and 0 < top and bottom < 900, (left, right, top, bottom))
+            # A smaller panel does not move it. The keyboard comes: all of it is still there. And it is close again once that is gone.
+            engine("view.margins", bottom=100)
+            self.assertAlmostEqual(seen()[1] - seen()[0], right - left, delta=2)
+            engine("view.margins", bottom=790)
+            left, right, top, bottom = small = seen()
+            self.assertTrue(0 < top and bottom < 411, small)
+            engine("view.margins", bottom=300)
+            back = seen()
+            self.assertGreater(max((back[1] - back[0]) / 900, (back[3] - back[2]) / 900), 0.6)
+            # Closer still, to a detail: nothing moves it any more.
+            gesture(2, 4.0, 450, 450)
+            gesture(1, 250)
+            detail = seen()
+            self.assertGreater(detail[1] - detail[0], 900)
+            for again in (False, True):
+                engine("view.approach", again=again)
+                engine("view.margins", bottom=500 if again else 300)
+                now = seen()
+                self.assertAlmostEqual(now[1] - now[0], detail[1] - detail[0], delta=2)
+            engine("view.margins", bottom=300)
+            # Nor when the user looks at the whole plate, but for another tool.
+            gesture(2, 0.2, 450, 450)
+            gesture(2, 0.2, 450, 450)
+            away = seen()
+            engine("view.approach", again=True)
+            self.assertAlmostEqual(seen()[1] - seen()[0], away[1] - away[0], delta=1)
+            engine("view.approach")
+            self.assertGreater(seen()[1] - seen()[0], 3 * (far[1] - far[0]))
+        finally:
+            engine("view.margins")
+            engine("view.select", instances=[])
+
     def test_cut_plane(self):
         instance = engine("model.add", path=str(CUBE))["scene"]["objects"][0]["instances"][0]
         whole = picture("whole")
@@ -1677,6 +1737,20 @@ class Text(unittest.TestCase):
         part = self.part(scene)
         return [round(part["max"][i] - part["min"][i], 2) for i in range(3)]
 
+    def seen(self, scene, name=None):
+        """From above, the colours of the first stroke of a text and of the object beside it."""
+        engine("view.look", direction="top")
+        engine("view.frame", selection=False)
+        engine.picture()
+        time.sleep(0.35)
+        pixels, part = picture(name) if name else engine.picture(), self.part(scene)
+        colors = []
+        for x in (part["min"][0] + 0.4, part["min"][0] - 0.8):
+            left, top = engine.project(x, (part["min"][1] + part["max"][1]) / 2, self.top["point"][2])
+            at = 4 * (round(top) * 900 + round(left))
+            colors.append(tuple(pixels[at : at + 3]))
+        return colors
+
     def same(self, box, wanted):
         """A shape goes a little into the surface it is on."""
         for a, b in zip(box, wanted):
@@ -1705,7 +1779,8 @@ class Text(unittest.TestCase):
         self.assertEqual([(v["name"], v["emboss"]) for v in scene["objects"][0]["volumes"]], [("cube", ""), ("Été", "text")])
         self.assertAlmostEqual(self.part(scene)["max"][2], 31.5, places=2)
         self.assertEqual(self.part(scene)["openEdges"], 0)
-        self.assertEqual((scene["emboss"]["beside"], scene["emboss"]["missing"]), (0, ""))
+        self.assertEqual((scene["emboss"]["beside"], scene["emboss"]["missing"], scene["emboss"]["flat"]), (0, "", True))
+        self.assertTrue(engine("emboss.of", volume=scene["volume"])["flat"])
         picture("text-raised")
         # Another text takes its place.
         second = self.put("Bonjour", volume=scene["volume"], size=4, angle=90)
@@ -1731,6 +1806,31 @@ class Text(unittest.TestCase):
             self.same(again["point"], made["point"])
             self.assertAlmostEqual(again["angle"], 30, places=2)
 
+    def test_on_the_face_one_sees_best(self):
+        """Seen from a corner, an object is not written on along its edge. And a second text does not cover the first one."""
+        self.on("cube", 30)
+        engine("view.look", direction="iso")
+        first = engine("emboss", instance=self.item["id"], text="Zoé", size=5, depth=1)
+        point, middle = first["emboss"]["point"], [(self.item["min"][i] + self.item["max"][i]) / 2 for i in range(3)]
+        self.assertEqual(first["emboss"]["beside"], 0)
+        self.assertLess(abs(first["emboss"]["normal"][2]), 0.01)  # upright: easier to read than on its back
+        self.assertAlmostEqual(math.dist(point, middle), 15, delta=0.3)
+        second = engine("emboss", instance=self.item["id"], text="Léa", size=5, depth=1)
+        self.assertEqual(second["emboss"]["beside"], 0)
+        boxes = [(v["min"], v["max"]) for v in second["objects"][0]["volumes"] if v["emboss"]]
+        self.assertEqual(len(boxes), 2)
+        self.assertTrue(any(boxes[0][1][i] < boxes[1][0][i] or boxes[1][1][i] < boxes[0][0][i] for i in range(3)), boxes)
+        picture("text-two-faces")
+
+        # On a tag, there is only one good place: its large face, however it is seen.
+        reset()
+        self.on("cube", 60)
+        engine("scale", instances=[self.item["id"]], by=[1, 0.4, 0.05])
+        made = engine("emboss", instance=self.item["id"], text="Bonjour", size=6, depth=1)["emboss"]
+        self.same(made["normal"], [0, 0, 1])
+        self.assertEqual(made["beside"], 0)
+        picture("text-tag")
+
     def test_slides_under_the_finger(self):
         """It follows the surface on the screen, and lands where it was shown."""
         item = self.on("sphere", 40)
@@ -1740,19 +1840,23 @@ class Text(unittest.TestCase):
         time.sleep(0.35)  # the camera turns there
         made = self.put("OK", at={"point": [middle[0], item["min"][1], middle[2]], "normal": [0, -1, 0]}, angle=20)["emboss"]
         before = picture("text-slide-before")
-        pixel = engine.project(middle[0] + 10, middle[1] - 15, middle[2] + 6)
-        found = engine.slide(item["id"], made["volume"], *pixel)
+        middle_pixel, pixel = engine.project(*made["point"]), engine.project(middle[0] + 10, middle[1] - 15, middle[2] + 6)
+        # Taken a little beside its middle, it stays as far from the finger.
+        beside = lambda at: (at[0] + 9, at[1] - 7)
+        self.same(engine.slide(item["id"], made["volume"], beside(middle_pixel), beside(middle_pixel))["hit"], made["point"])
+        found = engine.slide(item["id"], made["volume"], beside(middle_pixel), beside(pixel))
         self.assertAlmostEqual(math.dist(found["hit"], middle), 20, delta=0.2)
+        self.same(engine.project(*found["hit"]), pixel)
         self.assertNotEqual(found["volume"], made["volume"])
         during = picture("text-slide-during")
         self.assertNotEqual(during, before)
         # What a finger touches there now is the text.
         self.assertEqual(engine.pick(*pixel)["volume"], made["volume"])
         # Beside the ball it stays where it was last.
-        self.assertIsNone(engine.slide(item["id"], made["volume"], 5, 5))
+        self.assertIsNone(engine.slide(item["id"], made["volume"], middle_pixel, (5, 5)))
         self.assertEqual(picture("text-slide-during"), during)
         # Put back, then taken there for good.
-        self.assertIsNone(engine.slide(item["id"], 0, 0, 0))
+        self.assertIsNone(engine.slide(item["id"], 0))
         self.assertEqual(picture("text-slide-back"), before)
         after = self.put("OK", at={"point": found["hit"], "normal": found["normal"]}, volume=made["volume"], angle=20)
         self.same(after["emboss"]["point"], found["hit"])
@@ -1868,6 +1972,10 @@ class Text(unittest.TestCase):
         scene = self.put("HO", type="modifier", depth=0.6, extruder=2)
         self.assertEqual((self.part(scene)["type"], self.part(scene)["extruder"]), ("modifier", 2))
         self.assertAlmostEqual(self.box(scene)[2], 0.615, delta=0.011)
+        # It looks as it will be printed.
+        (red, green, _), (around, other, _) = self.seen(scene, "text-level")
+        self.assertGreater(green, 2 * red)
+        self.assertGreater(around, 2 * other)
         result = engine("slice")
         self.assertEqual(result["layers"], 10)
         self.assertEqual([f["grams"] > 0 for f in result["filaments"]], [True, True])
@@ -1888,6 +1996,8 @@ class Text(unittest.TestCase):
             away = [math.hypot(p[0] - x, p[1] - y) for p in self.points(scene)]
             return round(min(away), 2), round(max(away), 2)
 
+        self.assertFalse(self.put("A", at=self.front, size=6)["emboss"]["flat"])
+        engine("undo")
         text = "TOUT AUTOUR"
         sizes = {}
         for wrap in ("flat", "surface", "around", "letters"):
@@ -1993,7 +2103,7 @@ class Text(unittest.TestCase):
                     self.assertGreater(box[0], plain[0] + 9)
                 else:
                     self.assertAlmostEqual(box[0], plain[0] + wider, delta=0.1)
-        # Lines beside each other.
+        # Lines beside each other, around the point when it is written there.
         starts = {}
         for align in ("left", "center", "right"):
             part = self.part(self.put("HHHH\nI", style={"align": align}))
@@ -2003,6 +2113,26 @@ class Text(unittest.TestCase):
         self.assertAlmostEqual(starts["left"][0], x, delta=1)
         self.assertAlmostEqual(starts["right"][1], x, delta=1)
         self.assertAlmostEqual(sum(starts["center"]) / 2, x, delta=0.6)
+
+    def test_aligned_another_way(self):
+        """Of a text that is there, the lines move, and not all of it (but for the space before their first letters)."""
+        for shape, wrap, close in (("cube", "flat", 0.15), ("cube", "surface", 0.15), ("cylinder", "around", 0.6)):
+            reset()
+            self.on(shape, 60)
+            made = self.put("HHHH\nI", at=self.front, size=6, wrap=wrap)
+            before, middles = self.part(made), []
+            for align in ("left", "right", "center"):
+                with self.subTest(shape=shape, wrap=wrap, align=align):
+                    made = self.put("HHHH\nI", at={"volume": made["volume"]}, size=6, wrap=wrap, style={"align": align})
+                    part = self.part(made)
+                    for end in ("min", "max"):
+                        for i in range(3):
+                            self.assertAlmostEqual(part[end][i], before[end][i], delta=close)
+                    # That of the second line.
+                    low = [p[0] for p in self.points(made) if p[2] < (part["min"][2] + part["max"][2]) / 2]
+                    middles.append((min(low) + max(low)) / 2)
+            self.assertLess(middles[0], middles[2] - 5)
+            self.assertGreater(middles[1], middles[2] + 5)
 
     def test_letters_of_another_font(self):
         self.on(size=[90, 90, 5])
@@ -2066,6 +2196,37 @@ class Text(unittest.TestCase):
         self.assertEqual(len(drawn["objects"]), 2)
         self.same(self.box(drawn), [50, 25, 2])
         self.assertGreater(engine("slice")["layers"], 9)
+
+    def test_makes_way_as_it_grows(self):
+        """A text by itself next to an object: what is typed does not cover the object, nor go out of sight."""
+        cube = engine("shape.add", shape="cube", size=20)["objects"][0]["instances"][0]
+        made = engine("emboss", text="N", size=20, depth=3)
+        text = made["objects"][1]["instances"][0]
+        engine("view.select", instances=[text["id"]])
+        engine("view.look", direction="iso")
+        engine("view.approach")
+
+        def apart(scene):
+            it = scene["objects"][1]["instances"][0]
+            return any(it["min"][i] > cube["max"][i] or it["max"][i] < cube["min"][i] for i in range(2))
+
+        self.assertTrue(apart(made))
+        for word in ("Nom", "Nom et", "Nom et prénom"):
+            made = engine("emboss", **{**engine("emboss.of", volume=made["volume"]), "text": word})
+            self.assertTrue(apart(made), word)
+            engine("view.approach", again=True)
+        time.sleep(0.35)
+        picture("text-makes-way")
+        it = made["objects"][1]["instances"][0]
+        for x in ("min", "max"):
+            for y in ("min", "max"):
+                left, top = engine.project(it[x][0], it[y][1], 0)
+                self.assertTrue(0 <= left <= 900 and 0 <= top <= 1200, (left, top))
+        # Put on the object on purpose, it stays there.
+        middle = [(cube["min"][i] + cube["max"][i] - it["min"][i] - it["max"][i]) / 2 for i in range(2)]
+        engine("move", instances=[it["id"]], delta=[*middle, 0])
+        made = engine("emboss", **{**engine("emboss.of", volume=made["volume"]), "text": "Nom"})
+        self.assertFalse(apart(made))
 
     def test_pieces_of_a_text_are_no_text(self):
         self.on(size=[60, 60, 5])

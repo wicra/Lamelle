@@ -209,6 +209,7 @@ private:
     std::vector<ModelInstance *> place(const std::vector<ModelInstance *> &moving);
     // The same, for what is new on the plate: the rest goes on a new one, which is shown if nothing could stay here.
     void                         make_room(const std::vector<ModelInstance *> &moving);
+    bool                         crowded(const ModelInstance &instance);
     // Arranges the plate shown. Answers with those that need another plate. What fits on none is put aside.
     std::vector<ModelInstance *> arrange(bool rotate, double distance);
     // The same, and the rest goes on the next plates: those given first, which are empty, then new ones.
@@ -320,6 +321,7 @@ private:
     std::string              m_emboss_missing;    // letters that no font has, in the last text
     double                   m_emboss_beside = 0; // the part of the last text or drawing that found no surface
     double                   m_emboss_thin   = 0; // the part of it that is thinner than a line of the printer
+    bool                     m_emboss_flat   = false; // it is on one flat face: there is nothing to follow
 
     // ---- slicing (slicing.cpp)
     // One at work: tells the progress, can be cancelled, and keeps what the print engine has to say.

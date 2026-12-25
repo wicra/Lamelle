@@ -40,6 +40,11 @@ json layer_codes(const Model &model)
     return list;
 }
 
+int extruder_of(const ModelObject &object)
+{
+    const auto *option = object.config.option("extruder");
+    return option == nullptr ? 1 : std::max(1, option->getInt());
+}
 } // namespace
 
 // ---- Lookups -----------------------------------------------------------------------------------
@@ -158,10 +163,9 @@ json Engine::scene()
         }
         json ranges = json::array();
         for (auto &[range, config] : object->layer_config_ranges) ranges.push_back({{"from", range.first}, {"to", range.second}, {"config", object_config_state(config)}});
-        const auto *extruder = object->config.option("extruder");
         objects.push_back({{"id", object->id().id},
                            {"name", object->name},
-                           {"extruder", extruder == nullptr ? 1 : std::max(1, extruder->getInt())},
+                           {"extruder", extruder_of(*object)},
                            {"variableLayers", !object->layer_height_profile.empty()},
                            {"ranges", ranges},
                            {"ears", object->brim_points.size()},
@@ -220,7 +224,10 @@ std::vector<SceneVolume> Engine::scene_volumes(const Model &model) const
                 item.extruder    = std::max(1, volume->extruder_id());
                 item.printable   = instance->printable;
                 item.outside     = instance->print_volume_state != ModelInstancePVS_Inside;
-                if (volume->emboss_shape) item.stamp = instance->get_matrix() * place_of(*volume);
+                if (volume->emboss_shape) {
+                    item.stamp  = instance->get_matrix() * place_of(*volume);
+                    item.inlaid = volume->is_modifier() && item.extruder != extruder_of(*object);
+                }
                 if (volume->is_model_part()) {
                     item.paint[0] = {volume->supported_facets.timestamp(), &volume->supported_facets, volume};
                     item.paint[1] = {volume->seam_facets.timestamp(), &volume->seam_facets, volume};
@@ -466,6 +473,15 @@ void Engine::make_room(const std::vector<ModelInstance *> &moving)
     spill(left, {}, false, 0.);
     m_note = left.size() < moving.size() ? "spilled" : "next-plate";
     if (left.size() < moving.size()) show_plate(plate_index(here));
+}
+
+// Is it where something else is?
+bool Engine::crowded(const ModelInstance &instance)
+{
+    const BoundingBoxf3 box = instance.get_object()->instance_bounding_box(instance);
+    for (const ModelInstance *other : instances_of(json::object()))
+        if (other != &instance && box.intersects(other->get_object()->instance_bounding_box(*other))) return true;
+    return false;
 }
 
 // Those that have no place yet: centre when the plate is empty, otherwise next to the others.

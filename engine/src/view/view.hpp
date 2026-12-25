@@ -46,6 +46,7 @@ struct SceneVolume
     int                                 extruder  = 1;
     bool                                printable = true, outside = false;
     std::optional<Transform3d>          stamp; // a text or a drawing: where it is on the surface, which it looks away from
+    bool                                inlaid = false; // it is level with the object, in another colour
     std::array<PaintSource, 4>          paint;
 };
 
@@ -127,9 +128,12 @@ public:
     void drag(const Vec3d &delta);
     // A text or a drawing goes where a pixel meets the matter of its object, on the screen only and until the next scene.
     // False when there is none. Without a part, all is back where it was.
-    bool slide(size_t instance, size_t part, double x, double y, Pick &out);
-    // The point of an object that one sees in front of it, closest to its middle.
-    bool front(size_t instance, Pick &out);
+    bool slide(size_t instance, size_t part, const Vec2d &from, const Vec2d &to, Pick &out);
+    // Where to write on an object: in the middle of the flat face that one sees best, with room around it for this radius in mm, away
+    // from what is already written. Without a flat face, the point one sees closest to its middle.
+    bool front(size_t instance, double radius, Pick &out);
+    // The point of its matter closest to one, all on the plate, without looking at a part of it.
+    bool nearest(size_t instance, size_t part, const Vec3d &point, Pick &out);
 
     // ---- preview
     void show_preview(bool on);
@@ -165,6 +169,9 @@ public:
     void gesture(int kind, double a, double b, double c);
     void look(const std::string &direction);
     void frame(bool selection_only);
+    // Brings what is selected close enough to work on, unless one sees it well already, and keeps it so when the panels change.
+    // Again: keeps it in sight as it grows, if the user has not moved the view since.
+    void approach(bool again);
     // Pixels of the picture that the app covers.
     void set_margins(double left, double top, double right, double bottom);
     bool pick(double x, double y, Pick &out);
@@ -211,7 +218,9 @@ private:
     std::mutex                            m_state_mutex;
     Camera                                m_camera, m_camera_from;
     std::chrono::steady_clock::time_point m_camera_since{};
-    bool                                  m_framed = false, m_margins = false;
+    bool                                  m_margins = false;
+    // What the app put in the middle, until the user moves the view.
+    enum class Framed { No, All, Selection, Close } m_framed = Framed::No;
     std::vector<Volume>                   m_volumes;
     std::vector<ColorRGBA>                m_palette;
     std::map<PaintKey, Paint>             m_paint, m_live_paint;

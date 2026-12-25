@@ -61,6 +61,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     // Once the panel has stopped growing.
     _sized = Timer(const Duration(milliseconds: 90), () {
       if (!mounted) return;
+      _fitted = _studio.tool;
       final scale = MediaQuery.devicePixelRatioOf(context);
       final edges = MediaQuery.paddingOf(context);
       final low = isLowScreen(context);
@@ -71,6 +72,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
           'right': low ? (edges.right + 14 + _panelSize.width) * scale : 0,
         }),
       );
+      unawaited(_studio.approach());
     });
   }
 
@@ -92,6 +94,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
 
   Size _panelSize = Size.zero;
   Timer? _sized;
+  Tool _fitted = Tool.none;
   bool _several = false;
 
   bool _watching = false;
@@ -99,6 +102,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     if (on == _watching) return;
     _watching = on;
     on ? _studio.watch.release() : _studio.watch.hold();
+  }
+
+  /// The keyboard is moving, or the phone was turned: the view waits for the end of it.
+  @override
+  void didChangeMetrics() {
+    if (!_panelSize.isEmpty) _fit();
   }
 
   @override
@@ -186,8 +195,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     final studio = context.studio;
     final wide = MediaQuery.sizeOf(context).width >= _wide;
     final preview = studio.stage == Stage.preview && studio.result != null;
-    if (_several != studio.plates.several) {
+    if (_several != studio.plates.several || _fitted != studio.tool) {
       _several = studio.plates.several;
+      _fitted = studio.tool;
       _fit();
     }
     final panel = SizeReporter(

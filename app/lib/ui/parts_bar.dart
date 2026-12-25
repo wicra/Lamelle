@@ -84,7 +84,13 @@ class PartBar extends StatelessWidget {
           padding: const EdgeInsets.only(top: 4, right: 4),
           child: Row(
             children: [
-              if (studio.presets.filaments.length > 1 && part.role.hasSettings) _PartFilament(part: part, object: object),
+              if (studio.presets.filaments.length > 1 && part.role.hasSettings)
+                FilamentMenu(
+                  tooltip: 'Filament de la partie',
+                  current: part.filament,
+                  like: object.extruder,
+                  onChosen: (n) => studio.edit('extruder', {'volume': part.id, 'extruder': n}),
+                ),
               Expanded(
                 child: _PartChips(object: object, part: part),
               ),
@@ -111,6 +117,7 @@ class PartBar extends StatelessWidget {
         },
         ToolRow(
           tools: [
+            if (part.stamp != null) ToolButton(icon: Icons.edit_outlined, label: 'Modifier', onTap: () => studio.emboss.edit(part.id)),
             tool(Tool.move, Icons.open_with, 'Déplacer'),
             tool(Tool.rotate, Icons.rotate_90_degrees_cw_outlined, 'Tourner'),
             tool(Tool.scale, Icons.aspect_ratio, 'Échelle'),
@@ -193,42 +200,6 @@ class _PartChipsState extends State<_PartChips> {
             onPressed: () => openSheet<void>(context, AddPartSheet(object: widget.object.id), height: .8),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// The filament of a part: that of its object, or its own.
-class _PartFilament extends StatelessWidget {
-  const _PartFilament({required this.part, required this.object});
-
-  final SceneVolume part;
-  final SceneObject object;
-
-  @override
-  Widget build(BuildContext context) {
-    final studio = context.studio;
-    final slots = studio.presets.filaments;
-    final own = part.filament, shown = own == 0 ? object.extruder : own;
-    Color color(int n) => slots.elementAtOrNull(n - 1)?.color ?? Colors.grey;
-    PopupMenuItem<int> item(int n, String text) => PopupMenuItem(
-      value: n,
-      child: Row(
-        children: [
-          FilamentDot(color: color(n == 0 ? object.extruder : n), label: n == 0 ? '' : '$n'),
-          const SizedBox(width: 12),
-          Flexible(child: Text(text)),
-        ],
-      ),
-    );
-    return PopupMenuButton<int>(
-      tooltip: 'Filament de la partie',
-      initialValue: own,
-      onSelected: (n) => studio.edit('extruder', {'volume': part.id, 'extruder': n}),
-      itemBuilder: (_) => [item(0, 'Comme l’objet'), for (final (i, f) in slots.indexed) item(i + 1, f.label.replaceFirst('Elegoo ', ''))],
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: FilamentDot(color: color(shown), label: own == 0 ? '' : '$own', size: 32),
       ),
     );
   }

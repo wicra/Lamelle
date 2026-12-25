@@ -52,6 +52,10 @@ abstract interface class EngineView {
   void gesture(Gesture kind, double a, double b, [double c = 0]);
   Hit? pick(double x, double y);
 
+  /// Shows a text or a drawing moved along its object, by a finger that took it at a pixel and is at another one.
+  /// Tells where it is then, or nothing where there is no object. Back to its place with part 0.
+  Hit? slide(int instance, int part, (double, double) from, (double, double) to);
+
   /// Point of the horizontal plane at height [z] under a pixel.
   (double, double)? onPlane(double x, double y, [double z = 0]);
   (double, double)? project(double x, double y, double z);
@@ -205,11 +209,14 @@ class _NativeView implements EngineView {
   @override
   void gesture(Gesture kind, double a, double b, [double c = 0]) => _lib.gesture(_handle, kind.index, a, b, c);
 
+  Hit get _hit => Hit(_out[0].toInt(), _out[1].toInt(), _out[2].toInt(), [_out[4], _out[5], _out[6]], [_out[7], _out[8], _out[9]]);
+
   @override
-  Hit? pick(double x, double y) {
-    if (_lib.pick(_handle, x, y, _out) == 0) return null;
-    return Hit(_out[0].toInt(), _out[1].toInt(), _out[2].toInt(), [_out[4], _out[5], _out[6]], [_out[7], _out[8], _out[9]]);
-  }
+  Hit? pick(double x, double y) => _lib.pick(_handle, x, y, _out) == 0 ? null : _hit;
+
+  @override
+  Hit? slide(int instance, int part, (double, double) from, (double, double) to) =>
+      _lib.slide(_handle, instance, part, from.$1, from.$2, to.$1, to.$2, _out) == 0 ? null : _hit;
 
   @override
   (double, double)? onPlane(double x, double y, [double z = 0]) => _lib.unproject(_handle, x, y, z, _out) == 0 ? null : (_out[0], _out[1]);

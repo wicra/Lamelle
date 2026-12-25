@@ -9,6 +9,7 @@ import '../state/studio.dart';
 import 'advisor_sheet.dart';
 import 'cut_panel.dart';
 import 'ears_panel.dart';
+import 'emboss_panel.dart';
 import 'export.dart';
 import 'heights_panel.dart';
 import 'measure_panel.dart';
@@ -36,6 +37,8 @@ class ObjectBar extends StatelessWidget {
         return const EarsPanel();
       case Tool.measure:
         return const MeasurePanel();
+      case Tool.text:
+        return const EmbossPanel();
       case _:
     }
     if (studio.part != null) return const PartBar();
@@ -60,7 +63,14 @@ class ObjectBar extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(slots.length > 1 ? 8 : 16, 6, 4, 0),
           child: Row(
             children: [
-              if (slots.length > 1) ...[_FilamentPicker(objects: objects), const SizedBox(width: 6)],
+              if (slots.length > 1) ...[
+                FilamentMenu(
+                  tooltip: 'Filament de l’objet',
+                  current: objects.first.extruder,
+                  onChosen: (n) => studio.edit('extruder', {...studio.targetObjects, 'extruder': n}),
+                ),
+                const SizedBox(width: 6),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -93,7 +103,6 @@ class ObjectBar extends StatelessWidget {
           Tool.scale => const ScalePanel(),
           Tool.flat => const _FlatPanel(),
           Tool.copy => const _CopyPanel(),
-          Tool.text => const _TextPanel(),
           _ => const SizedBox.shrink(),
         },
         ToolRow(
@@ -106,7 +115,7 @@ class ObjectBar extends StatelessWidget {
             ToolButton(icon: Icons.brush_outlined, label: 'Peindre', onTap: () => openSheet<void>(context, const PaintChoice())),
             tool(Tool.cut, Icons.content_cut, 'Couper'),
             ToolButton(icon: Icons.category_outlined, label: 'Parties', onTap: () => openParts(context, objects.first)),
-            tool(Tool.text, Icons.title, 'Texte'),
+            tool(Tool.text, Icons.title, 'Texte, logo'),
             tool(Tool.measure, Icons.straighten, 'Mesurer'),
             ToolButton(
               icon: Icons.tune,
@@ -146,45 +155,6 @@ class _OptimizeButton extends StatelessWidget {
             label: const Text('Optimiser', style: TextStyle(fontWeight: FontWeight.w700)),
           )
         : IconButton(tooltip: 'Optimiser', onPressed: () => openAdvisor(context), icon: icon);
-  }
-}
-
-/// The filament of the selected objects, one touch away.
-class _FilamentPicker extends StatelessWidget {
-  const _FilamentPicker({required this.objects});
-
-  final List<SceneObject> objects;
-
-  @override
-  Widget build(BuildContext context) {
-    final studio = context.studio;
-    final slots = studio.presets.filaments;
-    final current = objects.first.extruder;
-    return PopupMenuButton<int>(
-      tooltip: 'Filament de l’objet',
-      initialValue: current,
-      onSelected: (n) => studio.edit('extruder', {
-        'objects': [for (final o in objects) o.id],
-        'extruder': n,
-      }),
-      itemBuilder: (_) => [
-        for (final (i, f) in slots.indexed)
-          PopupMenuItem(
-            value: i + 1,
-            child: Row(
-              children: [
-                FilamentDot(color: f.color, label: '${i + 1}'),
-                const SizedBox(width: 12),
-                Flexible(child: Text(f.label.replaceFirst('Elegoo ', ''))),
-              ],
-            ),
-          ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: FilamentDot(color: slots.elementAtOrNull(current - 1)?.color ?? Colors.grey, label: '$current', size: 32),
-      ),
-    );
   }
 }
 
@@ -240,141 +210,6 @@ class _CopyPanelState extends State<_CopyPanel> {
           TextButton(
             onPressed: () => studio.edit('fill', studio.targetObjects),
             child: const Text('Remplir le\nplateau', textAlign: TextAlign.center),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TextPanel extends StatefulWidget {
-  const _TextPanel();
-
-  @override
-  State<_TextPanel> createState() => _TextPanelState();
-}
-
-class _TextPanelState extends State<_TextPanel> {
-  late final Studio _studio = context.readStudio;
-  late final _text = TextEditingController(text: _studio.draft.text);
-  Timer? _typing;
-
-  /// While the slider is held.
-  double? _angle;
-
-  @override
-  void dispose() {
-    _typing?.cancel();
-    _text.dispose();
-    super.dispose();
-  }
-
-  void _typed(String text) {
-    _typing?.cancel();
-    _typing = Timer(const Duration(milliseconds: 350), () => _studio.write(_studio.draft.copyWith(text: text)));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final studio = context.studio;
-    final draft = studio.draft;
-    final fonts = studio.fonts;
-    final font = fonts.where((f) => f.$1 == draft.font).firstOrNull ?? fonts.first;
-    final placed = draft.volume != null;
-    return Padding(
-      padding: panelPadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _text,
-                  onChanged: _typed,
-                  textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(hintText: 'Votre texte'),
-                ),
-              ),
-              const SizedBox(width: 6),
-              PopupMenuButton<String>(
-                tooltip: 'Police',
-                onSelected: (path) => path == '+' ? studio.addFont() : studio.write(studio.draft.copyWith(font: path)),
-                itemBuilder: (_) => [
-                  for (final (path, name) in fonts) CheckedPopupMenuItem(value: path, checked: path == font.$1, child: Text(name)),
-                  const PopupMenuDivider(),
-                  const PopupMenuItem(value: '+', child: Text('Ajouter une police…')),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
-                  child: Row(children: [Text(font.$2), const Icon(Icons.arrow_drop_down)]),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: NumberField(
-                  label: 'Hauteur',
-                  unit: 'mm',
-                  value: fieldNumber(draft.size),
-                  onChanged: (v) => studio.write(studio.draft.copyWith(size: double.parse(v).clamp(.5, 500))),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: NumberField(
-                  label: draft.carve ? 'Profondeur' : 'Épaisseur',
-                  unit: 'mm',
-                  value: fieldNumber(draft.depth),
-                  onChanged: (v) => studio.write(studio.draft.copyWith(depth: double.parse(v).clamp(.1, 100))),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              ChoiceChip(
-                label: const Text('Relief'),
-                showCheckmark: false,
-                selected: !draft.carve,
-                onSelected: (_) => studio.write(studio.draft.copyWith(carve: false)),
-              ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: const Text('Gravé'),
-                showCheckmark: false,
-                selected: draft.carve,
-                onSelected: (_) => studio.write(studio.draft.copyWith(carve: true)),
-              ),
-              const SizedBox(width: 12),
-              Icon(Icons.rotate_left, size: 20, color: context.colors.onSurfaceVariant),
-              Expanded(
-                child: Slider(
-                  value: _angle ?? draft.angle,
-                  min: -180,
-                  max: 180,
-                  divisions: 72,
-                  semanticFormatterCallback: (v) => 'Rotation ${v.round()} degrés',
-                  onChanged: (v) => setState(() => _angle = v),
-                  onChangeEnd: (v) {
-                    _angle = null;
-                    unawaited(studio.write(studio.draft.copyWith(angle: v)));
-                  },
-                ),
-              ),
-              SizedBox(width: 44, child: Text('${(_angle ?? draft.angle).round()} °', textAlign: TextAlign.right)),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              placed ? 'Touchez un autre endroit pour déplacer le texte.' : 'Touchez l’objet là où écrire.',
-              style: TextStyle(color: placed ? context.colors.onSurfaceVariant : context.colors.primary),
-            ),
           ),
         ],
       ),

@@ -268,6 +268,9 @@ class SceneInstance extends Placed {
 /// What a part of an object is for.
 enum Role { part, negative, modifier, blocker, enforcer }
 
+/// What a part can be made from, other than a shape.
+enum Stamp { text, drawing }
+
 /// A part of an object. Its place is that in the first copy of the object.
 class SceneVolume extends Placed {
   SceneVolume(super.j)
@@ -277,6 +280,7 @@ class SceneVolume extends Placed {
       extruder = j['extruder'] as int? ?? 1,
       triangles = j['triangles'] as int,
       openEdges = j['openEdges'] as int? ?? 0,
+      stamp = Stamp.values.asNameMap()[j['emboss']],
       config = (j['config'] as Json).cast(),
       painted = {
         for (final kind in ['support', 'seam', 'color', 'fuzzy'])
@@ -286,6 +290,9 @@ class SceneVolume extends Placed {
   final int id, extruder, triangles, openEdges;
   final String name;
   final Role role;
+
+  /// It was made from this, and can be changed again.
+  final Stamp? stamp;
   final Map<String, String> config;
   final Set<String> painted;
 

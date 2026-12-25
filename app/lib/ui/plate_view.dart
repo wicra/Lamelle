@@ -23,7 +23,7 @@ class PlateView extends StatefulWidget {
   State<PlateView> createState() => _PlateViewState();
 }
 
-enum _Action { waiting, orbit, drag, paint, camera, done }
+enum _Action { waiting, orbit, drag, slide, paint, camera, done }
 
 class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMixin {
   Studio get studio => widget.studio;
@@ -160,6 +160,8 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
           _dragBy = (to.$1 - _dragFrom!.$1, to.$2 - _dragFrom!.$2);
           view.drag(_dragBy.$1, _dragBy.$2);
         }
+      case _Action.slide:
+        studio.emboss.slide(at.dx * _scale, at.dy * _scale);
       case _Action.paint:
         view.paint(1, at.dx * _scale, at.dy * _scale);
       case _:
@@ -172,7 +174,9 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     final hit = _hit;
     if (studio.painting != null) {
       _action = hit != null && view.paint(0, x, y) ? _Action.paint : _Action.orbit;
-    } else if (hit != null && _inHand(hit) && (studio.tool == Tool.none || studio.tool == Tool.move)) {
+    } else if (hit != null && _onSurface(hit) && studio.emboss.hold(hit, x, y)) {
+      _action = _Action.slide;
+    } else if (hit != null && _inHand(hit) && (studio.tool == Tool.none || studio.tool == Tool.move || studio.tool == Tool.text && studio.emboss.alone)) {
       _dragFrom = view.onPlane(x, y, hit.point[2]);
       _dragBy = (0, 0);
       _action = _dragFrom == null ? _Action.orbit : _Action.drag;
@@ -183,6 +187,9 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
 
   /// What the finger may move: the selected objects, or the part being worked on.
   bool _inHand(Hit hit) => studio.selection.contains(hit.instance) && (studio.part == null || studio.part!.id == hit.volume);
+
+  /// A text or a drawing, which stays on its object: with its tool, or as the part being worked on.
+  bool _onSurface(Hit hit) => _inHand(hit) && (studio.tool == Tool.text || studio.part != null && (studio.tool == Tool.none || studio.tool == Tool.move));
 
   void _up(PointerEvent event) {
     if (_fingers.remove(event.pointer) == null) return;
@@ -200,6 +207,8 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
   void _finish() {
     if (_action == _Action.drag && _dragBy != (0.0, 0.0)) {
       unawaited(studio.moveSelection(_dragBy.$1, _dragBy.$2));
+    } else if (_action == _Action.slide) {
+      unawaited(studio.emboss.drop());
     } else if (_action == _Action.paint) {
       view.paint(2, _last.dx * _scale, _last.dy * _scale);
       unawaited(studio.strokeDone());
@@ -212,7 +221,11 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     final twice = now.difference(_lastTap) < const Duration(milliseconds: 300) && (at - _lastTapAt).distance < 30;
     _lastTap = twice ? DateTime(0) : now;
     _lastTapAt = at;
-    final hit = _hit;
+    final hit = _hit, typing = FocusManager.instance.primaryFocus;
+    if (typing?.context?.widget is EditableText) {
+      typing!.unfocus(); // the plate needs the room of the keyboard
+      if (hit == null) return;
+    }
     if (studio.painting != null) {
       if (hit == null || !view.paint(0, at.dx * _scale, at.dy * _scale)) return;
       view.paint(2, at.dx * _scale, at.dy * _scale);
@@ -224,7 +237,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     } else if (studio.tool == Tool.flat && hit != null) {
       unawaited(studio.edit('layflat', {'instance': hit.instance, 'normal': hit.normal}));
     } else if (studio.tool == Tool.text && hit != null) {
-      unawaited(studio.writeAt(hit));
+      unawaited(studio.emboss.touch(hit));
     } else if (studio.tool == Tool.ears) {
       unawaited(_ear(at));
     } else if (studio.tool == Tool.measure) {
@@ -240,6 +253,8 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       unawaited(studio.select({}));
     } else if (!studio.selection.contains(hit.instance)) {
       unawaited(studio.select({hit.instance}));
+    } else if (studio.scene.volume(hit.volume)?.stamp != null) {
+      unawaited(studio.emboss.edit(hit.volume, instance: hit.instance));
     }
   }
 

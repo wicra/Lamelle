@@ -250,11 +250,11 @@ int sc_view_pick(sc_engine *handle, double x, double y, double *out)
     }, 0);
 }
 
-int sc_view_slide(sc_engine *handle, int64_t instance, int64_t part, double x, double y, double *out)
+int sc_view_slide(sc_engine *handle, int64_t instance, int64_t part, double from_x, double from_y, double x, double y, double *out)
 {
     return guarded([&] {
         sc::Pick pick;
-        return handle->engine->view.slide(size_t(instance), size_t(part), x, y, pick) ? tell(pick, out) : 0;
+        return handle->engine->view.slide(size_t(instance), size_t(part), {from_x, from_y}, {x, y}, pick) ? tell(pick, out) : 0;
     }, 0);
 }
 

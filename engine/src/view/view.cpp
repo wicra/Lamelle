@@ -486,11 +486,12 @@ Frame View::build_frame()
             item.selected = false;
         }
 
-        if (source.type != ModelVolumeType::MODEL_PART) {
+        if (source.type != ModelVolumeType::MODEL_PART && !source.inlaid) {
             item.key  = source.mesh;
             item.mesh = &source.mesh->its;
             switch (source.type) {
-            case ModelVolumeType::NEGATIVE_VOLUME: item.color = ColorRGBA(0.5f, 0.5f, 0.5f, 0.45f); break;
+            // Letters cut in an object look like their shadow. A larger hole does not hide what is behind.
+            case ModelVolumeType::NEGATIVE_VOLUME: item.color = source.stamp ? ColorRGBA(0.05f, 0.05f, 0.08f, 0.6f) : ColorRGBA(0.5f, 0.5f, 0.5f, 0.45f); break;
             case ModelVolumeType::SUPPORT_BLOCKER: item.color = ColorRGBA(BLOCKER.r(), BLOCKER.g(), BLOCKER.b(), 0.4f); break;
             case ModelVolumeType::SUPPORT_ENFORCER: item.color = ColorRGBA(ENFORCER.r(), ENFORCER.g(), ENFORCER.b(), 0.4f); break;
             default: item.color = ColorRGBA(0.95f, 0.85f, 0.2f, 0.35f);
@@ -761,11 +762,30 @@ void View::move_camera(const Camera &to)
     m_camera_since = std::chrono::steady_clock::now();
 }
 
+// What takes less than this of the free part of the view is too far to work on.
+static constexpr double CLOSE = 0.45;
+
+// Is all of the box in what the panels leave free, and how much of that does it take, in the direction where it takes the most?
+static bool in_sight(const Camera &camera, const BoundingBoxf3 &box, double &share)
+{
+    Vec2d low(1e9, 1e9), high(-1e9, -1e9);
+    bool  all = true;
+    for (int i = 0; i < 8; ++i) {
+        Vec2d pixel = Vec2d::Zero();
+        all &= camera.project(Vec3d(i & 1 ? box.max.x() : box.min.x(), i & 2 ? box.max.y() : box.min.y(), i & 4 ? box.max.z() : box.min.z()), pixel);
+        low  = low.cwiseMin(pixel);
+        high = high.cwiseMax(pixel);
+    }
+    const Vec2d from(camera.left, camera.top), to(camera.width - camera.right_side, camera.height - camera.bottom);
+    share = (high.cwiseMin(to) - low.cwiseMax(from)).cwiseQuotient(to - from).maxCoeff();
+    return all && (low.array() >= from.array() - 1.).all() && (high.array() <= to.array() + 1.).all();
+}
+
 void View::set_margins(double left, double top, double right, double bottom)
 {
     {
         std::lock_guard<std::mutex> lock(m_state_mutex);
-        Camera to = current_camera();
+        Camera to = m_camera;
         // At least a third of the view stays.
         const double x = std::min(1., to.width * 2. / 3. / std::max(1., left + right)), y = std::min(1., to.height * 2. / 3. / std::max(1., top + bottom));
         to.left       = left * x;
@@ -775,6 +795,11 @@ void View::set_margins(double left, double top, double right, double bottom)
         // The plate was framed before the panels were known.
         if (!m_margins && m_bed_box.defined) to.frame(m_bed_box, 1.05);
         m_margins = true;
+        // What the app put in the middle stays in sight, and close when it was brought there.
+        if (double share = 0.; m_framed != Framed::No)
+            if (const BoundingBoxf3 box = content_box(m_framed != Framed::All);
+                box.defined && (!in_sight(to, box, share) || (m_framed == Framed::Close && share < CLOSE)))
+                to.frame(box, 1.25);
         move_camera(to);
     }
     touch();
@@ -792,6 +817,7 @@ void View::gesture(int kind, double a, double b, double c)
         std::lock_guard<std::mutex> lock(m_state_mutex);
         m_camera       = next_camera();
         m_camera_since = {};
+        m_framed       = Framed::No;
         if (kind == 0) m_camera.orbit(a, b);
         else if (kind == 1) m_camera.pan(a, b);
         else if (kind == 2) m_camera.zoom(a, b, c);
@@ -823,6 +849,7 @@ void View::look(const std::string &direction)
         BoundingBoxf3 box = content_box(false);
         box.merge(m_bed_box);
         to.frame(box, 1.05);
+        m_framed = Framed::No;
         move_camera(to);
     }
     touch();
@@ -842,6 +869,27 @@ void View::frame(bool selection_only)
                 box.max[axis] += missing / 2.;
             }
         to.frame(box, 1.25);
+        m_framed = selection_only ? Framed::Selection : Framed::All;
+        move_camera(to);
+    }
+    touch();
+}
+
+void View::approach(bool again)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        const BoundingBoxf3 box = content_box(true);
+        if (!box.defined) return;
+        Camera     to    = m_camera;
+        double     share = 0.;
+        const bool all   = in_sight(to, box, share);
+        if (again ? all || m_framed == Framed::No : share >= CLOSE) {
+            if (all) m_framed = Framed::Close;
+            return;
+        }
+        to.frame(box, 1.25);
+        m_framed = Framed::Close;
         move_camera(to);
     }
     touch();
@@ -915,7 +963,7 @@ bool View::pick(double x, double y, Pick &out)
     });
 }
 
-bool View::slide(size_t instance, size_t part, double x, double y, Pick &out)
+bool View::slide(size_t instance, size_t part, const Vec2d &from, const Vec2d &to, Pick &out)
 {
     bool found = false;
     {
@@ -924,11 +972,15 @@ bool View::slide(size_t instance, size_t part, double x, double y, Pick &out)
         if (held == m_volumes.end() || !held->source.stamp) {
             m_slid = 0;
         } else {
-            found = cast(current_camera(), x, y, out, [&](const Volume &volume) {
+            const Transform3d &world = held->source.world, &stamp = *held->source.stamp;
+            const Camera       camera = current_camera();
+            Vec2d              middle; // it stays as far from the finger as it was
+            if (!camera.project(stamp.translation(), middle)) return false;
+            middle += to - from;
+            found = cast(camera, middle.x(), middle.y(), out, [&](const Volume &volume) {
                 return int(volume.source.instance_id == instance && volume.source.volume_id != part && volume.source.type == ModelVolumeType::MODEL_PART);
             });
             if (!found) return false;
-            const Transform3d &world = held->source.world, &stamp = *held->source.stamp;
             m_slide = world.inverse() * Emboss::create_transformation_onto_surface(out.hit, out.normal) *
                       Emboss::create_transformation_onto_surface(stamp.translation(), stamp.linear().col(2).normalized()).inverse() * world;
             m_slid = part;
@@ -938,22 +990,119 @@ bool View::slide(size_t instance, size_t part, double x, double y, Pick &out)
     return found;
 }
 
-bool View::front(size_t instance, Pick &out)
+bool View::nearest(size_t instance, size_t part, const Vec3d &point, Pick &out)
 {
     std::lock_guard<std::mutex> lock(m_state_mutex);
-    BoundingBoxf3 box;
-    for (const Volume &volume : m_volumes)
-        if (volume.source.instance_id == instance && volume.source.type == ModelVolumeType::MODEL_PART) box.merge(volume.box);
+    double                      best = std::numeric_limits<double>::max();
+    for (const Volume &volume : m_volumes) {
+        if (volume.source.instance_id != instance || volume.source.volume_id == part || volume.source.type != ModelVolumeType::MODEL_PART) continue;
+        const auto found = m_ray_meshes.find(volume.source.mesh.get());
+        if (found == m_ray_meshes.end()) continue;
+        const Transform3d &world = volume.source.world;
+        const auto        &its   = found->second->mesh->its;
+        const Vec3d        local = world.inverse() * point;
+        size_t             facet = 0;
+        Vec3d              there = Vec3d::Zero();
+        if (AABBTreeIndirect::squared_distance_to_indexed_triangle_set(its.vertices, its.indices, found->second->tree, local, facet, there) < 0.) continue;
+        const Vec3d  hit  = world * there;
+        const double away = (hit - point).norm();
+        if (away >= best) continue;
+        best            = away;
+        out.object_id   = volume.source.object_id;
+        out.instance_id = instance;
+        out.volume_id   = volume.source.volume_id;
+        out.facet       = int(facet);
+        out.mesh_hit    = there.cast<float>();
+        out.hit         = hit;
+        out.normal      = (world.linear().inverse().transpose() * its_face_normal(its, int(facet)).cast<double>()).normalized();
+    }
+    return best < std::numeric_limits<double>::max();
+}
+
+bool View::front(size_t instance, double radius, Pick &out)
+{
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    BoundingBoxf3    box;
+    std::set<size_t> written;
+    for (const Volume &volume : m_volumes) {
+        if (volume.source.instance_id != instance || volume.source.type != ModelVolumeType::MODEL_PART) continue;
+        box.merge(volume.box);
+        if (volume.source.stamp) written.insert(volume.source.volume_id);
+    }
     if (!box.defined) return false;
-    const Camera &camera = m_camera; // where it is going
-    Vec2d         middle;
-    if (!camera.project(box.center(), middle)) return false;
+    const Camera camera = m_camera; // where it is going
+    Vec2d        low    = Vec2d::Constant(std::numeric_limits<double>::max()), high = -low, middle;
+    for (int corner = 0; corner < 8; ++corner) {
+        Vec2d pixel;
+        if (!camera.project({corner & 1 ? box.max.x() : box.min.x(), corner & 2 ? box.max.y() : box.min.y(), corner & 4 ? box.max.z() : box.min.z()}, pixel)) return false;
+        low  = low.cwiseMin(pixel);
+        high = high.cwiseMax(pixel);
+    }
+    const auto its = [&](const Volume &volume) { return int(volume.source.instance_id == instance && volume.source.type == ModelVolumeType::MODEL_PART); };
+
+    // What is seen of it, point by point, and which flat face each one is on.
+    struct Face { Vec3d normal; double at; std::vector<int> seen; };
+    constexpr int                    SIDE = 28;
+    std::vector<std::optional<Pick>> seen(SIDE * SIDE);
+    std::vector<int>                 face_of(SIDE * SIDE, -1);
+    std::vector<Face>                faces;
+    const auto                       pixel_of = [&](int i) { return Vec2d(low + (high - low).cwiseProduct(Vec2d((i % SIDE + 0.5) / SIDE, (i / SIDE + 0.5) / SIDE))); };
+    size_t                           hits     = 0;
+    for (int i = 0; i < SIDE * SIDE; ++i) {
+        Pick        pick;
+        const Vec2d pixel = pixel_of(i);
+        if (!cast(camera, pixel.x(), pixel.y(), pick, its)) continue;
+        ++hits;
+        seen[i] = pick;
+        if (written.count(pick.volume_id) != 0) continue;
+        const double at    = pick.normal.dot(pick.hit);
+        const auto   found = std::find_if(faces.begin(), faces.end(), [&](const Face &face) { return face.normal.dot(pick.normal) > 0.9999 && std::abs(face.at - at) < 0.05; });
+        face_of[i]         = int(found - faces.begin());
+        if (found == faces.end()) faces.push_back({pick.normal, at, {}});
+        faces[face_of[i]].seen.push_back(i);
+    }
+
+    double best = 0.;
+    for (size_t f = 0; f < faces.size(); ++f) {
+        const Face &face = faces[f];
+        // A facet of a round shape is not a face.
+        if (face.seen.size() < 8 || double(face.seen.size()) < 0.12 * double(hits)) continue;
+        std::vector<Vec3d> around; // where it stops, on its own plane
+        for (int i = 0; i < SIDE * SIDE; ++i) {
+            if (face_of[i] == int(f)) continue;
+            Vec3d       origin, along;
+            const Vec2d pixel = pixel_of(i);
+            camera.ray(pixel.x(), pixel.y(), origin, along);
+            const double towards = along.dot(face.normal);
+            if (std::abs(towards) > 1e-6) around.push_back(origin + along * ((face.at - origin.dot(face.normal)) / towards));
+        }
+        Vec3d center = Vec3d::Zero();
+        for (int i : face.seen) center += seen[i]->hit / double(face.seen.size());
+        for (int i : face.seen) {
+            double room = std::numeric_limits<double>::max();
+            for (const Vec3d &edge : around) room = std::min(room, (edge - seen[i]->hit).norm());
+            // First the room it has, then how large the face looks, upright ones being easier to read, then how close it is to its middle.
+            const double score = std::floor(std::min(1., room / radius) * 20.) * 1000. +
+                                 100. * double(face.seen.size()) / double(hits) * (std::abs(face.normal.z()) < 0.3 ? 1.2 : 1.) - (seen[i]->hit - center).norm() / box.size().norm();
+            if (score <= best) continue;
+            best = score;
+            out  = *seen[i];
+        }
+        // The middle itself, between the points that were looked at.
+        Vec2d pixel;
+        Pick  there;
+        if (!camera.project(center, pixel) || !cast(camera, pixel.x(), pixel.y(), there, its) || written.count(there.volume_id) != 0) continue;
+        const double step = 1.5 * box.size().norm() / SIDE;
+        if ((there.hit - center).norm() < 0.05 && (out.hit - center).norm() < step && out.normal.dot(face.normal) > 0.9999) out = there;
+    }
+    if (best > 0.) return true;
+
     // Around the middle, for an object that is hollow there.
+    if (!camera.project(box.center(), middle)) return false;
     const double reach = 0.5 * box.size().norm() / camera.mm_per_pixel_at(box.center());
     for (int ring = 0; ring <= 8; ++ring)
         for (int i = 0, count = std::max(1, ring * 6); i < count; ++i) {
             const double angle = 2. * PI * i / count, away = reach * ring / 8.;
-            const auto   its   = [&](const Volume &volume) { return int(volume.source.instance_id == instance && volume.source.type == ModelVolumeType::MODEL_PART); };
             if (cast(camera, middle.x() + away * std::cos(angle), middle.y() + away * std::sin(angle), out, its)) return true;
         }
     return false;

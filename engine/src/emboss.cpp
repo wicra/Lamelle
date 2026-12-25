@@ -265,6 +265,12 @@ const char *wrap_name(const EmbossShape &shape, const std::optional<TextConfigur
     return shape.projection.use_surface ? (letters ? "around" : "surface") : (letters ? "letters" : "flat");
 }
 
+double middle(const EmbossShape &shape)
+{
+    const BoundingBox box = get_extents(shape.shapes_with_ids);
+    return 0.5 * double(box.min.x() + box.max.x()) * shape.scale;
+}
+
 double natural_width(const EmbossShape &shape)
 {
     const BoundingBox box = get_extents(shape.shapes_with_ids);
@@ -287,9 +293,12 @@ struct Engine::Stamp
     Emboss::FontFileWithCache        font;
     std::string                      missing;    // letters that no font has
     double                           beside = 0; // how much of it found no surface: 1 for all
+    bool                             flat   = false; // it is on one flat face
 
-    // The solid it makes on the solid parts of an object, but one, when it is there in its coordinates. Or on nothing.
-    TriangleMesh on(const ModelObject *object, const ModelVolume *without, const Transform3d &place, bool outside)
+    ExPolygons outline() { return union_with_delta(shape, Emboss::UNION_DELTA, Emboss::UNION_MAX_ITERATIN); }
+
+    // The solid parts of an object, but one, in the coordinates of the shape when it is there.
+    static Meshes solids(const ModelObject *object, const ModelVolume *without, const Transform3d &place)
     {
         Meshes pieces;
         for (const ModelVolume *volume : object == nullptr ? ModelVolumePtrs() : object->volumes) {
@@ -297,14 +306,22 @@ struct Engine::Stamp
             pieces.push_back(volume->mesh().its);
             its_transform(pieces.back(), Transform3d(place.inverse() * volume->get_matrix()), true);
         }
+        return pieces;
+    }
+
+    // What it makes on them, or on nothing.
+    TriangleMesh on(const ModelObject *object, const ModelVolume *without, const Transform3d &place, bool outside)
+    {
+        const Meshes pieces = solids(object, without, place);
         const double depth = shape.projection.depth, front = outside ? depth : SKIN, back = outside ? -SKIN : -depth;
         indexed_triangle_set made;
         double               covered = 0.;
-        const ExPolygons     whole   = union_with_delta(shape, Emboss::UNION_DELTA, Emboss::UNION_MAX_ITERATIN);
+        const ExPolygons     whole   = outline();
         const double         wanted  = area(whole) * shape.scale * shape.scale;
+        flat                         = on_flat_face(whole, shape.scale, pieces);
         if (text && text->style.prop.per_glyph && !pieces.empty()) made = around(shape, text->style.prop, *font.font_file, pieces, front, back, covered);
         else {
-            if (pieces.empty() || on_flat_face(whole, shape.scale, pieces)) covered = wanted;
+            if (pieces.empty() || flat) covered = wanted;
             if (pieces.empty()) made = prism(whole, shape.scale, 0., depth);
             else if (shape.projection.use_surface)
                 made = covered > 0. ? prism(whole, shape.scale, back, front) : along_surface(whole, shape.scale, Transform3d::Identity(), pieces, front, back, covered);
@@ -437,6 +454,7 @@ void Engine::emboss(const json &a)
     ModelVolume   *old      = given("volume") ? volume_by_id(a["volume"].get<size_t>()) : nullptr;
     ModelInstance *instance = given("instance") ? instance_by_id(a["instance"].get<size_t>()) : nullptr;
     ModelObject   *object   = instance != nullptr ? instance->get_object() : old != nullptr ? old->get_object() : nullptr;
+    const ModelVolume *like = old;
     if (old != nullptr && old->get_object() != object) old = nullptr; // written there too
     if (object != nullptr && instance == nullptr) instance = object->instances.front();
     const bool   alone = object == nullptr || (old != nullptr && object->volumes.size() == 1);
@@ -485,10 +503,10 @@ void Engine::emboss(const json &a)
         if (given("svg")) {
             file.path      = name; // the project does not say where the file was
             file.file_data = read_from_disk(a["svg"].get<std::string>());
-        } else if (old != nullptr && old->is_svg() && old->emboss_shape->svg_file) {
-            file      = *old->emboss_shape->svg_file;
+        } else if (like != nullptr && like->is_svg() && like->emboss_shape->svg_file) {
+            file       = *like->emboss_shape->svg_file;
             file.image = nullptr;
-            if (name.empty()) name = old->name;
+            if (name.empty()) name = like->name;
         }
         if (file.file_data == nullptr) throw UserError("no-drawing");
         const double natural = natural_width(stamp(file, 1.).shape);
@@ -498,6 +516,15 @@ void Engine::emboss(const json &a)
     }
     made.shape.projection.depth       = depth;
     made.shape.projection.use_surface = !alone && (!a.contains("wrap") || a["wrap"] == "surface" || a["wrap"] == "around");
+
+    // Aligned another way, its lines move, and not the whole text.
+    double aside = 0.;
+    if (made.text && old != nullptr && old->text_configuration && !given("point"))
+        if (const auto &align = old->text_configuration->style.prop.align.first; align != made.text->style.prop.align.first) {
+            TextConfiguration before       = *made.text;
+            before.style.prop.align.first = align;
+            aside                          = middle(stamp(std::move(before), font_path(made.text->style), backup_fonts()).shape) - middle(made.shape);
+        }
 
     const ModelVolumeType type = alone ? ModelVolumeType::MODEL_PART : volume_type(a.value("type", std::string("part")));
     Transform3d           place = Transform3d::Identity();
@@ -510,8 +537,20 @@ void Engine::emboss(const json &a)
             const Transform3d world = there * (old->emboss_shape ? place_of(*old) : old->get_matrix());
             at.hit    = world.translation();
             at.normal = world.linear().col(2);
-        } else if (!view.front(instance->id().id, at))
-            throw UserError(tr("There is no valid surface for text projection."));
+            // Aside is along the surface, by small steps.
+            constexpr int STEPS = 24;
+            Vec3d         step  = world.linear().col(0).normalized() * (aside / STEPS);
+            for (int i = 0; i < STEPS && step.norm() > 1e-6; ++i) {
+                if (!view.nearest(instance->id().id, old->id().id, at.hit + step, at)) break;
+                step -= at.normal * step.dot(at.normal);
+                step *= std::abs(aside) / STEPS / std::max(1e-9, step.norm());
+            }
+        } else {
+            // With room for a word: the first letter is not alone for long.
+            const BoundingBox drawn = get_extents(made.shape.shapes_with_ids);
+            const double      room  = std::max(0.45 * drawn.size().cast<double>().norm() * made.shape.scale * wide, made.text ? 2. * size : 0.);
+            if (!view.front(instance->id().id, room, at)) throw UserError(tr("There is no valid surface for text projection."));
+        }
         place = there.inverse() * Emboss::create_transformation_onto_surface(at.hit, at.normal.normalized()) *
                 Geometry::rotation_transform(Vec3d(0., 0., radians(a.value("angle", 0.))));
     } else if (old != nullptr)
@@ -520,6 +559,7 @@ void Engine::emboss(const json &a)
         const Vec3d by = lengths(place);
         place.linear() = place.linear() * Vec3d(1. / by.x(), 1. / by.y(), 1. / by.z()).asDiagonal();
         if (place.linear().determinant() < 0.) place.linear().col(0) *= -1.;
+        place.translate(Vec3d(aside, 0., 0.));
     }
     place.linear() = place.linear() * Vec3d(wide * stretch * mirror, wide, 1.).asDiagonal();
 
@@ -535,7 +575,8 @@ void Engine::emboss(const json &a)
         m_note = "emboss-flat";
     }
 
-    ModelVolume *volume = old;
+    const bool   had_room = alone && old != nullptr && !crowded(*object->instances.front());
+    ModelVolume *volume   = old;
     if (volume == nullptr) {
         if (object == nullptr) {
             object       = m_model.add_object();
@@ -559,11 +600,14 @@ void Engine::emboss(const json &a)
     else if (!volume->config.has("extruder") && !alone) volume->config.set("extruder", 0);
     m_emboss_missing = made.missing;
     m_emboss_beside  = made.beside;
+    m_emboss_flat    = made.flat;
     m_emboss_thin    = thin;
     m_added_volume   = volume->id().id;
     object->sort_volumes(true);
-    if (object->instances.empty()) place_new({object});
-    else settle(*object);
+    if (object->instances.empty()) return place_new({object});
+    settle(*object);
+    // Longer than it was, it makes way for the others.
+    if (had_room && crowded(*object->instances.front())) make_room({object->instances.front()});
 }
 
 // How it was made, in the terms of the method above.
@@ -640,6 +684,7 @@ void Engine::follow_surface(ModelVolume &volume)
     volume.set_transformation(Geometry::Transformation(place));
     m_emboss_missing          = made->missing;
     m_emboss_beside           = made->beside;
+    m_emboss_flat             = made->flat;
     m_emboss_thin             = too_thin(*made, lengths(place).y());
     volume.text_configuration = made->text;
     volume.emboss_shape       = std::move(made->shape);
@@ -686,21 +731,29 @@ void Engine::register_emboss()
         return [this, put = std::move(put)](const json &a) {
             m_emboss_missing.clear();
             m_emboss_beside = m_emboss_thin = 0.;
+            m_emboss_flat                   = false;
             json reply = put(a), made = {{"volume", reply["volume"]}};
             if (a.contains("instance") && !a["instance"].is_null()) made["instance"] = a["instance"];
             reply["emboss"]            = embossed(made);
             reply["emboss"]["missing"] = m_emboss_missing;
             reply["emboss"]["beside"]  = m_emboss_beside;
             reply["emboss"]["thin"]    = m_emboss_thin;
+            reply["emboss"]["flat"]    = m_emboss_flat;
             return reply;
         };
     };
     m_methods["emboss"]       = telling(edit("Text", [this](const json &a) { emboss(a); }));
     m_methods["emboss.place"] = telling(edit("Move", [this](const json &a) { place_stamp(a); }));
-    m_methods["emboss.of"]    = [this](const json &a) { return embossed(a); };
-    // Those that come with the app, and those the user added.
+    m_methods["emboss.of"]    = [this](const json &a) {
+        const ModelVolume   *volume = volume_by_id(a.at("volume").get<size_t>());
+        json                 state  = embossed(a);
+        std::optional<Stamp> made   = stamp_of(*volume);
+        state["flat"]               = made && on_flat_face(made->outline(), made->shape.scale, Stamp::solids(volume->get_object(), volume, place_of(*volume)));
+        return state;
+    };
+    // Those that come with the app, and those the user added, in this folder.
     m_methods["emboss.fonts"] = [this](const json &) {
-        json fonts = {{"shipped", json::array()}, {"own", json::array()}};
+        json fonts = {{"shipped", json::array()}, {"own", json::array()}, {"folder", m_data + "/fonts"}};
         for (const auto &[whose, folder] : {std::pair("shipped", m_resources + "/fonts"), std::pair("own", m_data + "/fonts")}) {
             boost::system::error_code error;
             std::vector<std::string>  paths;

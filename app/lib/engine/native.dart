@@ -26,6 +26,11 @@ class EngineLibrary {
       revision = lib.lookupFunction<Int64 Function(Handle), int Function(Handle)>('sc_view_revision'),
       gesture = lib.lookupFunction<Void Function(Handle, Int32, Double, Double, Double), void Function(Handle, int, double, double, double)>('sc_view_gesture'),
       pick = lib.lookupFunction<Int32 Function(Handle, Double, Double, Pointer<Double>), int Function(Handle, double, double, Pointer<Double>)>('sc_view_pick'),
+      slide = lib
+          .lookupFunction<
+            Int32 Function(Handle, Int64, Int64, Double, Double, Double, Double, Pointer<Double>),
+            int Function(Handle, int, int, double, double, double, double, Pointer<Double>)
+          >('sc_view_slide'),
       unproject = lib
           .lookupFunction<Int32 Function(Handle, Double, Double, Double, Pointer<Double>), int Function(Handle, double, double, double, Pointer<Double>)>(
             'sc_view_unproject',
@@ -52,6 +57,7 @@ class EngineLibrary {
   final int Function(Handle) revision;
   final void Function(Handle, int, double, double, double) gesture;
   final int Function(Handle, double, double, Pointer<Double>) pick;
+  final int Function(Handle, int, int, double, double, double, double, Pointer<Double>) slide;
   final int Function(Handle, double, double, double, Pointer<Double>) unproject;
   final int Function(Handle, double, double, double, Pointer<Double>) project;
   final void Function(Handle, double, double, double) drag;

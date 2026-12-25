@@ -32,7 +32,7 @@ class Engine:
         lib.sc_view_project.argtypes = [p, d, d, d, ctypes.POINTER(d)]
         lib.sc_view_unproject.argtypes = [p, d, d, d, ctypes.POINTER(d)]
         lib.sc_view_drag.argtypes = [p, d, d, d]
-        lib.sc_view_slide.argtypes = [p, ctypes.c_int64, ctypes.c_int64, d, d, ctypes.POINTER(d)]
+        lib.sc_view_slide.argtypes = [p, ctypes.c_int64, ctypes.c_int64, d, d, d, d, ctypes.POINTER(d)]
         lib.sc_view_paint.argtypes = [p, i, d, d]
         lib.sc_view_layers.argtypes = [p, i, i]
         lib.sc_view_moves.argtypes = [p, ctypes.c_int64]
@@ -75,9 +75,10 @@ class Engine:
         out = (ctypes.c_double * 10)()
         return self._hit(self.lib.sc_view_pick(self.handle, x, y, out), out)
 
-    def slide(self, instance, part, x, y):
+    def slide(self, instance, part, start=(0, 0), end=(0, 0)):
+        """A finger that took it at a pixel, and is at another one."""
         out = (ctypes.c_double * 10)()
-        return self._hit(self.lib.sc_view_slide(self.handle, instance, part, x, y, out), out)
+        return self._hit(self.lib.sc_view_slide(self.handle, instance, part, *start, *end, out), out)
 
     @staticmethod
     def _hit(found, out):
