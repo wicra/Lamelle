@@ -45,6 +45,7 @@ void main() {
     await lose();
     await phone.tap('Centauri 2');
     await phone.tap('0,4 mm');
+    await phone.until(() => find.text('Plus tard').hitTestable().evaluate().isNotEmpty);
     await phone.tap('Plus tard');
     await lose();
     await phone.tap('Formes');

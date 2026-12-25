@@ -1701,6 +1701,17 @@ class Advisor(unittest.TestCase):
         self.assertEqual([p["cost"] for p in postures[1:]], sorted(p["cost"] for p in postures[1:]))
         self.assertTrue(all(p["contact"] > 0 for p in postures))
 
+    def test_on_a_point(self):
+        """A spike that stands on three points: looking for its smallest box crashed the versions before 0.11."""
+        low = [(-17.197074, 0.650775), (-17.129928, 0.017945), (-17.516700, 0.404716)]
+        middle = [sum(p[i] for p in low) / 3 for i in (0, 1)]
+        points = [(*p, 0) for p in low] + [(*(m + 40 * (c - m) for c, m in zip(p, middle)), 20) for p in low]
+        faces = [(0, 1, 2), (3, 5, 4)] + [f for i, j in ((0, 1), (1, 2), (2, 0)) for f in ((i, j + 3, j), (i, i + 3, j + 3))]
+        write_stl(f"{work}/spike.stl", [[points[i] for i in f] for f in faces])
+        first, *others = engine("advice", object=self.add(f"{work}/spike.stl"))
+        self.assertLess(first["contact"], 0.2)
+        self.assertGreater(first["cost"], min(p["cost"] for p in others))
+
     def test_equal_postures_are_not_repeated(self):
         self.assertEqual(len(engine("advice", object=self.add(CUBE))), 1)
 
@@ -1833,6 +1844,192 @@ class Advisor(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assertEqual(problems, ["canceled"])
         self.assertGreater(engine("advice.try")["time"], 60)
+
+
+class Smooth(unittest.TestCase):
+    """A heavy object neither holds the interface nor takes all the memory of the phone."""
+
+    @classmethod
+    def setUpClass(cls):
+        """A twisted vase of 200,000 triangles, and a drawing of 240 solids."""
+        cls.vase, sides, rings = f"{work}/vase.stl", 500, 200
+        points = []
+        for ring in range(rings + 1):
+            for side in range(sides):
+                angle = 2 * math.pi * side / sides + ring / rings
+                radius = 25 + 6 * math.sin(3 * ring / rings) + 1.5 * math.cos(9 * angle)
+                points.append((radius * math.cos(angle), radius * math.sin(angle), 0.2 * ring))
+        around = [(side, (side + 1) % sides) for side in range(sides)]
+        faces = [f for ring in range(0, rings * sides, sides) for a, b in around
+                 for f in ((ring + a, ring + b, ring + b + sides), (ring + a, ring + b + sides, ring + a + sides))]
+        points += [(0, 0, 0), (0, 0, 0.2 * rings)]
+        faces += [f for a, b in around for f in ((-2, b, a), (-1, rings * sides + a, rings * sides + b))]
+        write_stl(cls.vase, [[points[i] for i in f] for f in faces])
+
+        cls.drawing = f"{work}/many.step"
+        head, body = (FIXTURES / "peg.step").read_text().split("DATA;\n")
+        body, end = body.split("ENDSEC;")
+        count = max(int(n) for n in re.findall(r"^#(\d+)", body, re.M)) + 1
+        with open(cls.drawing, "w") as file:
+            file.write(head + "DATA;\n")
+            for copy in range(120):
+                file.write(re.sub(r"#(\d+)", lambda m: f"#{int(m[1]) + copy * count}", body))
+            file.write("ENDSEC;" + end)
+
+    def setUp(self):
+        reset()
+        self.addCleanup(lambda: engine.lib.sc_view_window(engine.handle, None, 0, 0))
+
+    def while_it(self, action, *checks):
+        """The longest that each of these took, in seconds, while the engine does something else."""
+        done, errors = threading.Event(), []
+
+        def work_on():
+            try:
+                action()
+            except Exception as error:
+                errors.append(error)
+            done.set()
+
+        longest = [0.0] * len(checks)
+        thread = threading.Thread(target=work_on)
+        thread.start()
+        while not done.is_set():
+            for i, check in enumerate(checks):
+                start = time.perf_counter()
+                check()
+                longest[i] = max(longest[i], time.perf_counter() - start)
+            time.sleep(0.004)
+        thread.join()
+        if errors:
+            raise errors[0]
+        return longest
+
+    def test_the_finger_never_waits(self):
+        item = engine("model.add", path=self.vase)["scene"]["objects"][0]
+        engine("view.select", instances=[item["instances"][0]["id"]])
+        engine.lib.sc_view_window(engine.handle, 1, 540, 1000)
+        engine.handles("turn")
+        self.addCleanup(engine.handles, "")
+        touch = (lambda: engine.lib.sc_view_gesture(engine.handle, 0, 2, 1, 0), lambda: engine.pick(270, 500), engine.progress,
+                 lambda: engine.grip(270, 500), lambda: engine.project(128, 128, 0))
+        for name, action in (
+            ("open", lambda: engine("model.add", path=self.vase)), ("turn", lambda: engine("rotate", instances=[item["instances"][0]["id"]], axis=[1, 0, 0], angle=30)),
+            ("advice", lambda: engine("advice", object=item["id"])), ("undo", lambda: engine("undo")),
+            ("save", lambda: engine("project.save", path=f"{work}/heavy.3mf")), ("slice", lambda: engine("slice")),
+            ("show", lambda: engine("preview.show", on=True)),
+        ):
+            with self.subTest(name):
+                self.assertLess(max(longest := self.while_it(action, *touch)), 0.1, longest)
+        engine("preview.show", on=False)
+
+    def test_the_window(self):
+        """Light pictures while a finger turns the layers, then the whole one; and the window is given back at once."""
+        engine("model.add", path=self.vase)
+        engine("slice")
+        self.assertEqual(engine.lib.sc_view_window(engine.handle, 1, 540, 1000), 1)
+        engine("preview.show", on=True)
+        before, end = engine("view.speed"), time.time() + 2
+        while time.time() < end:
+            engine.lib.sc_view_gesture(engine.handle, 0, 4, 1, 0)
+            time.sleep(0.016)
+        moving = engine("view.speed")
+        self.assertGreater(moving["pictures"] - before["pictures"], 10)
+        self.assertGreater(moving["light"], before["light"])
+        end = time.time() + 30
+        while (still := engine("view.speed"))["whole"] == before["whole"] and time.time() < end:
+            time.sleep(0.05)
+        self.assertGreater(still["whole"], before["whole"])
+        self.assertEqual((still["width"], still["height"]), (540, 1000))
+        # Taken away in the middle of a whole picture, as when the app is left.
+        engine.lib.sc_view_gesture(engine.handle, 0, 4, 1, 0)
+        time.sleep(0.3)
+        start = time.perf_counter()
+        engine.lib.sc_view_window(engine.handle, None, 0, 0)
+        self.assertLess(time.perf_counter() - start, 0.5)
+        engine("preview.show", on=False)
+
+    def test_a_light_picture_looks_like_the_whole_one(self):
+        engine("model.add", path=self.vase)
+        engine("slice")
+        engine("preview.show", on=True)
+        engine("view.look", direction="iso")
+        self.addCleanup(lambda: (engine("view.segments", most=0), engine("preview.show", on=False)))
+        engine.picture()
+        time.sleep(0.35)
+        whole = picture("layers-whole")
+        engine("view.segments", most=20000)
+        light = picture("layers-light")
+        self.assertNotEqual(whole, light)
+        engine("preview.show", on=False)
+        empty = engine.picture()
+        drawn = [i for i in range(0, len(whole) - 3, 4 * 13) if abs(whole[i] - empty[i]) > 25]
+        near = sum(all(abs(whole[i + c] - light[i + c]) < 70 for c in range(3)) for i in drawn)
+        self.assertGreater(len(drawn), 500)
+        self.assertGreater(near / len(drawn), 0.85)
+
+    def test_memory(self):
+        engine("model.add", path=self.vase)
+        engine("slice")
+        before = engine("memory")
+        after = engine("memory", trim=True)
+        self.assertLessEqual(after["used"], before["used"])
+        self.assertGreater(after["total"], after["used"])
+        self.assertGreater(after["available"], 0)
+        # What it dropped is made again when it is needed.
+        self.assertGreater(len(engine("preview.info")["layers"]), 100)
+        engine("gcode.save", path=f"{work}/trimmed.gcode")
+        self.assertGreater(os.path.getsize(f"{work}/trimmed.gcode"), 100000)
+        self.assertFalse(engine("slice") is None)
+
+    def test_the_project_is_kept_behind(self):
+        folder = pathlib.Path(tempfile.mkdtemp(dir=work))
+        path = folder / "current.3mf"
+        engine("model.add", path=self.vase)
+        start = time.perf_counter()
+        engine("project.keep", path=str(path))
+        waited = time.perf_counter() - start
+        engine("shape.add", shape="cube", size=10)  # not in it: it is as it was then
+        self.assertTrue(engine("project.kept"))
+        self.assertLess(waited, 0.8 * (time.perf_counter() - start))
+        self.assertEqual([f.name for f in folder.iterdir()], ["current.3mf"])
+        self.assertEqual(len(engine("project.open", path=str(path))["scene"]["objects"]), 1)
+        # The last one counts, and a folder that is gone does not lose the former file.
+        for size in (5, 6, 7):
+            engine("clear")
+            engine("shape.add", shape="cube", size=size)
+            engine("project.keep", path=str(path))
+        self.assertTrue(engine("project.kept"))
+        box = engine("project.open", path=str(path))["scene"]["objects"][0]["instances"][0]
+        self.assertAlmostEqual(box["max"][2], 7, places=3)
+        engine("project.keep", path=str(folder / "gone" / "current.3mf"))
+        self.assertFalse(engine("project.kept"))
+        self.assertTrue(path.exists())
+        engine("project.keep", path=str(path), empty=True)
+        self.assertTrue(engine("project.kept"))
+        self.assertFalse(path.exists())
+
+    def test_a_long_drawing_tells_where_it_is_and_stops(self):
+        told = []
+        self.while_it(lambda: engine("model.add", path=self.drawing), lambda: told.append(engine.progress()))
+        percents = [percent for percent, _ in told if percent >= 0]
+        self.assertEqual(percents, sorted(percents))
+        self.assertGreater(len(set(percents)), 5, set(percents))
+        self.assertEqual(len(engine("scene")["objects"]), 1)
+        reset()
+
+        def stop():
+            if not stopped and told[-1][0] > 10:
+                stopped.append(time.perf_counter())
+                engine.cancel()
+
+        stopped, told = [], [(0, "")]
+        with self.assertRaises(EngineError) as refused:
+            self.while_it(lambda: engine("model.add", path=self.drawing), lambda: told.append(engine.progress()), stop)
+        self.assertLess(time.perf_counter() - stopped[0], 1.5)
+        self.assertIn("cancel", str(refused.exception).lower())
+        self.assertEqual(engine("scene")["objects"], [])
+        engine("shape.add", shape="cube", size=10)  # and everything goes on
 
 
 class Step(unittest.TestCase):

@@ -574,7 +574,7 @@ Model Engine::read_shapes(const std::string &path, json &notes)
             using Clock = std::chrono::steady_clock;
             const Clock::time_point start = Clock::now();
             Clock::time_point       since = start;
-            double                  told  = 0.;
+            double                  told = 0., shown = 0.;
             const auto follow = [&](int stage, int current, int total, bool &stop) {
                 const double done = stage == LOAD_STEP_STAGE_READ_FILE ? 90. * current / total : stage == LOAD_STEP_STAGE_GET_SOLID ? 90. + 8. * current / total : 98.;
                 const auto   now  = Clock::now();
@@ -584,7 +584,8 @@ Model Engine::read_shapes(const std::string &path, json &notes)
                 }
                 // The surfaces are mended without a word, for about as long as all that came before: it still has to be seen to work.
                 const double silent = std::chrono::duration<double>(now - since).count(), before = std::chrono::duration<double>(since - start).count();
-                work.percent(told + std::max(0., 55. - told) * (1. - std::exp(-silent / std::max(1., 1.5 * before))));
+                shown = std::max(shown, told + std::max(0., 55. - told) * (1. - std::exp(-silent / std::max(1., 1.5 * before))));
+                work.percent(shown);
                 stop = m_stop;
             };
             // Turned into triangles as finely as the desktop does by default.

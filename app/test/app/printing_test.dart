@@ -136,8 +136,8 @@ void main() {
     expect(printer.asked(1026), isEmpty);
     await phone.tap('Prise d’origine');
     await phone.tap('Il est vide');
-    await phone.until(() => find.byTooltip('Vers la gauche').evaluate().isNotEmpty);
-    await phone.show(find.byTooltip('Vers l’avant'));
+    await phone.until(() => printer.homed == 'xyz');
+    await phone.scrollTo(find.byTooltip('Vers le fond'), within: find.byType(Scrollable).last, by: -80);
     await phone.tap(find.byTooltip('Vers la gauche'));
     await phone.until(() => printer.asked(1027).isNotEmpty);
     expect(printer.at['x'], lessThan(128));
