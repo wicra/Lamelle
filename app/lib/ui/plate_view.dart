@@ -222,6 +222,10 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       unawaited(studio.edit('layflat', {'instance': hit.instance, 'normal': hit.normal}));
     } else if (studio.tool == Tool.text && hit != null) {
       unawaited(studio.writeAt(hit));
+    } else if (studio.tool == Tool.cut && hit == null) {
+      return; // a finger beside the object does not lose the cut
+    } else if (studio.tool == Tool.cut && studio.cut.joint.pins) {
+      unawaited(_pin(at));
     } else if (hit == null) {
       unawaited(studio.select({}));
     } else if (!studio.selection.contains(hit.instance)) {
@@ -229,9 +233,13 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     }
   }
 
+  Future<void> _pin(Offset at) async {
+    if (await studio.cut.touch(at.dx * _scale, at.dy * _scale)) await HapticFeedback.selectionClick();
+  }
+
   void _held() {
     final hit = _hit;
-    if (_action != _Action.waiting || hit == null || studio.painting != null) return;
+    if (_action != _Action.waiting || hit == null || studio.painting != null || studio.tool == Tool.cut) return;
     _action = _Action.done;
     unawaited(HapticFeedback.mediumImpact());
     final next = {...studio.selection};

@@ -7,7 +7,6 @@
 #include <boost/filesystem.hpp>
 
 #include "libslic3r/ClipperUtils.hpp"
-#include "libslic3r/CutUtils.hpp"
 #include "libslic3r/Format/STL.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/GCode/WipeTower.hpp"
@@ -243,6 +242,33 @@ void Engine::sync_view()
     const Tower tower = prime_tower();
     view.set_wipe_tower(tower.visible, Vec3d(tower.width, tower.depth, std::max(0.2, tower.height)),
                         Geometry::translation_transform(Vec3d(tower.x, tower.y, 0.)) * Geometry::rotation_transform(radians(tower.rotation) * Vec3d::UnitZ()));
+    draw_overlay();
+}
+
+void Engine::draw_overlay()
+{
+    if (!m_overlay) return;
+    try {
+        m_overlay();
+    } catch (const std::exception &) { // what it was about is gone
+        set_overlay(nullptr);
+    }
+}
+
+void Engine::set_overlay(std::function<void()> draw)
+{
+    m_overlay = std::move(draw);
+    if (m_overlay) {
+        try {
+            m_overlay();
+            return;
+        } catch (...) {
+            set_overlay(nullptr);
+            throw;
+        }
+    }
+    view.set_marks({});
+    view.set_cut_plane(false, Transform3d::Identity(), 1.);
 }
 
 void Engine::remember(Snapshot before)
@@ -330,7 +356,86 @@ std::optional<Point> way_to_room(const Polygon &shape, const Polygon &bed, const
 }
 } // namespace
 
-// Free place for new objects: centre when the plate is empty, otherwise next to the others.
+// What the printer keeps for itself on the plate: a part of the bed, the prime tower.
+arrangement::ArrangePolygons Engine::reserved(const DynamicPrintConfig &config)
+{
+    arrangement::ArrangePolygons zones;
+    if (const auto &area = config.option<ConfigOptionPoints>("bed_exclude_area")->values; area.size() >= 4) {
+        arrangement::ArrangePolygon zone;
+        for (const Vec2d &p : area) zone.poly.contour.points.push_back(scaled(p));
+        zone.bed_idx        = 0;
+        zone.is_virt_object = true;
+        if (std::abs(zone.poly.contour.area()) > 0) zones.push_back(std::move(zone));
+    }
+    if (const Tower tower = prime_tower(); tower.visible) {
+        arrangement::ArrangePolygon zone;
+        zone.poly.contour.points = {Point(0, 0), scaled(Vec2d(tower.width, 0.)), scaled(Vec2d(tower.width, tower.depth)), scaled(Vec2d(0., tower.depth))};
+        zone.poly                = offset_ex(zone.poly, scaled(tower.brim)).front();
+        zone.translation         = scaled(Vec2d(tower.x, tower.y));
+        zone.rotation            = radians(tower.rotation);
+        zone.bed_idx             = 0;
+        zone.is_wipe_tower       = true;
+        zone.name                = "WipeTower";
+        zones.push_back(std::move(zone));
+    }
+    return zones;
+}
+
+// No room left for these: beside the plate, where they will not be printed.
+void Engine::put_aside(const std::vector<ModelInstance *> &instances)
+{
+    const double edge  = m_volume.bounding_volume().max.x();
+    double       aside = edge + 20.;
+    for (ModelInstance *instance : instances_of(json::object()))
+        if (std::find(instances.begin(), instances.end(), instance) == instances.end())
+            if (const BoundingBoxf3 box = instance->get_object()->instance_bounding_box(*instance); box.min.x() > edge) aside = std::max(aside, box.max.x() + 5.);
+    for (ModelInstance *instance : instances) {
+        const BoundingBoxf3 box    = instance->get_object()->instance_bounding_box(*instance);
+        Vec3d               offset = instance->get_offset();
+        offset.x() += aside - box.min.x();
+        aside += box.size().x() + 5.;
+        instance->set_offset(offset);
+        instance->get_object()->invalidate_bounding_box();
+    }
+    if (!instances.empty()) m_note = tr("Arranging is done but there are unpacked items. Reduce spacing and try again.");
+}
+
+void Engine::place(const std::vector<ModelInstance *> &moving)
+{
+    const DynamicPrintConfig config = full_config();
+    auto                     shape  = [&](ModelInstance *instance) {
+        Polygon outline = Geometry::convex_hull(get_instance_arrange_poly(instance, config).transformed_poly().contour.points);
+        outline.douglas_peucker(scaled<double>(0.02));
+        return outline;
+    };
+    Polygons taken;
+    for (ModelInstance *instance : instances_of(json::object()))
+        if (std::find(moving.begin(), moving.end(), instance) == moving.end()) taken.push_back(shape(instance));
+    for (const auto &zone : reserved(config)) taken.push_back(Geometry::convex_hull(zone.transformed_poly().contour.points));
+    Polygon bed;
+    for (const Vec2d &p : m_volume.printable_area()) bed.points.push_back(scaled(p));
+    bed.make_counter_clockwise();
+    const bool                   one_by_one = config.opt_enum<PrintSequence>("print_sequence") == PrintSequence::ByObject;
+    const double                 wide       = one_by_one ? config.opt_float("extruder_clearance_radius") + 1. : 5.;
+    const Point                  center     = scaled(m_volume.bed_center());
+    std::vector<ModelInstance *> left;
+    for (ModelInstance *instance : moving) {
+        const Polygon outline = shape(instance);
+        auto          way     = way_to_room(outline, bed, taken, center, wide);
+        if (!way && !one_by_one) way = way_to_room(outline, bed, taken, center, 1.);
+        if (!way) {
+            left.push_back(instance);
+            continue;
+        }
+        const Vec2d by = unscale(*way);
+        instance->set_offset(instance->get_offset() + Vec3d(by.x(), by.y(), 0.));
+        instance->get_object()->invalidate_bounding_box();
+        taken.push_back(shape(instance));
+    }
+    put_aside(left);
+}
+
+// Those that have no place yet: centre when the plate is empty, otherwise next to the others.
 void Engine::place_new(const std::vector<ModelObject *> &added)
 {
     const Vec2d                  center = m_volume.bed_center();
@@ -343,45 +448,7 @@ void Engine::place_new(const std::vector<ModelObject *> &added)
         object->ensure_on_bed();
         moving.push_back(instance);
     }
-    if (moving.empty() || m_model.objects.size() <= 1) return;
-
-    const DynamicPrintConfig config = full_config();
-    auto                     shape  = [&](ModelInstance *instance) {
-        Polygon outline = Geometry::convex_hull(get_instance_arrange_poly(instance, config).transformed_poly().contour.points);
-        outline.douglas_peucker(scaled<double>(0.02));
-        return outline;
-    };
-    Polygons taken;
-    for (ModelObject *object : m_model.objects)
-        for (ModelInstance *instance : object->instances)
-            if (std::find(moving.begin(), moving.end(), instance) == moving.end()) taken.push_back(shape(instance));
-    if (const auto &area = config.option<ConfigOptionPoints>("bed_exclude_area")->values; area.size() >= 3) {
-        Polygon zone;
-        for (const Vec2d &p : area) zone.points.push_back(scaled(p));
-        if (std::abs(zone.area()) > 0.) taken.push_back(Geometry::convex_hull(zone.points));
-    }
-    if (const Tower tower = prime_tower(); tower.visible) {
-        Polygon zone({Point(0, 0), scaled(Vec2d(tower.width, 0.)), scaled(Vec2d(tower.width, tower.depth)), scaled(Vec2d(0., tower.depth))});
-        zone = offset(zone, scaled<float>(tower.brim)).front();
-        zone.rotate(radians(tower.rotation));
-        zone.translate(scaled(Vec2d(tower.x, tower.y)));
-        taken.push_back(zone);
-    }
-    Polygon bed;
-    for (const Vec2d &p : m_volume.printable_area()) bed.points.push_back(scaled(p));
-    bed.make_counter_clockwise();
-    const bool   one_by_one = config.opt_enum<PrintSequence>("print_sequence") == PrintSequence::ByObject;
-    const double wide       = one_by_one ? config.opt_float("extruder_clearance_radius") + 1. : 5.;
-    for (ModelInstance *instance : moving) {
-        const Polygon outline = shape(instance);
-        auto          way     = way_to_room(outline, bed, taken, scaled(center), wide);
-        if (!way && !one_by_one) way = way_to_room(outline, bed, taken, scaled(center), 1.);
-        // No room: beside the plate, where it is not printed.
-        const Vec2d by = way ? unscale(*way) : Vec2d(m_volume.bounding_volume().max.x() + 20. - unscale<double>(get_extents(outline).min.x()), 0.);
-        instance->set_offset(instance->get_offset() + Vec3d(by.x(), by.y(), 0.));
-        instance->get_object()->invalidate_bounding_box();
-        taken.push_back(shape(instance));
-    }
+    if (m_model.objects.size() > 1) place(moving);
 }
 
 // The usual reader tells binary STL files from text ones by looking for bytes above 127 near the start: small models
@@ -555,7 +622,7 @@ void Engine::arrange(bool rotate, double distance)
 {
     const DynamicPrintConfig config = full_config();
     std::vector<ModelInstance *> targets;
-    arrangement::ArrangePolygons items, excluded;
+    arrangement::ArrangePolygons items;
     for (ModelInstance *instance : instances_of(json::object())) {
         if (!instance->printable) continue;
         auto item   = get_instance_arrange_poly(instance, config);
@@ -582,47 +649,17 @@ void Engine::arrange(bool rotate, double distance)
     arrangement::update_selected_items_inflation(items, &config, params);
     arrangement::update_selected_items_axis_align(items, &config, params);
 
-    // Parts of the bed the printer keeps for itself.
-    const auto &area = config.option<ConfigOptionPoints>("bed_exclude_area")->values;
-    if (area.size() >= 4) {
-        arrangement::ArrangePolygon zone;
-        for (const Vec2d &p : area) zone.poly.contour.points.push_back(scaled(p));
-        zone.bed_idx = 0;
-        zone.is_virt_object = true;
-        if (std::abs(zone.poly.contour.area()) > 0) excluded.push_back(std::move(zone));
-    }
-    if (const Tower tower = prime_tower(); tower.visible) {
-        arrangement::ArrangePolygon zone;
-        zone.poly.contour.points = {Point(0, 0), scaled(Vec2d(tower.width, 0.)), scaled(Vec2d(tower.width, tower.depth)), scaled(Vec2d(0., tower.depth))};
-        zone.poly                = offset_ex(zone.poly, scaled(tower.brim)).front();
-        zone.translation         = scaled(Vec2d(tower.x, tower.y));
-        zone.rotation            = radians(tower.rotation);
-        zone.bed_idx             = 0;
-        zone.is_wipe_tower       = true;
-        zone.name                = "WipeTower";
-        excluded.push_back(std::move(zone));
-    }
-    arrangement::arrange(items, excluded, arrangement::get_shrink_bedpts(&config, params), params);
+    arrangement::arrange(items, reserved(config), arrangement::get_shrink_bedpts(&config, params), params);
 
-    bool  all    = true;
-    double aside = m_volume.bounding_volume().max.x() + 20.;
+    std::vector<ModelInstance *> left;
     for (size_t i = 0; i < items.size(); ++i) { // not their ids: the arrangement writes its own order over them
         const auto    &item     = items[i];
         ModelInstance *instance = targets[i];
-        if (item.bed_idx == 0)
-            instance->apply_arrange_result(item.translation.cast<double>(), item.rotation);
-        else {
-            // No room left: put it beside the plate, it will not be printed.
-            all = false;
-            const BoundingBoxf3 box = instance->get_object()->instance_bounding_box(*instance);
-            Vec3d               offset = instance->get_offset();
-            offset.x() += aside - box.min.x();
-            aside += box.size().x() + 5.;
-            instance->set_offset(offset);
-        }
+        if (item.bed_idx != 0) left.push_back(instance);
+        else instance->apply_arrange_result(item.translation.cast<double>(), item.rotation);
         instance->get_object()->invalidate_bounding_box();
     }
-    if (!all) m_note = tr("Arranging is done but there are unpacked items. Reduce spacing and try again.");
+    put_aside(left);
 }
 
 ModelConfig &Engine::config_target(const json &args)
@@ -675,28 +712,29 @@ void Engine::save_project(const std::string &path)
     if (!saved) throw UserError(tr("Failed to save the project."));
 }
 
+Engine::Method Engine::edit(const char *name, std::function<void(const json &)> action, bool settings)
+{
+    return [this, name, action = std::move(action), settings](const json &args) {
+        Snapshot before{name, m_model, settings ? std::optional<PrintSettings>(print_settings()) : std::nullopt};
+        m_note.clear();
+        try {
+            action(args);
+        } catch (...) {
+            m_model = before.model;
+            if (settings) set_print_settings(*before.settings);
+            throw;
+        }
+        remember(std::move(before));
+        json result = scene();
+        if (settings) result["presets"] = true;
+        if (!m_note.empty()) result["note"] = m_note;
+        sync_view();
+        return result;
+    };
+}
+
 void Engine::register_model()
 {
-    // Runs an edit, records it for undo, refreshes the view and returns the new scene.
-    auto edit = [this](const char *name, std::function<void(const json &)> action, bool settings = false) {
-        return [this, name, action, settings](const json &args) {
-            Snapshot before{name, m_model, settings ? std::optional<PrintSettings>(print_settings()) : std::nullopt};
-            m_note.clear();
-            try {
-                action(args);
-            } catch (...) {
-                m_model = before.model;
-                if (settings) set_print_settings(*before.settings);
-                throw;
-            }
-            remember(std::move(before));
-            json result = scene();
-            if (settings) result["presets"] = true;
-            if (!m_note.empty()) result["note"] = m_note;
-            sync_view();
-            return result;
-        };
-    };
     auto settle = [](ModelInstance *instance) {
         instance->get_object()->invalidate_bounding_box();
         if (instance->auto_drop) instance->get_object()->ensure_on_bed();
@@ -954,39 +992,6 @@ void Engine::register_model()
         result->invalidate_bounding_box();
         for (ModelObject *source : sources) m_model.delete_object(source);
         result->ensure_on_bed();
-    });
-    // {instance, z, tiltX, tiltY, keepUpper, keepLower, flipUpper, asParts}
-    m_methods["cut"] = edit("Cut", [this](const json &a) {
-        ModelInstance *instance = instance_by_id(a.at("instance").get<size_t>());
-        ModelObject   *object   = instance->get_object();
-        const int      index    = int(std::find(object->instances.begin(), object->instances.end(), instance) - object->instances.begin());
-        const auto     box      = object->instance_bounding_box(size_t(index));
-        Vec3d          center   = box.center();
-        center.z()              = a.at("z").get<double>();
-        const Transform3d matrix = Geometry::translation_transform(center - instance->get_offset()) *
-                                   Geometry::rotation_transform(Vec3d(radians(a.value("tiltX", 0.)), radians(a.value("tiltY", 0.)), 0.));
-        ModelObjectCutAttributes what;
-        if (a.value("keepUpper", true)) what = what | ModelObjectCutAttribute::KeepUpper;
-        if (a.value("keepLower", true)) what = what | ModelObjectCutAttribute::KeepLower;
-        if (a.value("asParts", false)) what = what | ModelObjectCutAttribute::KeepAsParts;
-        else {
-            if (a.value("flipUpper", false)) what = what | ModelObjectCutAttribute::FlipUpper;
-            if (a.value("flipLower", false)) what = what | ModelObjectCutAttribute::FlipLower;
-            if (a.value("placeUpper", false)) what = what | ModelObjectCutAttribute::PlaceOnCutUpper;
-        }
-        Cut                         cut(object, index, matrix, what);
-        std::vector<ModelObject *>  added;
-        for (const ModelObject *piece : cut.perform_with_plane()) {
-            if (piece->volumes.empty()) continue;
-            ModelObject *copy = m_model.add_object(*piece);
-            copy->invalidate_cut();
-            copy->sort_volumes(true);
-            copy->ensure_on_bed();
-            added.push_back(copy);
-        }
-        if (added.empty()) throw UserError(tr("Invalid cut plane"));
-        m_model.delete_object(object);
-        if (added.size() > 1) arrange(false, 0.);
     });
     m_methods["simplify"] = edit("Simplify", [this](const json &a) {
         const double keep = std::clamp(a.value("keep", 0.5), 0.01, 1.);

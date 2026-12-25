@@ -2,8 +2,13 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/state/cut.dart';
+import 'package:slicer_mobile/state/studio.dart';
 
 import '../support.dart';
+
+/// The button, not the tool.
+final _cut = find.ancestor(of: find.text('Couper'), matching: find.bySubtype<FilledButton>());
 
 void main() {
   LiveTestWidgetsFlutterBinding.ensureInitialized();
@@ -64,10 +69,89 @@ void main() {
     await phone.scrollTo('Couper', within: find.byType(Scrollable).last, by: 60);
     await phone.tap('Couper');
     await phone.shoot('15-cut');
-    await phone.tap(find.widgetWithText(FilledButton, 'Couper'));
+    await phone.tap(_cut);
     expect(studio.scene.objects.length, greaterThan(1));
     expect(studio.selection, isEmpty);
     await phone.shoot('16-cut-done');
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('cuts with pins, dowels and dovetails', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    final cut = studio.cut;
+    List<String> parts() => [
+      for (final o in studio.scene.objects) ([for (final v in o.volumes) v.type]..sort()).join(' '),
+    ]..sort();
+    Future<void> open() async {
+      if (studio.selection.isEmpty) await studio.select({studio.scene.instances.first.id});
+      await studio.engine.call('view.frame', {'selection': true});
+      await phone.wait(500);
+      await phone.scrollTo('Couper', within: find.byType(Scrollable).last, by: 60);
+      await phone.tap('Couper');
+    }
+
+    await phone.add('Cube');
+    await open();
+    expect((cut.min, cut.max, cut.at), (0, 20, 10));
+
+    // Pins find their place and their size by themselves.
+    await phone.tap('Tenons');
+    await phone.idle();
+    expect((cut.points.length, cut.size, cut.depth, cut.ready), (2, 7, 8, true));
+    await phone.shoot('17-cut-pins');
+    await phone.type('Diamètre', '4');
+    expect((cut.points.length, cut.size, cut.depth), (2, 4, 8));
+    await phone.type('Diamètre', '30');
+    expect((cut.points.length, cut.ready), (0, false));
+    expect(find.textContaining('Pas assez de matière'), findsOneWidget);
+    await phone.type('Diamètre', '4');
+
+    // The finger adds one in a free corner, then takes it away by its top.
+    final corner = (cut.points[0][0], cut.points[1][1]);
+    await phone.tapAt(phone.at(corner.$1, corner.$2, 10));
+    expect((cut.points.length, cut.count), (3, 3));
+    await phone.tapAt(phone.at(corner.$1, corner.$2, 18));
+    expect((cut.points.length, cut.count), (2, 2));
+    // Beside the object, nothing happens.
+    await phone.tapAt(phone.at(144, 112, 0));
+    expect((cut.points.length, studio.tool), (2, Tool.cut));
+    expect(find.byType(SnackBar), findsNothing);
+    await phone.tap(_cut);
+    expect(parts(), ['negative negative part', 'part part part']);
+    expect((studio.tool, studio.selection.length), (Tool.none, 0));
+    await phone.shoot('18-cut-pins-done');
+    await studio.undo();
+
+    await open();
+    await phone.tap('Largeur');
+    await phone.scrollTo('Chevilles', by: 60);
+    await phone.tap('Chevilles');
+    await phone.idle();
+    expect((cut.axis, cut.flat, cut.points.length), (0, false, 2));
+    await phone.tap(find.byTooltip('Une fixation de plus'));
+    await phone.idle();
+    expect(cut.points.length, 3);
+    await phone.tap(_cut);
+    expect(studio.scene.objects.fold(0, (n, o) => n + o.instances.length), 5);
+    await studio.undo();
+
+    await open();
+    expect(cut.joint, Joint.dowel); // as left by the user
+    await phone.scrollTo('Queue d’aronde', by: 60);
+    await phone.tap('Queue d’aronde');
+    await phone.idle();
+    expect((cut.width, cut.height), (6, 2.5));
+    await phone.shoot('19-cut-dovetail');
+    // The object changes under the tool.
+    await studio.edit('scale', {
+      ...studio.target,
+      'factor': [2, 2, 2],
+    });
+    await phone.idle();
+    expect((cut.max, cut.width), (40, 12));
+    await phone.tap(_cut);
+    expect(parts(), ['part', 'part']);
     await phone.stop();
   }, skip: noEngine != false);
 }

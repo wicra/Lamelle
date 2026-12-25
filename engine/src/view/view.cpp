@@ -362,6 +362,16 @@ void View::set_cut_plane(bool visible, const Transform3d &placement, double size
     touch();
 }
 
+void View::set_marks(std::vector<Mark> marks, size_t hidden)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_marks  = std::move(marks);
+        m_hidden = hidden;
+    }
+    touch();
+}
+
 void View::set_theme(bool dark)
 {
     {
@@ -442,6 +452,7 @@ Frame View::build_frame()
     std::map<size_t, BoundingBoxf3> boxes;
     for (const Volume &volume : m_volumes) {
         const SceneVolume &source   = volume.source;
+        if (m_hidden != 0 && source.instance_id == m_hidden) continue;
         const bool         selected = m_selection.count(source.instance_id) != 0;
         const Transform3d  world    = shown_at(volume);
         if (selected) {
@@ -503,6 +514,16 @@ Frame View::build_frame()
     }
     if (m_paint_kind == PaintKind::None)
         for (const auto &[id, box] : boxes) frame.selection_boxes.push_back(box);
+    for (const Mark &mark : m_marks) {
+        if (mark.mesh->indices.empty()) continue;
+        Frame::Item item;
+        item.key     = mark.mesh;
+        item.mesh    = mark.mesh.get();
+        item.model   = mark.world.matrix().cast<float>();
+        item.color   = mark.color;
+        item.flipped = mark.world.linear().determinant() < 0.;
+        (mark.color.a() < 1.f ? frame.transparent : frame.opaque).push_back(std::move(item));
+    }
     if (m_tower_visible) {
         Frame::Item tower;
         tower.key   = m_unit_cube;

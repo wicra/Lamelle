@@ -47,6 +47,7 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
 
     register_presets();
     register_model();
+    register_cut();
     register_paint();
     register_slicing();
     register_advisor();

@@ -265,16 +265,6 @@ class Plate(unittest.TestCase):
         engine("scale", instances=[item["instances"][0]["id"]], factor=[5, 5, 5])
         self.assertIn("note", engine("duplicate", objects=[item["id"]], copies=4))
 
-    def test_cut(self):
-        item = self.add()
-        scene = engine("cut", instance=item["instances"][0]["id"], z=10)
-        heights = sorted(round(o["instances"][0]["max"][2] - o["instances"][0]["min"][2], 2) for o in scene["objects"])
-        self.assertEqual(heights, [10, 20])
-        self.assert_inside(scene)
-        scene = engine("undo")
-        scene = engine("cut", instance=scene["objects"][0]["instances"][0]["id"], z=10, asParts=True)
-        self.assertEqual([len(o["volumes"]) for o in scene["objects"]], [2])
-
     def test_split_and_merge(self):
         path = f"{work}/two.stl"
         write_stl(path, box_triangles(0, 0, 0, 10, 10, 10) + box_triangles(20, 0, 0, 35, 10, 5))
@@ -458,8 +448,9 @@ class View(unittest.TestCase):
 
     def test_cut_plane(self):
         instance = engine("model.add", path=str(CUBE))["scene"]["objects"][0]["instances"][0]
-        engine("view.cut", instance=instance["id"], z=12, tiltX=10)
-        picture("cut-plane")
+        whole = picture("whole")
+        engine("view.cut", instance=instance["id"], at=12, tiltX=10)
+        self.assertNotEqual(picture("cut-plane"), whole)
         engine("view.cut")
 
     def test_margins_keep_the_view_in_the_free_part(self):
@@ -482,6 +473,148 @@ class View(unittest.TestCase):
             picture("margins")
         finally:
             engine("view.margins")
+
+
+class Cutting(unittest.TestCase):
+    """In two pieces, and what holds them together again."""
+
+    def setUp(self):
+        reset()
+        self.item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
+        self.instance = self.item["instances"][0]["id"]
+
+    def sizes(self, scene, axis):
+        boxes = [o["instances"][0] for o in scene["objects"]]
+        return sorted(round(b["max"][axis] - b["min"][axis], 2) for b in boxes)
+
+    def assert_side_by_side(self, scene):
+        boxes = [i for o in scene["objects"] for i in o["instances"]]
+        for i, a in enumerate(boxes):
+            self.assertEqual(a["state"], "inside")
+            self.assertAlmostEqual(a["min"][2], 0, places=3)
+            for b in boxes[:i]:
+                self.assertTrue(any(a["max"][k] < b["min"][k] or b["max"][k] < a["min"][k] for k in (0, 1)))
+
+    def kinds(self, scene):
+        return sorted(sorted(v["type"] for v in o["volumes"]) for o in scene["objects"])
+
+    def test_every_direction(self):
+        for axis, at in ((2, 10), (0, 128 - 5), (1, 128 - 5)):
+            scene = engine("cut", instance=self.instance, axis=axis, at=at)
+            self.assertEqual(self.sizes(scene, axis), [10, 20])
+            self.assert_side_by_side(scene)
+            engine("undo")
+
+    def test_as_parts(self):
+        scene = engine("cut", instance=self.instance, at=10, asParts=True)
+        self.assertEqual(self.kinds(scene), [["part", "part"]])
+
+    def test_one_side(self):
+        for side, height in (("keepUpper", 20), ("keepLower", 10)):
+            scene = engine("cut", instance=self.instance, at=10, **{"keepUpper": False, "keepLower": False, side: True})
+            self.assertEqual(self.sizes(scene, 2), [height])
+            engine("undo")
+
+    def test_other_objects_do_not_move(self):
+        other = engine("model.add", path=str(TSHAPE))["scene"]["objects"][-1]
+        scene = engine("cut", instance=self.instance, at=10)
+        self.assert_side_by_side(scene)
+        self.assertEqual(next(o for o in scene["objects"] if o["id"] == other["id"])["instances"][0]["offset"], other["instances"][0]["offset"])
+
+    def test_painting_stays(self):
+        engine("paint.begin", kind="support")
+        engine("paint.tool", tool="fill", state=1)
+        engine("view.look", direction="top")
+        time.sleep(0.35)
+        x, y = engine.project(128, 128, 30)
+        engine.paint(0, x, y)
+        engine.paint(2, x, y)
+        engine("paint.end", keep=True)
+        scene = engine("cut", instance=self.instance, axis=0, at=128)
+        self.assertEqual([o["volumes"][0]["supportPainted"] for o in scene["objects"]], [True, True])
+
+    def test_connectors(self):
+        pins = {"type": "plug", "size": 5, "depth": 6, "gap": 0.2}
+        where = dict(instance=self.instance, axis=2, at=12)
+        found = engine("cut.points", **where, connectors=pins, count=2)
+        points = found["points"]
+        self.assertEqual(len(points), 2)
+        self.assertGreater(math.dist(*points), 20)  # in opposite corners
+        self.assertAlmostEqual(points[0][2], 12)
+        self.assertGreater(found["room"], 25)
+        shown = engine("view.cut", **where, connectors={**pins, "points": points})
+        self.assertEqual(shown["points"], [True, True])
+        picture("cut-pins")
+        scene = engine("cut", **where, connectors={**pins, "points": points})
+        self.assertEqual(self.kinds(scene), [["negative", "negative", "part"], ["part", "part", "part"]])
+        self.assertEqual(self.sizes(scene, 2), [18, 18])  # the pins stand on the lower piece
+        self.assert_side_by_side(scene)
+        self.assertEqual([w for w in engine("slice")["warnings"] if w["level"] < 3], [])
+
+    def test_kinds_of_connectors(self):
+        where = dict(instance=self.instance, axis=0, at=128)
+        for kind, extra in (("dowel", 3), ("snap", 0), ("plug", 0)):
+            for tapered in (False, True):
+                look = {"type": kind, "shape": "hexagon", "size": 6, "depth": 5, "gap": 0.2, "tapered": tapered}
+                look["points"] = engine("cut.points", **where, connectors=look, count=3)["points"]
+                self.assertEqual(len(look["points"]), 3)
+                self.assertEqual(engine("view.cut", **where, connectors=look)["points"], [True] * 3)
+                picture(f"cut-{kind}{'-tapered' if tapered else ''}")
+                scene = engine("cut", **where, connectors=look)
+                self.assertEqual(sum(len(o["instances"]) for o in scene["objects"]), 2 + extra, kind)
+                self.assert_side_by_side(scene)
+                engine("undo")
+                engine("view.cut")
+
+    def test_connectors_by_finger(self):
+        engine("view.look", direction="iso")
+        time.sleep(0.35)
+        look = {"type": "plug", "size": 5, "depth": 5}
+        where = dict(instance=self.instance, axis=2, at=15)
+        x, y = engine.project(128, 128, 15)
+        look["points"] = engine("cut.touch", **where, connectors=look, x=x, y=y)["points"]
+        self.assertEqual(len(look["points"]), 1)
+        for a, b in zip(look["points"][0], (128, 128, 15)):
+            self.assertAlmostEqual(a, b, places=2)
+        x, y = engine.project(128, 128, 19)  # its top
+        self.assertEqual(engine("cut.touch", **where, connectors=look, x=x, y=y)["points"], [])
+        x, y = engine.project(113.5, 128, 15)  # it would stick out
+        self.assertTrue(engine("cut.touch", **where, connectors=look, x=x, y=y)["refused"])
+
+    def test_sizes_that_suit_the_object(self):
+        where = dict(instance=self.instance, axis=2, at=15)
+        found = engine("cut.points", **where, connectors={"type": "dowel"}, count=2, fit=True)
+        self.assertEqual((len(found["points"]), found["size"], found["depth"]), (2, 8, 8))
+        engine("scale", instances=[self.instance], factor=[1, 0.2, 1])  # 6 mm thick
+        found = engine("cut.points", **where, connectors={"type": "plug"}, count=2, fit=True)
+        self.assertEqual(len(found["points"]), 2)
+        self.assertTrue(1 < found["size"] <= 2.5, found)
+        self.assertEqual(engine("cut.groove", **where), {"width": 9, "depth": 3.5})
+        self.assertEqual(engine("cut.groove", **where, turn=90), {"width": 3, "depth": 1})
+
+    def test_no_room_for_connectors(self):
+        found = engine("cut.points", instance=self.instance, axis=2, at=12, connectors={"size": 40, "depth": 5})
+        self.assertEqual(found["points"], [])
+        found = engine("cut.points", instance=self.instance, axis=2, at=12, connectors={"size": 5, "depth": 19})
+        self.assertEqual(found["points"], [])  # it would come out at the top
+
+    def test_dovetail(self):
+        where = dict(instance=self.instance, axis=0, at=128, groove={"width": 10, "depth": 4, "gap": 0.1})
+        engine("view.cut", **where)
+        picture("cut-dovetail")
+        scene = engine("cut", **where)
+        self.assertEqual(self.kinds(scene), [["part"], ["part"]])
+        self.assertGreater(sum(self.sizes(scene, 0)), 33)  # one goes into the other
+        self.assert_side_by_side(scene)
+
+    def test_refusals(self):
+        with self.assertRaises(EngineError):
+            engine("cut", instance=self.instance, at=50)
+        with self.assertRaises(EngineError):
+            engine("cut", instance=self.instance, at=10, axis=3)
+        with self.assertRaises(EngineError):
+            engine("cut", instance=self.instance, at=10, groove={"width": 2, "depth": 4, "flaps": 120})
+        self.assertEqual(len(engine("scene")["objects"]), 1)
 
 
 class Slicing(unittest.TestCase):

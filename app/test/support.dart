@@ -118,7 +118,7 @@ class Phone {
     await wait();
   }
 
-  Future<void> idle() => until(() => !studio.busy && !studio.slicing, seconds: 60);
+  Future<void> idle() => until(() => !studio.busy && !studio.slicing && !studio.cut.busy, seconds: 60);
 
   Future<void> tap(Object target) async {
     var finder = switch (target) {

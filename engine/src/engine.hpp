@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/Arrange.hpp"
 #include "libslic3r/BuildVolume.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/Model.hpp"
@@ -73,6 +74,7 @@ private:
     std::map<std::string, Method> m_methods;
     void                          register_presets();
     void                          register_model();
+    void                          register_cut();
     void                          register_paint();
     void                          register_slicing();
     void                          register_advisor();
@@ -97,6 +99,9 @@ private:
     void              set_print_settings(const PrintSettings &settings);
 
     // ---- model (model.cpp)
+    // Runs an edit, records it for undo, refreshes the view and answers with the new scene.
+    // settings: it also changes the print settings.
+    Method         edit(const char *name, std::function<void(const json &)> action, bool settings = false);
     json           scene();
     std::vector<SceneVolume> scene_volumes() const;
     std::vector<ColorRGBA>   palette() const;
@@ -114,12 +119,28 @@ private:
     json           add_file(const std::string &path, const std::string &name, bool use_settings, int plate);
     void           set_layer_code(const json &args);
     void           place_new(const std::vector<ModelObject *> &objects);
+    // Moves these to the free places nearest to the middle of the plate. Everything else stays where it is.
+    void           place(const std::vector<ModelInstance *> &moving);
     void           arrange(bool rotate, double distance);
+    arrangement::ArrangePolygons reserved(const DynamicPrintConfig &config);
+    void           put_aside(const std::vector<ModelInstance *> &instances);
     void           update_volume_states();
     json           object_config_state(ModelConfig &config);
     ModelConfig   &config_target(const json &args);
     void           set_own_option(ModelConfig &target, const std::string &key, const json &value);
     void           save_project(const std::string &path);
+
+    // What a tool shows over the plate: drawn again whenever the plate changes, until it cannot be.
+    void                  set_overlay(std::function<void()> draw);
+    void                  draw_overlay();
+    std::function<void()> m_overlay;
+
+    // ---- cutting (cut.cpp)
+    std::vector<ModelObject *> cut(const json &args);
+    json                       show_cut(const json &args);
+    json                       cut_points(const json &args);
+    json                       touch_cut(const json &args);
+    json                       cut_groove(const json &args);
 
     void           put_text(const json &args); // text.cpp
     size_t         m_added_volume = 0;

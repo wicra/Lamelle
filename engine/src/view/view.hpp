@@ -104,6 +104,14 @@ public:
     void set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette);
     void set_selection(std::set<size_t> instances);
     void set_cut_plane(bool visible, const Transform3d &placement, double size);
+    // Shapes a tool shows over the plate, in its coordinates. hidden: an instance that is not drawn meanwhile.
+    struct Mark
+    {
+        std::shared_ptr<const indexed_triangle_set> mesh;
+        Transform3d                                 world = Transform3d::Identity();
+        ColorRGBA                                   color;
+    };
+    void set_marks(std::vector<Mark> marks, size_t hidden = 0);
     void set_theme(bool dark);
     void set_paint(PaintKind kind, float overhang_angle_deg);
     // Live painting of one part: triangles per state, replacing the stored ones until the next scene.
@@ -195,6 +203,8 @@ private:
     std::map<const TriangleMesh *, std::shared_ptr<RayMesh>> m_ray_meshes;
     std::set<size_t>                      m_selection;
     Vec3d                                 m_drag = Vec3d::Zero();
+    std::vector<Mark>                     m_marks;
+    size_t                                m_hidden = 0;
     BoundingBoxf3                         m_bed_box;
     bool                                  m_dark = true;
     PaintKind                             m_paint_kind = PaintKind::None;

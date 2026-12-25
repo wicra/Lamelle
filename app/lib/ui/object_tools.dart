@@ -7,6 +7,7 @@ import '../engine/models.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
 import 'advisor_sheet.dart';
+import 'cut_panel.dart';
 import 'export.dart';
 import 'filaments_view.dart';
 import 'widgets.dart';
@@ -20,6 +21,7 @@ class ObjectBar extends StatelessWidget {
     final studio = context.studio;
     final objects = studio.selectedObjects;
     if (objects.isEmpty) return const SizedBox.shrink();
+    if (studio.tool == Tool.cut) return const CutPanel();
     final count = studio.selection.length;
     final size = studio.selectedInstances.first.size;
     final slots = studio.presets.filaments;
@@ -73,7 +75,6 @@ class ObjectBar extends StatelessWidget {
           Tool.rotate => const _RotatePanel(),
           Tool.scale => const _ScalePanel(),
           Tool.flat => const _FlatPanel(),
-          Tool.cut => _CutPanel(key: ValueKey(studio.selection.first)),
           Tool.copy => const _CopyPanel(),
           Tool.text => const _TextPanel(),
           _ => const SizedBox.shrink(),
@@ -186,7 +187,7 @@ class _MovePanel extends StatelessWidget {
               for (final (i, name) in const ['X', 'Y', 'Hauteur'].indexed) ...[
                 if (i > 0) const SizedBox(width: 8),
                 Expanded(
-                  child: NumberField(label: name, unit: 'mm', value: fieldNumber(position[i]), onChanged: (v) => move(i, v)),
+                  child: NumberField(label: name, unit: narrowUnit(context, 'mm'), value: fieldNumber(position[i]), onChanged: (v) => move(i, v)),
                 ),
               ],
             ],
@@ -310,7 +311,7 @@ class _ScalePanelState extends State<_ScalePanel> {
                 Expanded(
                   child: NumberField(
                     label: name,
-                    unit: 'mm',
+                    unit: narrowUnit(context, 'mm'),
                     value: fieldNumber(instance.size[i]),
                     onChanged: (v) => scale(i, double.parse(v) / instance.size[i]),
                   ),
@@ -407,84 +408,6 @@ class _CopyPanelState extends State<_CopyPanel> {
           TextButton(
             onPressed: () => studio.edit('fill', studio.targetObjects),
             child: const Text('Remplir le\nplateau', textAlign: TextAlign.center),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CutPanel extends StatefulWidget {
-  const _CutPanel({super.key});
-
-  @override
-  State<_CutPanel> createState() => _CutPanelState();
-}
-
-class _CutPanelState extends State<_CutPanel> {
-  late final Studio _studio = context.readStudio;
-  late final SceneInstance _instance = _studio.selectedInstances.first;
-  late double _z = _instance.center[2];
-  double _tiltX = 0, _tiltY = 0;
-  bool _upper = true, _lower = true, _parts = false;
-
-  Map<String, dynamic> get _plane => {'instance': _instance.id, 'z': _z, 'tiltX': _tiltX, 'tiltY': _tiltY};
-
-  @override
-  void initState() {
-    super.initState();
-    _show();
-  }
-
-  void _show() => unawaited(_studio.engine.call('view.cut', _plane));
-
-  void _set(VoidCallback change) {
-    setState(change);
-    _show();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Widget slider(String name, double value, double min, double max, String unit, ValueChanged<double> changed) => Row(
-      children: [
-        SizedBox(width: 74, child: Text(name)),
-        Expanded(
-          child: Slider(value: value.clamp(min, max), min: min, max: max, onChanged: (v) => _set(() => changed(v))),
-        ),
-        NumberField(width: 92, unit: unit, value: fieldNumber(value, 1), onChanged: (v) => _set(() => changed(double.parse(v).clamp(min, max)))),
-      ],
-    );
-    return Padding(
-      padding: _padding,
-      child: Column(
-        children: [
-          slider('Hauteur', _z, _instance.min[2], _instance.max[2], 'mm', (v) => _z = v),
-          slider('Pente X', _tiltX, -80, 80, '°', (v) => _tiltX = v),
-          slider('Pente Y', _tiltY, -80, 80, '°', (v) => _tiltY = v),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 8,
-              children: [
-                FilterChip(label: const Text('Garder le haut'), selected: _upper, onSelected: (v) => setState(() => _upper = v || !_lower)),
-                FilterChip(label: const Text('Garder le bas'), selected: _lower, onSelected: (v) => setState(() => _lower = v || !_upper)),
-                FilterChip(label: const Text('En un seul objet'), selected: _parts, onSelected: (v) => setState(() => _parts = v)),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () async {
-                final done = await _studio.edit('cut', {..._plane, 'keepUpper': _upper, 'keepLower': _lower, 'asParts': _parts, 'placeUpper': true});
-                if (done) {
-                  await _studio.setTool(Tool.none);
-                  await _studio.select({});
-                }
-              },
-              child: const Text('Couper'),
-            ),
           ),
         ],
       ),

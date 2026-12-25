@@ -386,6 +386,9 @@ class _NumberFieldState extends State<NumberField> {
   );
 }
 
+/// The unit of three numbers side by side. On a small screen, or with large letters, the numbers need the room.
+String narrowUnit(BuildContext context, String unit) => MediaQuery.sizeOf(context).width < MediaQuery.textScalerOf(context).scale(345) ? '' : unit;
+
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.text, {super.key, this.trailing});
 

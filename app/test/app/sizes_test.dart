@@ -33,6 +33,12 @@ void main() {
       await phone.tap(tool);
     }
     await phone.shoot('71-$name-cut');
+    await phone.scrollTo('Tenons', by: 60);
+    await phone.tap('Tenons');
+    await phone.idle();
+    await phone.shoot('71-$name-cut-pins');
+    await phone.scrollTo(find.byTooltip('Fermer'), by: -60);
+    await phone.tap(find.byTooltip('Fermer'));
     await phone.scrollTo('Peindre', by: -60);
     await phone.tap('Peindre');
     await phone.tap('Couleurs');

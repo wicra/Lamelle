@@ -10,6 +10,7 @@ import '../engine/models.dart';
 import '../platform.dart';
 import 'advisor.dart';
 import 'calibration.dart';
+import 'cut.dart';
 import 'printers.dart';
 import 'watch.dart';
 
@@ -123,6 +124,9 @@ class Studio extends ChangeNotifier {
 
   /// Compares better ways to print the plate.
   late final Advisor advisor = Advisor(this);
+
+  /// The object about to be cut.
+  late final CutModel cut = CutModel(this);
 
   /// What could be better in the objects just added. Said until the user answers, or slices.
   ({String text, bool gain})? hint;
@@ -311,6 +315,7 @@ class Studio extends ChangeNotifier {
     if (kept.length != selection.length) unawaited(select(kept));
     if (scene.isEmpty) hint = null;
     if (selection.isEmpty && tool != Tool.paint) unawaited(_setTool(Tool.none));
+    if (tool == Tool.cut) cut.begin(selectedInstances.first);
     notifyListeners();
   }
 
@@ -528,6 +533,7 @@ class Studio extends ChangeNotifier {
   Future<void> select(Set<int> instances) async {
     selection = instances;
     if (selection.isEmpty && tool != Tool.paint) await _setTool(Tool.none);
+    if (tool == Tool.cut) cut.begin(selectedInstances.first);
     notifyListeners();
     await engine.call('view.select', {'instances': instances.toList()});
   }
@@ -545,7 +551,11 @@ class Studio extends ChangeNotifier {
   }
 
   Future<void> _setTool(Tool next) async {
-    if (tool == Tool.cut && next != Tool.cut) unawaited(engine.call('view.cut'));
+    if (next == Tool.cut) {
+      cut.begin(selectedInstances.first);
+    } else {
+      cut.end();
+    }
     if (next != Tool.text) draft = draft.copyWith(volume: () => null, hit: () => null);
     tool = next;
   }
@@ -735,6 +745,7 @@ class Studio extends ChangeNotifier {
   void dispose() {
     watch.dispose();
     advisor.dispose();
+    cut.dispose();
     _notices.close();
     super.dispose();
   }

@@ -140,19 +140,5 @@ void Engine::register_preview()
         view.set_selection(a.at("instances").get<std::set<size_t>>());
         return json(true);
     };
-    // {instance, z, tiltX, tiltY} or {} to hide
-    m_methods["view.cut"] = [this](const json &a) {
-        if (!a.contains("instance")) {
-            view.set_cut_plane(false, Transform3d::Identity(), 1.);
-            return json(true);
-        }
-        const ModelInstance *instance = instance_by_id(a["instance"].get<size_t>());
-        const auto           box      = instance->get_object()->instance_bounding_box(*instance);
-        Vec3d                center   = box.center();
-        center.z()                    = a.at("z").get<double>();
-        view.set_cut_plane(true, Geometry::translation_transform(center) * Geometry::rotation_transform(Vec3d(radians(a.value("tiltX", 0.)), radians(a.value("tiltY", 0.)), 0.)),
-                           std::max(box.size().x(), box.size().y()) * 1.5 + 10.);
-        return json(true);
-    };
 }
 } // namespace sc

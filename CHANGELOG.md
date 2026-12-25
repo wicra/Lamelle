@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 0.11.0
+
+**Couper en deux, comme sur PC et plus simplement**
+- Dans les trois directions, et inclinée. La coupe se voit pendant qu'on la règle.
+- Les moitiés tiennent ensemble : tenons, chevilles à part, clips ou queue d'aronde. L'app choisit la taille et la place ; un doigt en ajoute ou en enlève.
+
 ## 0.10.0
 
 **Meilleure configuration**
