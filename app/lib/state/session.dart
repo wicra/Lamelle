@@ -1,0 +1,101 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../printer/link.dart';
+import 'printers.dart';
+import 'studio.dart';
+
+/// The talk with a printer while its page is open: what it says, every two seconds, and what it is asked to do.
+class PrinterSession extends ChangeNotifier {
+  PrinterSession(this._studio, this.printer) : link = printer.connect() {
+    _studio.watch.hold();
+    wake();
+  }
+
+  final Studio _studio;
+  final SavedPrinter printer;
+  final PrinterLink link;
+
+  /// What it last said; null as long as it did not answer.
+  PrinterStatus? status;
+  Changer changer = const Changer();
+
+  /// Why it does not answer any more.
+  String? error;
+
+  /// Something was asked, and it did not take it yet.
+  bool acting = false;
+
+  Timer? _timer;
+  Future<void>? _asking;
+  int _rounds = 0;
+  bool _disposed = false;
+
+  /// Printers accept few connections: none is kept from the background.
+  void sleep() {
+    _timer?.cancel();
+    _timer = null;
+    unawaited(link.close());
+  }
+
+  void wake() {
+    if (_timer != null || _disposed) return;
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) => refresh());
+    unawaited(refresh());
+  }
+
+  Future<void> refresh() => _asking ??= _ask().whenComplete(() => _asking = null);
+
+  Future<void> _ask() async {
+    try {
+      final news = await link.status();
+      if (_disposed) return;
+      status = news;
+      error = null;
+      _studio.watch.tell(printer, news);
+    } on PrinterException catch (e) {
+      if (_disposed) return;
+      error = e.message;
+    }
+    notifyListeners();
+    // What feeds it changes less often.
+    if (error != null || _rounds++ % 4 != 0) return;
+    try {
+      changer = await link.changer();
+    } on PrinterException {
+      // Not a word about it: this printer has none.
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Asks the printer for something, and tells the user when it refuses: false then. One thing at a time, unless it cannot
+  /// wait: [first].
+  Future<bool> act(Future<void> Function() action, {bool first = false}) async {
+    if (acting && !first) return false;
+    acting = true;
+    notifyListeners();
+    try {
+      await action();
+      // An answer already on its way tells how things were before.
+      await _asking;
+      _rounds = 0;
+      await refresh();
+      return true;
+    } on PrinterException catch (e) {
+      if (!_disposed) _studio.notify(e.message, error: true);
+      return false;
+    } finally {
+      acting = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    sleep();
+    _studio.watch.release();
+    super.dispose();
+  }
+}

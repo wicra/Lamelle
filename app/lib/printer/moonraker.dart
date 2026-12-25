@@ -3,12 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'control.dart';
 import 'link.dart';
 
 typedef _Json = Map<String, dynamic>;
 
 /// Printers that run Klipper with Moonraker, such as the Neptune 4 family.
-class Moonraker implements PrinterLink {
+class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, EmergencyControl, FileControl {
   Moonraker({required this.host, this.port = 7125, this.timeout = const Duration(seconds: 8)});
 
   final String host;
@@ -25,7 +26,7 @@ class Moonraker implements PrinterLink {
     } on SocketException {
       throw PrinterException('Impossible de joindre l’imprimante à l’adresse $host.');
     } on TimeoutException {
-      throw const PrinterException('L’imprimante n’a pas répondu à temps.');
+      throw const _Silence();
     }
   }
 
@@ -51,7 +52,9 @@ class Moonraker implements PrinterLink {
     final info = stats['info'] is Map ? stats['info'] as Map : const <dynamic, dynamic>{};
     final done = number(part('virtual_sdcard')['progress']);
     final spent = number(stats['print_duration']);
-    final file = stats['filename'];
+    final file = stats['filename'], message = stats['message'];
+    final place = part('toolhead')['position'], homed = part('toolhead')['homed_axes'];
+    final fan = number(part('fan')['speed']);
     return PrinterStatus(
       state: switch (stats['state']) {
         'standby' || 'complete' || 'cancelled' => PrinterState.idle,
@@ -60,6 +63,7 @@ class Moonraker implements PrinterLink {
         'error' => PrinterState.error,
         _ => PrinterState.busy,
       },
+      problems: [if (stats['state'] == 'error' && message is String && message.isNotEmpty) 'L’imprimante s’est arrêtée : $message'],
       progress: done == null ? null : done * 100,
       file: file is String && file.isNotEmpty ? file : null,
       layer: number(info['current_layer'])?.toInt(),
@@ -69,19 +73,33 @@ class Moonraker implements PrinterLink {
       nozzleTarget: number(part('extruder')['target']),
       bed: number(part('heater_bed')['temperature']),
       bedTarget: number(part('heater_bed')['target']),
+      fans: {if (fan != null) PrinterFan.part: (fan * 100).round()},
+      position: {
+        if (place is List)
+          for (final axis in MotionAxis.values)
+            if (number(place.elementAtOrNull(axis.index)) case final double at) axis: at,
+      },
+      homed: homed is String
+          ? {
+              for (final axis in MotionAxis.values)
+                if (homed.contains(axis.name)) axis,
+            }
+          : null,
     );
   }
 
   @override
   Future<PrinterStatus> status() async {
     final reply = await _call('GET', '/printer/objects/query', {
-      for (final o in const ['print_stats', 'virtual_sdcard', 'extruder', 'heater_bed']) o: '',
+      for (final o in const ['print_stats', 'virtual_sdcard', 'extruder', 'heater_bed', 'fan', 'toolhead']) o: '',
     });
     return read(((reply['result'] as _Json?)?['status'] as _Json?) ?? const {});
   }
 
   @override
-  Future<List<Tray>> trays() async => const [];
+  Future<Changer> changer() async => const Changer();
+  @override
+  Set<PrintOption> get options => const {};
 
   @override
   Future<void> upload(File file, String name, void Function(double? part) progress) async {
@@ -116,7 +134,7 @@ class Moonraker implements PrinterLink {
   }
 
   @override
-  Future<void> start(String name, {required bool levelBed, Map<int, int> trays = const {}}) => _call('POST', '/printer/print/start', {'filename': name});
+  Future<void> start(String name, PrintOptions options) => _call('POST', '/printer/print/start', {'filename': name});
   @override
   Future<void> pause() => _call('POST', '/printer/print/pause');
   @override
@@ -129,6 +147,111 @@ class Moonraker implements PrinterLink {
   Future<void> setSpeed(PrintSpeed speed) async {}
   @override
   Stream<Uint8List> camera() => const Stream.empty();
+
+  // ---- By hand
+
+  /// Klipper answers once it is done.
+  Future<void> _run(String script) async {
+    try {
+      await _call('POST', '/printer/gcode/script', {'script': script});
+    } on _Silence {
+      // It is at work.
+    }
+  }
+
+  @override
+  int get maxNozzle => 300;
+  @override
+  int get maxBed => 110;
+  @override
+  Future<void> heat({int? nozzle, int? bed}) =>
+      _run([if (nozzle != null) 'M104 S${nozzle.clamp(0, maxNozzle)}', if (bed != null) 'M140 S${bed.clamp(0, maxBed)}'].join('\n'));
+
+  @override
+  Future<void> setFan(PrinterFan fan, int percent) => _run('M106 S${(percent.clamp(0, 100) * 2.55).round()}');
+
+  @override
+  bool get plateLifts => false;
+  @override
+  Future<void> home() => _run('G28');
+  @override
+  Future<void> move(MotionAxis axis, double distance) => _run(
+    'SAVE_GCODE_STATE NAME=lamelle\nG91\nG1 ${axis.name.toUpperCase()}$distance F${axis == MotionAxis.z ? 600 : 6000}\nRESTORE_GCODE_STATE NAME=lamelle',
+  );
+
+  @override
+  Future<void> stopAtOnce() => _call('POST', '/printer/emergency_stop');
+
+  // ---- What it holds
+
+  /// Where the picture of each file is.
+  final _pictures = <String, String>{};
+
+  @override
+  Future<List<PrinterFile>> files() async {
+    final list = ((await _call('GET', '/server/files/list', {'root': 'gcodes'}))['result'] as List? ?? const []).whereType<Map>().toList();
+    num time(Map file) => file['modified'] is num ? file['modified'] as num : 0;
+    list.sort((a, b) => time(b).compareTo(time(a)));
+    return [
+      // What a file is made of has to be asked for each: the last ones are enough.
+      for (final (i, file) in list.indexed) i < 40 ? await _describe(file) : PrinterFile(name: '${file['path']}', bytes: (file['size'] as num?)?.toInt()),
+    ];
+  }
+
+  Future<PrinterFile> _describe(Map file) async {
+    final name = '${file['path']}', bytes = (file['size'] as num?)?.toInt();
+    try {
+      final facts = (await _call('GET', '/server/files/metadata', {'filename': name}))['result'] as Map? ?? const {};
+      final pictures = (facts['thumbnails'] as List? ?? const []).whereType<Map>().toList()
+        ..sort((a, b) => (b['width'] as num? ?? 0).compareTo(a['width'] as num? ?? 0));
+      if (pictures.firstOrNull?['relative_path'] case final String path) {
+        _pictures[name] = [...name.split('/')..removeLast(), path].join('/');
+      }
+      num? some(String key) => facts[key] is num && (facts[key] as num) > 0 ? facts[key] as num : null;
+      final time = some('estimated_time');
+      return PrinterFile(
+        name: name,
+        time: time == null ? null : Duration(seconds: time.round()),
+        grams: some('filament_weight_total')?.toDouble(),
+        layers: some('layer_count')?.toInt(),
+        bytes: bytes,
+      );
+    } on PrinterException {
+      return PrinterFile(name: name, bytes: bytes);
+    }
+  }
+
+  Uri _file(String path) => Uri(scheme: 'http', host: host, port: port, pathSegments: ['server', 'files', 'gcodes', ...path.split('/')]);
+
+  @override
+  Future<Uint8List?> picture(PrinterFile file) async {
+    final path = _pictures[file.name];
+    if (path == null) return null;
+    try {
+      final response = await (await _http.getUrl(_file(path)).timeout(timeout)).close().timeout(timeout);
+      final bytes = await response.fold(BytesBuilder(), (all, piece) => all..add(piece)).timeout(timeout);
+      return response.statusCode == 200 ? bytes.takeBytes() : null;
+    } on IOException {
+      return null;
+    } on TimeoutException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> delete(PrinterFile file) => _call('DELETE', _file(file.name).path);
+
+  @override
+  Future<int?> freeSpace() async {
+    final disk = ((await _call('GET', '/server/files/directory', {'path': 'gcodes'}))['result'] as Map?)?['disk_usage'];
+    return disk is Map && disk['free'] is num ? (disk['free'] as num).toInt() : null;
+  }
+
   @override
   Future<void> close() async => _http.close();
+}
+
+/// No answer in time.
+class _Silence extends PrinterException {
+  const _Silence() : super('L’imprimante n’a pas répondu à temps.');
 }

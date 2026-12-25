@@ -1,0 +1,257 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../printer/link.dart';
+import '../state/printers.dart';
+import '../state/session.dart';
+import 'camera_view.dart';
+import 'control_panel.dart';
+import 'printer_files.dart';
+import 'printer_widgets.dart';
+import 'widgets.dart';
+
+/// A printer: what it does, what can be done by hand, and what it holds.
+class MonitorPage extends StatefulWidget {
+  const MonitorPage({super.key, required this.printer});
+
+  final SavedPrinter printer;
+
+  @override
+  State<MonitorPage> createState() => _MonitorPageState();
+}
+
+class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
+  late final PrinterSession _session;
+  bool _camera = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = PrinterSession(context.readStudio, widget.printer);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      setState(() => _camera = false);
+      _session.sleep();
+    } else if (state == AppLifecycleState.resumed) {
+      _session.wake();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _session.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+    length: 3,
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(widget.printer.name),
+        actions: [
+          ListenableBuilder(
+            listenable: _session,
+            builder: (context, _) => switch (_session.status?.light) {
+              null => const SizedBox.shrink(),
+              final bool on => IconButton(
+                tooltip: on ? 'Éteindre la lumière' : 'Allumer la lumière',
+                isSelected: on,
+                icon: const Icon(Icons.lightbulb_outline),
+                selectedIcon: Icon(Icons.lightbulb, color: context.colors.primary),
+                onPressed: _session.acting ? null : () => _session.act(() => _session.link.setLight(!on)),
+              ),
+            },
+          ),
+        ],
+        bottom: TabBar(
+          dividerColor: context.colors.outlineVariant,
+          labelStyle: context.texts.titleSmall!.copyWith(fontWeight: FontWeight.w700),
+          tabs: const [
+            Tab(child: FitText('Suivi')),
+            Tab(child: FitText('Contrôle')),
+            Tab(child: FitText('Fichiers')),
+          ],
+        ),
+      ),
+      body: SafeArea(
+        child: TabBarView(
+          children: [
+            ListenableBuilder(
+              listenable: _session,
+              builder: (_, _) => _Follow(session: _session, camera: _camera, onCamera: () => setState(() => _camera = true)),
+            ),
+            ListenableBuilder(
+              listenable: _session,
+              builder: (_, _) => ControlPanel(session: _session),
+            ),
+            PrinterFilesView(session: _session),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _Follow extends StatelessWidget {
+  const _Follow({required this.session, required this.camera, required this.onCamera});
+
+  final PrinterSession session;
+  final bool camera;
+  final VoidCallback onCamera;
+
+  Future<void> _stop(BuildContext context) async {
+    final sure = await confirm(context, 'L’impression en cours sera perdue.', title: 'Arrêter l’impression ?', yes: 'Arrêter', no: 'Continuer');
+    if (sure ?? false) await session.act(session.link.stop);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = session.status, link = session.link, free = !session.acting;
+    final paused = s?.state == PrinterState.paused;
+    return PrinterList(
+      children: [
+        SessionTroubles(session: session),
+        if (s != null) ...[
+          if (s.camera) ...[
+            if (camera)
+              CameraView(link: link)
+            else
+              OutlinedButton.icon(onPressed: onCamera, icon: const Icon(Icons.videocam_outlined), label: const Text('Voir la caméra')),
+            const SizedBox(height: 24),
+          ],
+          _Gauge(status: s),
+          const SizedBox(height: 20),
+          if (s.active) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: free ? () => session.act(paused ? link.resume : link.pause) : null,
+                    icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+                    label: FitText(paused ? 'Reprendre' : 'Pause'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(foregroundColor: context.colors.error, minimumSize: const Size(0, 50)),
+                    onPressed: free ? () => _stop(context) : null,
+                    icon: const Icon(Icons.stop),
+                    label: const FitText('Arrêter'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+          ],
+          HeatTiles(
+            session: session,
+            onTap: (nozzle) => openHeat(context, session, nozzle: nozzle),
+          ),
+          if (s.speed != null && s.active) ...[
+            const SizedBox(height: 20),
+            Text('Vitesse', style: context.texts.titleSmall),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final speed in PrintSpeed.values)
+                  ChoiceChip(
+                    label: Text(speed.label),
+                    selected: s.speed == speed,
+                    onSelected: (_) {
+                      if (free && s.speed != speed) session.act(() => link.setSpeed(speed));
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+}
+
+/// How far the print is, and when it ends; what the printer does otherwise.
+class _Gauge extends StatelessWidget {
+  const _Gauge({required this.status});
+
+  final PrinterStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = status;
+    if (!s.active) {
+      return Column(
+        children: [
+          SizedBox.square(
+            dimension: 64,
+            child: switch (s.state) {
+              PrinterState.idle => Icon(Icons.check_circle_outline, size: 64, color: context.colors.tertiary),
+              PrinterState.error => Icon(Icons.error_outline, size: 64, color: context.colors.error),
+              _ => const Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator()),
+            },
+          ),
+          const SizedBox(height: 8),
+          Text(s.activity ?? stateName(s.state), textAlign: TextAlign.center, style: context.texts.titleLarge),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        SizedBox.square(
+          dimension: 190,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CircularProgressIndicator(
+                value: (s.progress ?? 0) / 100,
+                strokeWidth: 12,
+                strokeCap: StrokeCap.round,
+                backgroundColor: context.colors.surfaceContainerHigh,
+              ),
+              Padding(
+                padding: const EdgeInsets.all(26),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${(s.progress ?? 0).floor()} %', style: context.texts.displaySmall!.copyWith(fontWeight: FontWeight.w700)),
+                      if (s.state == PrinterState.paused) const Text('en pause') else if (s.remaining != null) Text('fin ${formatEnd(s.remaining!)}'),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (s.file != null)
+          Text(
+            s.file!.replaceFirst(RegExp(r'\.gcode$'), ''),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: context.texts.titleMedium!.copyWith(fontWeight: FontWeight.w700),
+          ),
+        const SizedBox(height: 4),
+        Text(
+          [
+            ?s.activity,
+            if (s.layer != null) 'couche ${s.layer}${s.totalLayers != null ? ' sur ${s.totalLayers}' : ''}',
+            if (s.remaining != null) 'encore ${formatDuration(s.remaining!)}',
+          ].join(' · '),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: context.colors.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+}

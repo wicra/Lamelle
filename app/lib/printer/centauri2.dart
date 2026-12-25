@@ -6,6 +6,9 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'centauri2_words.dart';
+import 'control.dart';
+import 'http_replies.dart';
 import 'link.dart';
 import 'mjpeg.dart';
 import 'mqtt.dart';
@@ -17,7 +20,10 @@ typedef _Json = Map<String, dynamic>;
 /// The printer runs the MQTT broker (1883), takes files on HTTP PUT /upload (80) and answers a
 /// UDP search (52700). It accepts about four clients, the desktop slicer included: the
 /// connection is opened for the first request and given back by [close].
-class Centauri2 implements PrinterLink {
+///
+/// What it is asked comes from the page that ElegooSlicer shows for it (`resources/web/elegoolink`), and from what
+/// others measured: https://github.com/danielcherubini/elegoo-homeassistant/blob/main/docs/CC2_PROTOCOL.md
+class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, SpoolControl, CheckControl, EmergencyControl, FileControl, HistoryControl {
   Centauri2({
     required this.host,
     required this.accessCode,
@@ -34,9 +40,12 @@ class Centauri2 implements PrinterLink {
   final int mqttPort, httpPort, searchPort, cameraPort;
   final Duration timeout;
 
-  static const _status = 1002, _start = 1020, _pause = 1021, _stop = 1022, _resume = 1023, _canvas = 2005;
-  static const _light = 1029, _speed = 1031, _video = 1042;
-  static const _busy = 1009;
+  static const _status = 1002, _start = 1020, _pause = 1021, _stop = 1022, _resume = 1023, _emergency = 1007;
+  static const _home = 1026, _move = 1027, _heat = 1028, _light = 1029, _fan = 1030, _speed = 1031, _video = 1042;
+  static const _checks = {PrinterCheck.plate: 1032, PrinterCheck.vibration: 1033, PrinterCheck.heating: 1034, PrinterCheck.all: 1035};
+  static const _history = 1036, _forget = 1038, _files = 1044, _picture = 1045, _delete = 1047, _space = 1048, _film = 1051;
+  static const _load = 2001, _unload = 2002, _describe = 2003, _refill = 2004, _canvas = 2005;
+  static const _noPicture = {1015, 1016}, _notMeasured = 1026;
   static const _pausedStates = {2501, 2502, 2505};
 
   // ---- Search
@@ -123,7 +132,7 @@ class Centauri2 implements PrinterLink {
     }
   }
 
-  Future<_Json> _ask(MqttConnection mqtt, String topic, _Json question, String replyTopic, bool Function(_Json) match) async {
+  Future<_Json> _ask(MqttConnection mqtt, String topic, _Json question, String replyTopic, bool Function(_Json) match, {Duration? wait}) async {
     final reply = Completer<_Json>();
     final listening = mqtt.messages.listen(
       (message) {
@@ -141,16 +150,13 @@ class Centauri2 implements PrinterLink {
     );
     mqtt.publish(topic, jsonEncode(question));
     try {
-      return await reply.future.timeout(
-        timeout,
-        onTimeout: () => throw const PrinterException('L’imprimante n’a pas répondu à temps. Vérifiez sur son écran où elle en est.'),
-      );
+      return await reply.future.timeout(wait ?? timeout, onTimeout: () => throw const _Silence());
     } finally {
       await listening.cancel();
     }
   }
 
-  Future<_Json> _request(int method, [_Json params = const {}]) async {
+  Future<_Json> _request(int method, [_Json params = const {}, Duration? wait]) async {
     final mqtt = await _connection();
     final id = ++_id;
     final reply = await _ask(
@@ -159,14 +165,26 @@ class Centauri2 implements PrinterLink {
       {'id': id, 'method': method, 'params': params},
       'elegoo/$serial/$_client/api_response',
       (m) => m['id'] == id,
+      wait: wait,
     );
     final result = reply['result'] as _Json? ?? const {};
     final code = result['error_code'];
-    if (code == _busy) throw const PrinterException('L’imprimante est occupée.');
     // A command answered without a code was not acknowledged.
-    if (code != 0 && !(method == _status && code == null)) throw PrinterException('L’imprimante a refusé la demande (code $code).');
+    if (code != 0 && !(method == _status && code == null)) throw _Refusal(code);
     return result;
   }
+
+  /// For what takes time: a refusal comes at once, but the answer only when all is done, up to minutes later. Meanwhile
+  /// the status tells what the printer does.
+  Future<void> _order(int method, [_Json params = const {}]) async {
+    try {
+      await _request(method, params, timeout ~/ 2);
+    } on _Silence {
+      // It is at work.
+    }
+  }
+
+  static const _fanKeys = {PrinterFan.part: 'fan', PrinterFan.side: 'aux_fan', PrinterFan.chamber: 'box_fan'};
 
   static PrinterStatus read(Map<String, dynamic> json) {
     _Json part(String key) => json[key] is Map ? (json[key] as Map).cast() : const {};
@@ -175,8 +193,11 @@ class Centauri2 implements PrinterLink {
     final code = number(machine['status'])?.toInt() ?? -1;
     final detail = number(machine['sub_status'])?.toInt() ?? 0;
     final remaining = number(print['remaining_time_sec']);
-    final light = number(part('led')['status']), speed = number(part('gcode_move_inf')['speed_mode'])?.toInt();
-    final file = print['filename'];
+    final motion = json['gcode_move_inf'] is Map ? part('gcode_move_inf') : part('gcode_move');
+    final homed = (json['toolhead'] is Map ? part('toolhead') : part('tool_head'))['homed_axes'];
+    final chamber = json['ztemperature_sensor'] is Map ? part('ztemperature_sensor') : part('chamber');
+    final light = number(part('led')['status']), speed = number(motion['speed_mode'])?.toInt();
+    final file = print['filename'], wrong = machine['exception_status'];
     return PrinterStatus(
       state: switch (code) {
         1 => PrinterState.idle,
@@ -184,6 +205,8 @@ class Centauri2 implements PrinterLink {
         14 => PrinterState.error,
         _ => PrinterState.busy,
       },
+      activity: code == 1 ? null : activityOf(code, detail),
+      problems: problemsOf(wrong is List ? wrong.whereType<int>() : const []),
       progress: number(machine['progress']),
       file: file is String && file.isNotEmpty ? file : null,
       layer: number(print['current_layer'])?.toInt(),
@@ -193,6 +216,21 @@ class Centauri2 implements PrinterLink {
       nozzleTarget: number(part('extruder')['target']),
       bed: number(part('heater_bed')['temperature']),
       bedTarget: number(part('heater_bed')['target']),
+      chamber: number(chamber['temperature']),
+      fans: {
+        for (final MapEntry(:key, :value) in _fanKeys.entries)
+          if (number((part('fans')[value] as Map?)?['speed']) case final double power) key: (power / 2.55).round(),
+      },
+      position: {
+        for (final axis in MotionAxis.values)
+          if (number(motion[axis.name]) case final double at) axis: at,
+      },
+      homed: homed is String
+          ? {
+              for (final axis in MotionAxis.values)
+                if (homed.contains(axis.name)) axis,
+            }
+          : null,
       light: light == null ? null : light > 0,
       speed: speed == null || speed < 0 ? null : PrintSpeed.values.elementAtOrNull(speed),
       camera: true,
@@ -207,40 +245,64 @@ class Centauri2 implements PrinterLink {
   }
 
   /// The Canvas, Elegoo's filament changer.
-  static List<Tray> readTrays(Map<String, dynamic> json) {
+  static Changer readChanger(Map<String, dynamic> json) {
     final info = json['canvas_info'];
-    final units = info is Map ? info['canvas_list'] : null;
+    if (info is! Map) return const Changer();
     // The printer puts a dash or a question mark where it knows nothing.
     String text(dynamic v) => v is String && !v.startsWith('—') && v != '?' ? v : '';
-    return [
-      for (final unit in units is List ? units.whereType<Map>().where((u) => u['connected'] == 1 || u['connected'] == true).take(1) : const <Map>[])
-        for (final tray in (unit['tray_list'] as List? ?? const []).whereType<Map>())
-          Tray(name: text(tray['filament_name']), type: text(tray['filament_type']), color: text(tray['filament_color'])),
-    ];
+    final units = info['canvas_list'];
+    final unit = (units is List ? units.whereType<Map>() : const <Map>[]).where((u) => u['connected'] == 1 || u['connected'] == true).firstOrNull;
+    final trays = (unit?['tray_list'] as List? ?? const []).whereType<Map>().toList();
+    final loaded = trays.indexWhere((t) => t['status'] == 2);
+    return Changer(
+      // It remembers the spool that was in a place now empty.
+      trays: [
+        for (final t in trays)
+          t['status'] == 0 ? const Tray() : Tray(name: text(t['filament_name']), type: text(t['filament_type']), color: text(t['filament_color'])),
+      ],
+      loaded: loaded < 0 ? null : loaded,
+      refill: trays.isEmpty || info['auto_refill'] is! bool ? null : info['auto_refill'] as bool,
+    );
   }
 
   @override
-  Future<List<Tray>> trays() async => readTrays(await _request(_canvas));
+  Future<Changer> changer() async => readChanger(await _request(_canvas));
 
   @override
-  Future<void> start(String name, {required bool levelBed, Map<int, int> trays = const {}}) => _request(_start, {
-    'storage_media': 'local',
-    'filename': name,
-    // Bed levelling is always stated: the printer otherwise reuses the previous choice.
-    'config': {
-      'slot_map': [
-        for (final MapEntry(:key, :value) in trays.entries) {'t': key, 'canvas_id': 0, 'tray_id': value},
-      ],
-      'printer_check': levelBed,
-    },
-  });
+  Set<PrintOption> get options => PrintOption.values.toSet();
 
   @override
-  Future<void> pause() => _request(_pause);
+  Future<void> start(String name, PrintOptions options) async {
+    Future<void> ask({bool again = false}) => _request(_start, {
+      'storage_media': 'local',
+      'filename': name,
+      // All is stated: the printer otherwise reuses the previous choices.
+      'config': {
+        'delay_video': options.film,
+        'printer_check': options.levelBed,
+        'print_layout': options.smoothPlate ? 'B' : 'A',
+        'bedlevel_force': again,
+        'slot_map': [
+          for (final MapEntry(:key, :value) in (options.tray == null ? options.trays : {0: options.tray!}).entries)
+            {'t': key, 'canvas_id': 0, 'tray_id': value},
+        ],
+      },
+    });
+    try {
+      await ask();
+    } on _Refusal catch (e) {
+      // The plate was never measured: the desktop then asks again, and so that it is.
+      if (e.code != _notMeasured || !options.levelBed) rethrow;
+      await ask(again: true);
+    }
+  }
+
   @override
-  Future<void> resume() => _request(_resume);
+  Future<void> pause() => _order(_pause);
   @override
-  Future<void> stop() => _request(_stop);
+  Future<void> resume() => _order(_resume);
+  @override
+  Future<void> stop() => _order(_stop);
 
   @override
   Future<void> setLight(bool on) => _request(_light, {'brightness': on ? 255 : 0, 'power': on ? 1 : 0});
@@ -267,7 +329,217 @@ class Centauri2 implements PrinterLink {
     }
   }
 
-  // ---- Files
+  // ---- By hand
+
+  @override
+  int get maxNozzle => 350;
+  @override
+  int get maxBed => 110;
+
+  @override
+  Future<void> heat({int? nozzle, int? bed}) async {
+    if (nozzle != null) await _request(_heat, {'extruder': nozzle.clamp(0, maxNozzle)});
+    if (bed != null) await _request(_heat, {'heater_bed': bed.clamp(0, maxBed)});
+  }
+
+  @override
+  Future<void> setFan(PrinterFan fan, int percent) => _request(_fan, {_fanKeys[fan]!: (percent.clamp(0, 100) * 2.55).round()});
+
+  @override
+  bool get plateLifts => true;
+  @override
+  Future<void> home() => _order(_home, {'homed_axes': 'xyz'});
+  @override
+  Future<void> move(MotionAxis axis, double distance) => _order(_move, {'axes': axis.name, 'distance': distance});
+
+  @override
+  Future<void> load(int tray) => _order(_load, {'canvas_id': 0, 'tray_id': tray});
+  @override
+  Future<void> unload(int tray) => _order(_unload, {'canvas_id': 0, 'tray_id': tray});
+  @override
+  Future<void> setRefill(bool on) => _request(_refill, {'auto_refill': on});
+
+  @override
+  Map<String, List<String>> get filaments {
+    final names = <String, List<String>>{};
+    for (final MapEntry(key: name, value: (type, _, _, _)) in spoolKinds.entries) {
+      (names[type] ??= []).add(name);
+    }
+    return names;
+  }
+
+  @override
+  List<String> get colors => spoolColors;
+
+  @override
+  Future<void> describe(int tray, String filament, String color) {
+    final (type, code, coolest, hottest) = spoolKinds[filament]!;
+    return _request(_describe, {
+      'canvas_id': 0,
+      'tray_id': tray,
+      'brand': 'Generic',
+      'filament_type': type,
+      'filament_name': filament,
+      'filament_code': code,
+      'filament_color': color.toUpperCase(),
+      'filament_min_temp': coolest,
+      'filament_max_temp': hottest,
+    });
+  }
+
+  @override
+  Future<void> check(PrinterCheck what) =>
+      _order(_checks[what]!, what == PrinterCheck.all ? {'ringing_optimize': true, 'pid_check': true, 'auto_bed_leveling': true} : const {});
+
+  @override
+  Future<void> stopAtOnce() => _order(_emergency);
+
+  // ---- What it holds
+
+  static const _page = 20;
+
+  @override
+  Future<List<PrinterFile>> files() async {
+    final found = <String, _Json>{};
+    var seen = 0;
+    while (true) {
+      final reply = await _request(_files, {'storage_media': 'local', 'offset': seen, 'limit': _page});
+      final page = (reply['file_list'] as List? ?? const []).whereType<Map>().toList(), known = found.length, total = reply['total'];
+      seen += page.length;
+      for (final file in page) {
+        final name = file['filename'];
+        if (name is String && (file['type'] ?? 'file') == 'file') found[name] = file.cast();
+      }
+      final more = total is int ? seen < total : page.length >= _page;
+      if (!more || found.length == known) break;
+    }
+    int made(_Json file) => file['create_time'] is num ? (file['create_time'] as num).toInt() : 0;
+    return [for (final file in found.values.toList()..sort((a, b) => made(b).compareTo(made(a)))) _readFile(file)];
+  }
+
+  static PrinterFile _readFile(_Json file) {
+    num? some(dynamic v) => v is num && v > 0 ? v : null;
+    final time = some(file['print_time'])?.round();
+    return PrinterFile(
+      name: file['filename'] as String,
+      time: time == null ? null : Duration(seconds: time),
+      grams: some(file['total_filament_used'])?.toDouble(),
+      layers: some(file['layer'])?.toInt(),
+      bytes: some(file['size'])?.toInt(),
+      filaments: [
+        for (final tool in (file['color_map'] as List? ?? const []).whereType<Map>())
+          if (tool['t'] case final int slot) (slot: slot, type: '${tool['name'] ?? ''}', color: '${tool['color'] ?? ''}'),
+      ],
+    );
+  }
+
+  @override
+  Future<Uint8List?> picture(PrinterFile file) async {
+    final _Json reply;
+    try {
+      reply = await _request(_picture, {'storage_media': 'local', 'file_name': file.name});
+    } on _Refusal catch (e) {
+      if (_noPicture.contains(e.code)) return null;
+      rethrow;
+    }
+    final text = reply['thumbnail'];
+    if (text is! String || text.isEmpty) return null;
+    try {
+      return base64Decode(text.split(',').last.replaceAll(RegExp(r'\s'), ''));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> delete(PrinterFile file) => _request(_delete, {
+    'storage_media': 'local',
+    'file_path': [file.name],
+  });
+
+  @override
+  Future<int?> freeSpace() async {
+    final free = (await _request(_space, {'storage_media': 'local'}))['free_bytes'];
+    return free is num ? free.toInt() : null;
+  }
+
+  @override
+  Future<List<PastPrint>> history() async {
+    final list = ((await _request(_history))['history_task_list'] as List? ?? const []).whereType<Map>().toList();
+    int number(Map task, String key) => task[key] is num ? (task[key] as num).toInt() : 0;
+    list.sort((a, b) => number(b, 'begin_time').compareTo(number(a, 'begin_time')));
+    return [
+      for (final task in list)
+        PastPrint(
+          id: '${task['task_id']}',
+          file: '${task['task_name'] ?? ''}',
+          outcome: switch (task['task_status']) {
+            1 => PrintOutcome.done,
+            2 || 3 => PrintOutcome.stopped,
+            4 || 5 => PrintOutcome.running,
+            _ => PrintOutcome.unknown,
+          },
+          spent: number(task, 'end_time') > number(task, 'begin_time') && number(task, 'begin_time') > 0
+              ? Duration(seconds: number(task, 'end_time') - number(task, 'begin_time'))
+              : null,
+          film: switch (task['time_lapse_video_status']) {
+            1 => FilmState.pictures,
+            2 => FilmState.ready,
+            3 => FilmState.lost,
+            _ => FilmState.none,
+          },
+          filmPath: '${task['time_lapse_video_url'] ?? ''}',
+          filmBytes: number(task, 'time_lapse_video_size'),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> forget(PastPrint print) => _request(_forget, {
+    'list': [print.id],
+  });
+
+  @override
+  Future<void> makeFilm(PastPrint print) => _request(_film, {'url': print.filmPath});
+
+  /// Every sign but these has to be written with numbers.
+  static String _escape(String text) => utf8
+      .encode(text)
+      .map((b) => RegExp(r'[\w.~-]').hasMatch(String.fromCharCode(b)) ? String.fromCharCode(b) : '%${b.toRadixString(16).toUpperCase().padLeft(2, '0')}')
+      .join();
+
+  @override
+  Future<void> fetchFilm(PastPrint print, File to, void Function(double? part) progress) async {
+    // A file that is no longer there gets no answer at all, as any file during a print.
+    const gone = PrinterException('Cette vidéo n’est plus sur l’imprimante, ou elle est occupée.');
+    final http = HttpClient()..connectionTimeout = timeout;
+    final sink = to.openWrite();
+    try {
+      final address = Uri.parse('http://$host:$httpPort/download?X-Token=${_escape(accessCode)}&file_name=${_escape(print.filmPath)}');
+      final request = await http.getUrl(address).timeout(timeout);
+      final response = await request.close().timeout(timeout);
+      if (response.statusCode != 200) throw gone;
+      final size = print.filmBytes;
+      var got = 0;
+      await sink.addStream(
+        response.timeout(timeout).map((piece) {
+          got += piece.length;
+          progress(size > 0 ? min(1, got / size) : null);
+          return piece;
+        }),
+      );
+      if (got == 0) throw gone;
+    } on TimeoutException {
+      throw gone;
+    } on IOException {
+      throw const PrinterException('La vidéo n’est pas arrivée entière. Réessayez.');
+    } finally {
+      await sink.close();
+      http.close(force: true);
+    }
+  }
+
+  // ---- Upload
 
   static const _chunk = 1024 * 1024;
 
@@ -284,7 +556,7 @@ class Centauri2 implements PrinterLink {
     } on SocketException {
       throw PrinterException('Impossible d’envoyer le fichier à l’adresse $host.');
     }
-    final replies = _HttpReplies(socket);
+    final replies = HttpReplies(socket);
     final source = await file.open();
     try {
       for (var at = 0; at < size; at += _chunk) {
@@ -332,84 +604,13 @@ class Centauri2 implements PrinterLink {
   }
 }
 
-/// Answers read one after the other on a kept connection.
-class _HttpReplies {
-  _HttpReplies(Socket socket) {
-    socket.listen(
-      (data) {
-        _buffer.add(data);
-        _parse();
-      },
-      onError: (Object _) => _fail(),
-      onDone: () {
-        _closed = true;
-        _parse();
-        _fail();
-      },
-      cancelOnError: true,
-    );
-    // Errors while writing are also reported by the reading side.
-    socket.done.catchError((_) {});
-  }
+/// No answer in time.
+class _Silence extends PrinterException {
+  const _Silence() : super('L’imprimante n’a pas répondu à temps. Vérifiez sur son écran où elle en est.');
+}
 
-  final _buffer = BytesBuilder();
-  Completer<(int, String)>? _waiting;
-  bool _closed = false;
+class _Refusal extends PrinterException {
+  _Refusal(this.code) : super(refusalOf(code));
 
-  Future<(int, String)> get next {
-    final waiting = _waiting = Completer();
-    _parse();
-    if (_closed) _fail();
-    return waiting.future;
-  }
-
-  void _fail() {
-    _closed = true;
-    final waiting = _waiting;
-    _waiting = null;
-    waiting?.completeError(const PrinterException('L’envoi a été interrompu.'));
-  }
-
-  void _parse() {
-    final waiting = _waiting;
-    if (waiting == null) return;
-    final text = latin1.decode(_buffer.toBytes());
-    final end = text.indexOf('\r\n\r\n');
-    if (end < 0) return;
-    final head = text.substring(0, end);
-    final code = int.tryParse(head.split(' ').elementAtOrNull(1) ?? '') ?? 0;
-    final length = RegExp(r'content-length:\s*(\d+)', caseSensitive: false).firstMatch(head);
-    final String body;
-    final int used;
-    if (length != null) {
-      used = end + 4 + int.parse(length[1]!);
-      if (text.length < used) return;
-      body = text.substring(end + 4, used);
-    } else if (RegExp(r'transfer-encoding:\s*chunked', caseSensitive: false).hasMatch(head)) {
-      final out = StringBuffer();
-      var at = end + 4;
-      while (true) {
-        final line = text.indexOf('\r\n', at);
-        if (line < 0) return;
-        final size = int.tryParse(text.substring(at, line).split(';').first.trim(), radix: 16) ?? 0;
-        if (text.length < line + 2 + size + 2) return;
-        out.write(text.substring(line + 2, line + 2 + size));
-        at = line + 2 + size + 2;
-        if (size == 0) break;
-      }
-      body = out.toString();
-      used = at;
-    } else if (_closed) {
-      body = text.substring(end + 4);
-      used = text.length;
-    } else {
-      return;
-    }
-    final rest = _buffer.toBytes().sublist(used);
-    _buffer
-      ..clear()
-      ..add(rest);
-    _waiting = null;
-    waiting.complete((code, body));
-  }
+  final Object? code;
 }

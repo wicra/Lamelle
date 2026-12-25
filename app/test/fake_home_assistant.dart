@@ -57,6 +57,10 @@ class FakeHomeAssistant {
     'sensor.ticks_remaining': '0.0',
     'sensor.nozzle_temp': '27.9',
     'sensor.bed_temp': '26.1',
+    'sensor.temp_of_box': '31.0',
+    'sensor.print_error': 'none',
+    'sensor.current_print_error_status_reason': 'unknown',
+    'sensor.active_tray_id': '1',
     'sensor.a1_color': '#000000',
     'sensor.a1_name': 'PLA',
     'sensor.a1_attributes': 'PLA',
@@ -71,18 +75,30 @@ class FakeHomeAssistant {
     'sensor.a4_attributes': 'PETG',
     'number.target_nozzle_temp': '0',
     'number.target_bed_temp': '0',
+    'fan.model_fan': 'off',
+    'fan.auxiliary_fan': 'on',
+    'fan.box_fan': 'unavailable',
     'button.pause_print': 'unknown',
     'button.resume_print': 'unavailable',
     'button.stop_print': 'unknown',
+    'button.refresh_file_list': 'unknown',
     'binary_sensor.ams_connected': 'on',
     'light.second_light': 'off',
     'select.print_speed': 'Balanced',
+    'select.print_file': 'unknown',
     'camera.chamber_camera': 'idle',
   };
 
   // The names shown to the user are translated: they tell nothing.
   static String entity(String key) => '${key.split('.').first}.salon_${key.split('.').last.split('').reversed.join()}';
-  static Json _attributes(String key) => key == 'sensor.ticks_remaining' ? {'unit_of_measurement': 'min'} : {};
+  final attributes = <String, Json>{
+    'sensor.ticks_remaining': {'unit_of_measurement': 'min'},
+    'fan.model_fan': {'percentage': 0},
+    'fan.auxiliary_fan': {'percentage': 70},
+    'select.print_file': {
+      'options': ['vase.gcode', 'récent.gcode', 'a[1]*.gcode'],
+    },
+  };
 
   Future<void> open() async {
     _server = await HttpServer.bind('127.0.0.1', 0)
@@ -98,8 +114,11 @@ class FakeHomeAssistant {
   Future<void> close() => _server.close(force: true);
 
   /// Changes a value, and tells it as Home Assistant does: only the difference.
-  void change(Map<String, String> news) {
+  void change(Map<String, String> news, {Map<String, Json> also = const {}}) {
     values.addAll(news);
+    for (final MapEntry(:key, :value) in also.entries) {
+      attributes[key] = {...?attributes[key], ...value};
+    }
     for (final MapEntry(key: socket, value: id) in _sockets.entries) {
       _send(socket, {
         'id': id,
@@ -108,7 +127,7 @@ class FakeHomeAssistant {
           'c': {
             for (final MapEntry(:key, :value) in news.entries)
               entity(key): {
-                '+': {'s': value, 'lc': 1.0},
+                '+': {'s': value, 'lc': 1.0, 'a': ?also[key]},
               },
           },
         },
@@ -121,6 +140,28 @@ class FakeHomeAssistant {
       socket.close();
     }
     _sockets.clear();
+  }
+
+  /// The services that fail.
+  final refused = <String>{};
+
+  /// As the integration does: only what matches a pattern and is more than a day old.
+  Json _clean(Json data) {
+    final names = (attributes['select.print_file']!['options'] as List).cast<String>();
+    final pattern = (data['include'] as List).single as String;
+    final plain = pattern.replaceAllMapped(RegExp(r'\[([*?[])\]'), (m) => m[1]!);
+    final found = names.where((name) => name == plain && !name.contains('récent')).toList();
+    final skipped = {for (final name in names) name: name.contains('récent') ? 'younger_than_limit' : 'not_included'}
+      ..removeWhere((name, _) => found.contains(name));
+    if (data['dry_run'] != false) return {'success': true, 'dry_run': true, 'deleted': <String>[], 'would_delete': found, 'skipped': skipped};
+    names.removeWhere(found.contains);
+    change(
+      {'select.print_file': 'unknown'},
+      also: {
+        'select.print_file': {'options': names},
+      },
+    );
+    return {'success': true, 'dry_run': false, 'deleted': found, 'would_delete': <String>[], 'skipped': skipped};
   }
 
   static void _send(WebSocket socket, Object message) => socket.add(jsonEncode(message));
@@ -225,7 +266,7 @@ class FakeHomeAssistant {
             'event': {
               'a': {
                 for (final MapEntry(:key, :value) in values.entries)
-                  if (wanted.contains(entity(key))) entity(key): {'s': value, 'a': _attributes(key), 'c': 'x', 'lc': 1.0},
+                  if (wanted.contains(entity(key))) entity(key): {'s': value, 'a': attributes[key] ?? {}, 'c': 'x', 'lc': 1.0},
               },
             },
           });
@@ -233,7 +274,27 @@ class FakeHomeAssistant {
         case 'call_service':
           calls.add(message);
           final data = message['service_data'] as Json;
+          if (refused.contains(message['service'])) {
+            return _send(socket, {
+              'id': id,
+              'type': 'result',
+              'success': false,
+              'error': {'code': 'home_assistant_error', 'message': 'Timeout.'},
+            });
+          }
           if (message['domain'] == 'button') return result({'context': <String, dynamic>{}});
+          if (message['domain'] == 'number' || message['domain'] == 'fan') {
+            result({'context': <String, dynamic>{}});
+            final key = values.keys.firstWhere((key) => entity(key) == data['entity_id']);
+            return message['domain'] == 'number'
+                ? change({key: '${data['value']}'})
+                : change(
+                    {key: data['percentage'] == 0 ? 'off' : 'on'},
+                    also: {
+                      key: {'percentage': data['percentage']},
+                    },
+                  );
+          }
           if (message['domain'] == 'light' || message['domain'] == 'select') {
             result({'context': <String, dynamic>{}});
             return change({
@@ -246,6 +307,7 @@ class FakeHomeAssistant {
           final response = switch (message['service']) {
             'upload_gcode' when files.containsKey(data['file']) => {'success': true, 'message': 'Uploaded', 'filename': files[data['file']]!.name},
             'start_print' => startReply,
+            'cleanup_files' => _clean(data),
             _ => {'success': false, 'error': 'Uploaded file not available'},
           };
           result({'context': <String, dynamic>{}, 'response': response});

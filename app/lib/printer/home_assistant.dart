@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'control.dart';
 import 'link.dart';
 import 'mjpeg.dart';
 
@@ -440,7 +441,7 @@ class HomeAssistant {
 
 /// A printer that Home Assistant knows through the Elegoo integration (HACS, "elegoo_printer"). It works from anywhere
 /// Home Assistant can be reached. Only the Centauri Carbon 2 takes files that way; the others are followed.
-class HomeAssistantPrinter implements PrinterLink {
+class HomeAssistantPrinter implements PrinterLink, HeatControl, FanControl, FileControl {
   HomeAssistantPrinter({required this.server, required this.entry});
 
   final HomeAssistant server;
@@ -450,15 +451,82 @@ class HomeAssistantPrinter implements PrinterLink {
 
   /// What is read: the end of the unique number of each entity, which does not change with the language or a new name.
   static const _wanted = {
-    'sensor': {'current_status', 'print_status', 'percent_complete', 'filename', 'current_layer', 'total_layers', 'ticks_remaining', 'nozzle_temp', 'bed_temp'},
+    'sensor': {
+      'current_status',
+      'print_status',
+      'print_error',
+      'current_print_error_status_reason',
+      'percent_complete',
+      'filename',
+      'current_layer',
+      'total_layers',
+      'ticks_remaining',
+      'nozzle_temp',
+      'bed_temp',
+      'temp_of_box',
+      'active_tray_id',
+    },
     'number': {'target_nozzle_temp', 'target_bed_temp'},
-    'button': {'pause_print', 'resume_print', 'stop_print'},
+    'fan': {'model_fan', 'auxiliary_fan', 'box_fan'},
+    'button': {'pause_print', 'resume_print', 'stop_print', 'refresh_file_list'},
     'binary_sensor': {'ams_connected'},
     'light': {'second_light'},
-    'select': {'print_speed'},
+    'select': {'print_speed', 'print_file'},
     'camera': {'chamber_camera'},
   };
+  static const _fans = {PrinterFan.part: 'model_fan', PrinterFan.side: 'auxiliary_fan', PrinterFan.chamber: 'box_fan'};
   static const _speeds = ['Silent', 'Balanced', 'Sport', 'Ludicrous'];
+
+  /// What it does, by `print_status` during a print, else by `current_status`.
+  static const _printing = {
+    'file_checking': 'Vérification du fichier',
+    'preheating': 'Chauffe',
+    'homing': 'Prise d’origine',
+    'leveling': 'Mesure du plateau',
+    'resonance_testing': 'Mesure des vibrations',
+    'pausing': 'Mise en pause',
+    'resuming': 'Reprise de l’impression',
+    'stopping': 'Arrêt de l’impression',
+    'loading': 'Chargement du filament',
+    'auto_feeding': 'Chargement du filament',
+    'filament_unloading': 'Retrait du filament',
+    'recovery': 'Reprise après la coupure de courant',
+  };
+  static const _working = {
+    'homing': 'Prise d’origine',
+    'leveling': 'Mesure du plateau',
+    'input_shaping': 'Mesure des vibrations',
+    'pid_tuning': 'Réglage du chauffage',
+    'devices_testing': 'Contrôle complet',
+    'loading_unloading': 'Filament en mouvement',
+    'file_transferring': 'Réception d’un fichier',
+    'stopping': 'Arrêt de l’impression',
+    'recovery': 'Reprise après la coupure de courant',
+    'stopped': 'Arrêt d’urgence : redémarrez l’imprimante',
+  };
+  static const _errors = {
+    'check': 'Le fichier est arrivé abîmé. Envoyez-le de nouveau.',
+    'fileio': 'L’imprimante n’a pas pu lire le fichier. Envoyez-le de nouveau.',
+    'unknown_format': 'L’imprimante ne sait pas lire ce fichier.',
+    'unknown_model': 'Ce fichier est fait pour une autre imprimante.',
+  };
+  static const _reasons = {
+    'temp_error': 'La température de la buse ou du plateau n’est pas normale. Regardez l’écran de l’imprimante.',
+    'filament_runout': 'Il n’y a plus de filament. Remettez-en, puis reprenez l’impression.',
+    'filament_about_to_runout': 'Il n’y a plus de filament. Remettez-en, puis reprenez l’impression.',
+    'filament_jam': 'Le filament est coincé, ou la buse bouchée.',
+    'level_failed': 'La mesure du plateau a échoué. Dégagez-le, puis recommencez.',
+    'home_failed_x': 'La prise d’origine a échoué. Regardez si quelque chose gêne la tête.',
+    'home_failed_y': 'La prise d’origine a échoué. Regardez si quelque chose gêne la tête.',
+    'home_failed_z': 'La prise d’origine a échoué. Regardez si quelque chose gêne le plateau.',
+    'home_failed': 'La prise d’origine a échoué. Regardez si quelque chose gêne la tête.',
+    'bed_adhesion_failed': 'La pièce s’est décollée du plateau.',
+    'move_abnormal': 'Un moteur a bougé de façon anormale. Regardez si quelque chose gêne la tête.',
+    'file_error': 'L’imprimante n’a pas pu lire le fichier.',
+    'nozzle_temp_sensor_offline': 'La sonde de température de la buse est débranchée.',
+    'bed_temp_sensor_offline': 'La sonde de température du plateau est débranchée.',
+    'error': 'L’impression s’est arrêtée sur une erreur. Regardez l’écran de l’imprimante.',
+  };
   static final _tray = RegExp(r'_(a[1-4]_(?:color|name|attributes))$');
 
   /// Entity of each value, then its state.
@@ -544,13 +612,17 @@ class HomeAssistantPrinter implements PrinterLink {
     final machine = _value('current_status');
     if (machine == null) throw const PrinterException('Home Assistant ne joint pas l’imprimante. Est-elle allumée ?');
     final job = _value('print_status');
+    final state = switch (machine) {
+      'idle' => PrinterState.idle,
+      'printing' => job == 'paused' || job == 'pausing' ? PrinterState.paused : PrinterState.printing,
+      'stopped' => PrinterState.error, // its emergency stop
+      _ => PrinterState.busy,
+    };
     return PrinterStatus(
-      state: switch (machine) {
-        'idle' => PrinterState.idle,
-        'printing' => job == 'paused' || job == 'pausing' ? PrinterState.paused : PrinterState.printing,
-        'stopped' => PrinterState.error, // its emergency stop
-        _ => PrinterState.busy,
-      },
+      state: state,
+      activity: machine == 'printing' ? _printing[job] : _working[machine],
+      // Out of a print, these are about the last one.
+      problems: state == PrinterState.idle ? const [] : [?_errors[_value('print_error')], ?_reasons[_value('current_print_error_status_reason')]],
       progress: _number('percent_complete'),
       file: _value('filename'),
       layer: _number('current_layer')?.toInt(),
@@ -560,6 +632,14 @@ class HomeAssistantPrinter implements PrinterLink {
       nozzleTarget: _number('target_nozzle_temp'),
       bed: _number('bed_temp'),
       bedTarget: _number('target_bed_temp'),
+      chamber: switch (_number('temp_of_box')) {
+        0 => null, // what the integration tells when it does not know
+        final double? temperature => temperature,
+      },
+      fans: {
+        for (final MapEntry(key: fan, value: key) in _fans.entries)
+          if (_value(key) case final String on) fan: on == 'on' ? _percent(key) : 0,
+      },
       light: switch (_value('second_light')) {
         'on' => true,
         'off' => false,
@@ -570,6 +650,11 @@ class HomeAssistantPrinter implements PrinterLink {
     );
   }
 
+  int _percent(String fan) => switch (_states[_entities[fan]]?.attributes['percentage']) {
+    final num power => power.round(),
+    _ => 100,
+  };
+
   @override
   Future<PrinterStatus> status() async {
     await _follow();
@@ -577,11 +662,17 @@ class HomeAssistantPrinter implements PrinterLink {
   }
 
   @override
-  Future<List<Tray>> trays() async {
+  Future<Changer> changer() async {
     await _follow();
-    if (_value('ams_connected') != 'on') return const [];
-    return [for (var i = 1; i <= 4; i++) Tray(name: _value('a${i}_name') ?? '', type: _value('a${i}_attributes') ?? '', color: _value('a${i}_color') ?? '')];
+    if (_value('ams_connected') != 'on') return const Changer();
+    return Changer(
+      trays: [for (var i = 1; i <= 4; i++) Tray(name: _value('a${i}_name') ?? '', type: _value('a${i}_attributes') ?? '', color: _value('a${i}_color') ?? '')],
+      loaded: _number('active_tray_id')?.toInt(),
+    );
   }
+
+  @override
+  Set<PrintOption> get options => const {PrintOption.levelBed};
 
   Future<_Json> _printerAction(String name, _Json data, Duration wait) async {
     final reply = await server.action(HomeAssistant._integration, name, {'entry_id': entry, ...data}, answers: true, wait: wait);
@@ -610,28 +701,34 @@ class HomeAssistantPrinter implements PrinterLink {
   }
 
   @override
-  Future<void> start(String name, {required bool levelBed, Map<int, int> trays = const {}}) => _printerAction('start_print', {
+  Future<void> start(String name, PrintOptions options) => _printerAction('start_print', {
     'filename': name,
-    'bed_leveling': levelBed,
-    if (trays.isNotEmpty)
+    'bed_leveling': options.levelBed,
+    'tray': ?options.tray,
+    if (options.tray == null && options.trays.isNotEmpty)
       'tool_map': [
-        for (final MapEntry(:key, :value) in trays.entries) {'t': key, 'tray': value},
+        for (final MapEntry(:key, :value) in options.trays.entries) {'t': key, 'tray': value},
       ],
   }, const Duration(minutes: 1));
 
-  Future<void> _press(String key) async {
+  /// Home Assistant gives up after ten seconds, when the printer may still be at it: whether it [heard] shows in what it does.
+  Future<void> _press(String key, Set<String> heard) async {
     await _follow();
     // Home Assistant says nothing when it ignores a button.
     if (_states[_entities[key]]?.state case null || 'unavailable') throw const PrinterException('L’imprimante n’accepte pas cette demande en ce moment.');
-    await server.action('button', 'press', {'entity_id': _entities[key]}, wait: const Duration(seconds: 30));
+    try {
+      await server.action('button', 'press', {'entity_id': _entities[key]}, wait: const Duration(seconds: 30));
+    } on PrinterException {
+      if (!heard.contains(_value('print_status'))) rethrow;
+    }
   }
 
   @override
-  Future<void> pause() => _press('pause_print');
+  Future<void> pause() => _press('pause_print', const {'pausing', 'paused'});
   @override
-  Future<void> resume() => _press('resume_print');
+  Future<void> resume() => _press('resume_print', const {'resuming', 'printing', 'preheating'});
   @override
-  Future<void> stop() => _press('stop_print');
+  Future<void> stop() => _press('stop_print', const {'stopping', 'stopped', 'idle'});
 
   /// Acts, then waits a moment for Home Assistant to tell the new value.
   Future<void> _change(String domain, String name, String key, _Json data) async {
@@ -646,6 +743,68 @@ class HomeAssistantPrinter implements PrinterLink {
   Future<void> setLight(bool on) => _change('light', on ? 'turn_on' : 'turn_off', 'second_light', const {});
   @override
   Future<void> setSpeed(PrintSpeed speed) => _change('select', 'select_option', 'print_speed', {'option': _speeds[speed.index]});
+
+  @override
+  int get maxNozzle => 320;
+  @override
+  int get maxBed => 110;
+
+  @override
+  Future<void> heat({int? nozzle, int? bed}) async {
+    if (nozzle != null) await _change('number', 'set_value', 'target_nozzle_temp', {'value': nozzle.clamp(0, maxNozzle)});
+    if (bed != null) await _change('number', 'set_value', 'target_bed_temp', {'value': bed.clamp(0, maxBed)});
+  }
+
+  @override
+  Future<void> setFan(PrinterFan fan, int percent) => _change('fan', 'set_percentage', _fans[fan]!, {'percentage': percent.clamp(0, 100)});
+
+  /// Only their names: Home Assistant does not tell the rest.
+  @override
+  Future<List<PrinterFile>> files() async {
+    await _follow();
+    if (!_entities.containsKey('print_file')) {
+      throw const PrinterException('Votre intégration Elegoo ne donne pas la liste des fichiers. Mettez-la à jour dans Home Assistant (HACS).');
+    }
+    if (_entities['refresh_file_list'] case final String button) {
+      final told = (_changed ??= Completer()).future;
+      try {
+        await server.action('button', 'press', {'entity_id': button}, wait: const Duration(seconds: 15));
+        // The list only comes when it changed.
+        await told.timeout(const Duration(seconds: 1), onTimeout: () {});
+      } on PrinterException {
+        // The list it already has will do.
+      }
+    }
+    final names = _states[_entities['print_file']]?.attributes['options'];
+    return [for (final name in (names is List ? names : const []).whereType<String>()) PrinterFile(name: name)];
+  }
+
+  @override
+  Future<Uint8List?> picture(PrinterFile file) async => null;
+  @override
+  Future<int?> freeSpace() async => null;
+
+  /// The integration deletes by patterns, and only what is older than a day. A first call tells what it would do.
+  @override
+  Future<void> delete(PrinterFile file) async {
+    final pattern = file.name.replaceAllMapped(RegExp(r'[*?[]'), (m) => '[${m[0]}]');
+    final data = {
+      'include': [pattern],
+      'older_than_days': 1,
+    };
+    const wait = Duration(minutes: 1);
+    final plan = await _printerAction('cleanup_files', {...data, 'dry_run': true}, wait);
+    final found = plan['would_delete'];
+    if (found is! List || found.length != 1 || found.single != file.name) {
+      throw PrinterException(switch ((plan['skipped'] as Map?)?[file.name]) {
+        'younger_than_limit' => 'Home Assistant ne supprime que les fichiers de plus d’un jour.',
+        'no_creation_date' => 'L’imprimante ne donne pas la date de ce fichier : Home Assistant refuse alors de le supprimer.',
+        'currently_printing' => 'L’imprimante est en train d’imprimer ce fichier.',
+        _ => 'Home Assistant n’a pas trouvé ce fichier sur l’imprimante.',
+      });
+    }
+    await _printerAction('cleanup_files', {...data, 'dry_run': false}, wait);
+  }
 
   @override
   Stream<Uint8List> camera() async* {

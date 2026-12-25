@@ -220,9 +220,13 @@ class Advice extends StatelessWidget {
     this.onClose,
     this.kind = AdviceKind.warning,
     this.margin = const EdgeInsets.only(bottom: 10),
+    this.lines = 3,
   });
 
   final String text;
+
+  /// The most it takes; null for as many as it needs.
+  final int? lines;
   final String? action;
   final VoidCallback? onAction, onClose;
   final AdviceKind kind;
@@ -248,7 +252,7 @@ class Advice extends StatelessWidget {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, height: 1.3)),
+              child: Text(text, maxLines: lines, overflow: lines == null ? null : TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, height: 1.3)),
             ),
           ),
           if (action != null)

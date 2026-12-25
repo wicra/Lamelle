@@ -26,6 +26,7 @@ import 'paint_bar.dart';
 import 'plate_view.dart';
 import 'plates_sheet.dart';
 import 'preview_view.dart';
+import 'print_sheet.dart';
 import 'printer_sheet.dart';
 import 'printers_view.dart';
 import 'profiles_view.dart';

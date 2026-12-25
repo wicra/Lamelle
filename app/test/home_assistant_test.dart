@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slicer_mobile/printer/control.dart';
 import 'package:slicer_mobile/printer/home_assistant.dart';
 import 'package:slicer_mobile/printer/link.dart';
 
@@ -156,7 +157,9 @@ void main() {
   });
 
   test('tells what the filament changer holds', () async {
-    expect((await link.trays()).map((t) => (t.name, t.type, t.color)), [
+    final changer = await link.changer();
+    expect((changer.loaded, changer.refill), (1, null));
+    expect(changer.trays.map((t) => (t.name, t.type, t.color)), [
       ('PLA', 'PLA', '#000000'),
       ('PLA Silk', 'PLA', '#FFFFFF'),
       ('', '', ''),
@@ -164,13 +167,19 @@ void main() {
     ]);
     fake.change({'binary_sensor.ams_connected': 'off'});
     await Future<void>.delayed(const Duration(milliseconds: 30));
-    expect(await link.trays(), isEmpty);
+    expect((await link.changer()).trays, isEmpty);
   });
 
   test('sends a file, then starts it with the chosen trays', () async {
     final file = File('${folder.path}/x.gcode')..writeAsStringSync('G1 X1\n' * 50000);
     final parts = <double?>[];
-    await sendToPrinter(link, file, 'vase.gcode', start: true, levelBed: false, trays: {0: 3, 1: 0}, progress: parts.add);
+    await sendToPrinter(
+      link,
+      file,
+      'vase.gcode',
+      start: const PrintOptions(levelBed: false, trays: {0: 3, 1: 0}),
+      progress: parts.add,
+    );
     expect(fake.files['file0'], (name: 'vase.gcode', size: 300000));
     expect((parts[parts.length - 2], parts.last), (1.0, null));
     expect(fake.calls.map((c) => (c['service'], c['service_data'], c['return_response'])).map((c) => '$c'), [
@@ -182,12 +191,12 @@ void main() {
   test('explains what went wrong', () async {
     final file = File('${folder.path}/x.gcode')..writeAsStringSync('G1 X1\n');
     fake.startReply = {'success': false, 'error': 'Printer is busy (error_code 1009)'};
-    await expectLater(link.start('x.gcode', levelBed: true), refused('occupée'));
+    await expectLater(link.start('x.gcode', const PrintOptions()), refused('occupée'));
     fake.startReply = {'success': false, 'error': 'Printer refused the job (error_code 1003)'};
-    await expectLater(link.start('x.gcode', levelBed: true), refused('1003'));
+    await expectLater(link.start('x.gcode', const PrintOptions()), refused('1003'));
     await expectLater(HomeAssistantPrinter(server: server, entry: 'gone').status(), refused('n’est plus'));
     fake.change({'sensor.current_status': 'printing'});
-    await expectLater(sendToPrinter(link, file, 'x.gcode', start: true, levelBed: true, progress: (_) {}), refused('occupée'));
+    await expectLater(sendToPrinter(link, file, 'x.gcode', start: const PrintOptions(), progress: (_) {}), refused('occupée'));
     expect(fake.files, isEmpty, reason: 'nothing is sent to a printer that works');
     final big = File('${folder.path}/big.gcode')..openSync(mode: FileMode.write).truncateSync(HomeAssistant.maxFile);
     await expectLater(link.upload(big, 'big.gcode', (_) {}), refused('100 Mo'));
@@ -220,5 +229,59 @@ void main() {
       FakeHomeAssistant.entity('button.stop_print'),
     ]);
     await expectLater(link.resume(), refused('en ce moment'));
+  });
+
+  test('a pause that Home Assistant did not wait for is not a failure', () async {
+    fake
+      ..refused.add('press')
+      ..change({'sensor.current_status': 'printing', 'sensor.print_status': 'pausing'});
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    await link.pause();
+    await expectLater(link.stop(), refused('Timeout'));
+    final s = await link.status();
+    expect((s.state, s.activity), (PrinterState.paused, 'Mise en pause'));
+  });
+
+  test('heats, blows, and tells what is wrong', () async {
+    var s = await link.status();
+    expect((s.chamber, s.activity), (31.0, null));
+    expect(s.fans, {PrinterFan.part: 0, PrinterFan.side: 70});
+    expect(s.problems, isEmpty);
+    await link.heat(nozzle: 210, bed: 500);
+    await link.setFan(PrinterFan.part, 40);
+    s = await link.status();
+    expect((s.nozzleTarget, s.bedTarget, s.fans[PrinterFan.part]), (210, 110, 40));
+    await expectLater(link.setFan(PrinterFan.chamber, 10), refused('en ce moment'));
+    fake.change({
+      'sensor.current_status': 'printing',
+      'sensor.print_status': 'preheating',
+      'sensor.current_print_error_status_reason': 'filament_runout',
+      'sensor.temp_of_box': '0.0',
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    s = await link.status();
+    expect((s.activity, s.chamber), ('Chauffe', null));
+    expect(s.problems.single, contains('plus de filament'));
+  });
+
+  test('lists the files, prints one again, and deletes only what was asked', () async {
+    Future<List<String>> names() async => [for (final f in await link.files()) f.name];
+    expect(await names(), ['vase.gcode', 'récent.gcode', 'a[1]*.gcode']);
+    await link.start('vase.gcode', const PrintOptions(tray: 2));
+    expect('${fake.calls.last['service_data']}', '{entry_id: entry1, filename: vase.gcode, bed_leveling: true, tray: 2}');
+
+    await link.delete(const PrinterFile(name: 'a[1]*.gcode'));
+    expect([for (final c in fake.calls.skip(fake.calls.length - 2)) (c['service_data'] as Map)['dry_run']], [true, false]);
+    expect((fake.calls.last['service_data'] as Map)['include'], ['a[[]1][*].gcode']);
+    expect(await names(), ['vase.gcode', 'récent.gcode']);
+    final before = fake.calls.length;
+    await expectLater(link.delete(const PrinterFile(name: 'récent.gcode')), refused('plus d’un jour'));
+    await expectLater(link.delete(const PrinterFile(name: 'autre.gcode')), refused('pas trouvé'));
+    expect([for (final c in fake.calls.skip(before)) (c['service_data'] as Map)['dry_run']], [true, true], reason: 'nothing was deleted');
+    expect(await link.picture(const PrinterFile(name: 'vase.gcode')), null);
+
+    // An older integration has no such list.
+    fake.values.remove('select.print_file');
+    await expectLater(HomeAssistantPrinter(server: server, entry: 'entry1').files(), refused('HACS'));
   });
 }

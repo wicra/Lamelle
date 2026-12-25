@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slicer_mobile/printer/centauri2.dart';
+import 'package:slicer_mobile/printer/centauri2_words.dart';
+import 'package:slicer_mobile/printer/control.dart';
 import 'package:slicer_mobile/printer/link.dart';
 import 'package:slicer_mobile/printer/mjpeg.dart';
 import 'package:slicer_mobile/printer/moonraker.dart';
@@ -57,10 +59,17 @@ void main() {
     });
 
     test('tells what the filament changer holds', () async {
-      expect((await printer.link().trays()).map((t) => (t.type, t.color)), [('PLA', '#2850DF'), ('PETG', '#FFFFFF'), ('', ''), ('PLA', '#101010')]);
+      final changer = await printer.link().changer();
+      expect(changer.trays.map((t) => (t.type, t.color)), [('PLA', '#2850DF'), ('PETG', '#FFFFFF'), ('', ''), ('PLA', '#101010')]);
+      expect((changer.loaded, changer.refill), (1, false));
+      // It remembers what was there.
+      printer.trays[0]['status'] = 0;
+      expect((await printer.link().changer()).trays.first.isEmpty, true);
       printer.canvas = false;
-      expect(await printer.link().trays(), isEmpty);
-      expect(Centauri2.readTrays(const {}), isEmpty);
+      final none = await printer.link().changer();
+      expect(none.trays, isEmpty);
+      expect((none.loaded, none.refill), (null, null));
+      expect(Centauri2.readChanger(const {}).trays, isEmpty);
     });
 
     test('tells paused from printing', () {
@@ -91,19 +100,201 @@ void main() {
 
     test('states bed levelling and the trays', () async {
       final link = printer.link(serial: 'SN1');
-      await link.start('a.gcode', levelBed: false, trays: {0: 2, 1: 3});
+      await link.start('a.gcode', const PrintOptions(levelBed: false, trays: {0: 2, 1: 3}));
       expect(printer.commands.last['method'], 1020);
       expect(printer.commands.last['params'], {
         'storage_media': 'local',
         'filename': 'a.gcode',
         'config': {
+          'delay_video': false,
+          'printer_check': false,
+          'print_layout': 'A',
+          'bedlevel_force': false,
           'slot_map': [
             {'t': 0, 'canvas_id': 0, 'tray_id': 2},
             {'t': 1, 'canvas_id': 0, 'tray_id': 3},
           ],
-          'printer_check': false,
         },
       });
+      await link.start('a.gcode', const PrintOptions(film: true, smoothPlate: true, tray: 1));
+      expect((printer.commands.last['params'] as Json)['config'], {
+        'delay_video': true,
+        'printer_check': true,
+        'print_layout': 'B',
+        'bedlevel_force': false,
+        'slot_map': [
+          {'t': 0, 'canvas_id': 0, 'tray_id': 1},
+        ],
+      });
+      await link.close();
+    });
+
+    test('measures a plate that never was, as the desktop does', () async {
+      final link = printer.link(serial: 'SN1');
+      printer.refusals[1020] = 1026;
+      await expectLater(link.start('a.gcode', const PrintOptions()), refused('pas encore mesuré'));
+      expect(printer.asked(1020).map((p) => ((p as Json)['config'] as Json)['bedlevel_force']), [false, true]);
+      printer.commands.clear();
+      await expectLater(link.start('a.gcode', const PrintOptions(levelBed: false)), refused('Cochez'));
+      expect(printer.asked(1020), hasLength(1), reason: 'the user does not want it');
+      await link.close();
+    });
+
+    test('tells what it does and what is wrong', () {
+      PrinterStatus read(int code, int detail, [List<int> wrong = const []]) => Centauri2.read({
+        'machine_status': {'status': code, 'sub_status': detail, 'exception_status': wrong},
+      });
+      expect([read(1, 0), read(2, 2075), read(2, 1405), read(2, 2501), read(5, 0), read(13, 1156), read(14, 0)].map((s) => s.activity), [
+        null,
+        null,
+        'Chauffe du plateau',
+        'Mise en pause',
+        'Mesure du plateau',
+        'Purge du filament précédent',
+        'Arrêt d’urgence : redémarrez l’imprimante',
+      ]);
+      expect(read(2, 2502, [109, 2003, 1202, 1211]).problems, [contains('plus de filament'), contains('bobine du Canvas est terminée')]);
+      expect(read(1, 0, [4242]).problems.single, contains('4242'));
+      expect(problemsOf([for (var code = 100; code < 1400; code++) code]).where((text) => text.length > 130), isEmpty, reason: 'short enough to be read');
+    });
+
+    test('tells its place, its fans and the heat of its chamber', () async {
+      final link = printer.link(serial: 'SN1');
+      var s = await link.status();
+      expect((s.chamber, s.position[MotionAxis.z]), (28.4, 0));
+      expect(s.homed, isEmpty);
+      expect(s.fans, {PrinterFan.part: 0, PrinterFan.side: 50, PrinterFan.chamber: 100});
+      await link.home();
+      await link.move(MotionAxis.z, -4.5);
+      s = await link.status();
+      expect(s.homed, MotionAxis.values.toSet());
+      expect(s.position, {MotionAxis.x: 128, MotionAxis.y: 128, MotionAxis.z: .5});
+      expect(printer.asked(1026).single, {'homed_axes': 'xyz'});
+      expect(printer.asked(1027).single, {'axes': 'z', 'distance': -4.5});
+      // Others name them otherwise, or not at all.
+      final other = Centauri2.read({
+        'machine_status': {'status': 1},
+        'gcode_move': {'x': 1, 'speed_mode': 3},
+        'tool_head': {'homed_axes': 'xy'},
+        'chamber': {'temperature': 40},
+      });
+      expect(other.position, {MotionAxis.x: 1});
+      expect(other.homed, {MotionAxis.x, MotionAxis.y});
+      expect((other.chamber, other.speed), (40, PrintSpeed.ludicrous));
+      expect(Centauri2.read(const {}).homed, null);
+      await link.close();
+    });
+
+    test('heats, blows, and moves the spools', () async {
+      final link = printer.link(serial: 'SN1');
+      await link.heat(nozzle: 210, bed: 60);
+      await link.heat(bed: 500);
+      expect(printer.asked(1028), [
+        {'extruder': 210},
+        {'heater_bed': 60},
+        {'heater_bed': 110},
+      ]);
+      await link.setFan(PrinterFan.chamber, 50);
+      expect(printer.asked(1030).single, {'box_fan': 127});
+      expect((await link.status()).fans[PrinterFan.chamber], 50);
+      await link.load(3);
+      expect(printer.asked(2001).single, {'canvas_id': 0, 'tray_id': 3});
+      expect((await link.changer()).loaded, 3);
+      await link.unload(3);
+      expect((await link.changer()).loaded, null);
+      await link.setRefill(true);
+      expect((await link.changer()).refill, true);
+      await link.describe(2, 'PLA-CF', '#af7832');
+      expect(printer.asked(2003).single, {
+        'canvas_id': 0,
+        'tray_id': 2,
+        'brand': 'Generic',
+        'filament_type': 'PLA',
+        'filament_name': 'PLA-CF',
+        'filament_code': '0x0004',
+        'filament_color': '#AF7832',
+        'filament_min_temp': 210,
+        'filament_max_temp': 240,
+      });
+      expect(link.filaments['PETG'], ['PETG', 'PETG-CF', 'PETG-GF', 'PETG PRO', 'PETG Translucent', 'RAPID PETG']);
+      await link.close();
+    });
+
+    test('checks itself, and stops at once', () async {
+      final link = printer.link(serial: 'SN1');
+      for (final what in PrinterCheck.values) {
+        await link.check(what);
+      }
+      await link.stopAtOnce();
+      expect(printer.commands.map((c) => c['method']), [1032, 1033, 1034, 1035, 1007]);
+      expect(printer.asked(1035).single, {'ringing_optimize': true, 'pid_check': true, 'auto_bed_leveling': true});
+      await link.close();
+    });
+
+    test('what takes minutes is not a failure, but a refusal is told', () async {
+      final link = printer.link(serial: 'SN1');
+      // It only answers once the nozzle is hot again.
+      printer.refusals.addAll({1023: null, 1026: null, 2001: null});
+      await link.resume();
+      await link.home();
+      await link.load(1);
+      printer.refusals.addAll({1023: 1010, 1026: 1009, 1020: null});
+      await expectLater(link.resume(), refused('n’imprime pas'));
+      await expectLater(link.home(), refused('occupée'));
+      await expectLater(link.start('a.gcode', const PrintOptions()), refused('à temps'));
+      printer.refusals[1026] = 4242;
+      await expectLater(link.home(), refused('code 4242'));
+      await link.close();
+    });
+
+    test('lists its files, the newest first, with their pictures', () async {
+      final link = printer.link(serial: 'SN1');
+      final files = await link.files();
+      expect(files, hasLength(24), reason: 'the folder is not one');
+      expect(printer.asked(1044).map((p) => (p as Json)['offset']), [0, 20]);
+      final vase = files.first;
+      expect((vase.name, vase.time, vase.grams, vase.layers, vase.bytes), ('vase.gcode', const Duration(hours: 3, minutes: 4), 45.2, 320, 4200000));
+      expect(vase.filaments, [(slot: 0, type: 'PLA', color: '#2850DF'), (slot: 2, type: 'PETG', color: '#FFFFFF')]);
+      expect(files[1].name, 'piece 23.gcode');
+      expect((await link.picture(vase))!.take(4), [0x89, 0x50, 0x4E, 0x47]);
+      printer.refusals[1045] = 1015;
+      expect(await link.picture(vase), null);
+      printer.refusals[1045] = 1009;
+      await expectLater(link.picture(vase), refused('occupée'));
+      expect(await link.freeSpace(), 4200000000);
+      await link.delete(vase);
+      expect(printer.asked(1047).single, {
+        'storage_media': 'local',
+        'file_path': ['vase.gcode'],
+      });
+      expect((await link.files()).first.name, 'piece 23.gcode');
+      printer.files.clear();
+      expect(await link.files(), isEmpty);
+      await link.close();
+    });
+
+    test('remembers its prints, and gives their videos', () async {
+      final link = printer.link(serial: 'SN1');
+      var past = await link.history();
+      expect(past.map((p) => (p.file, p.outcome, p.spent, p.film)), [
+        ('cube.gcode', PrintOutcome.stopped, const Duration(minutes: 10), FilmState.pictures),
+        ('vase.gcode', PrintOutcome.done, const Duration(hours: 3, minutes: 4), FilmState.ready),
+        ('vieux.gcode', PrintOutcome.unknown, null, FilmState.none),
+      ]);
+      final film = File('${folder.path}/film.mp4');
+      final parts = <double?>[];
+      await link.fetchFilm(past[1], film, parts.add);
+      expect(film.readAsBytesSync(), printer.video);
+      expect(parts.last, 1);
+      expect('${printer.downloads.single}', '/download?X-Token=secret&file_name=video%2Fvase%20%C3%A9.mp4');
+      await expectLater(link.fetchFilm(past[0], film, (_) {}), refused('n’est plus'));
+
+      await link.makeFilm(past[0]);
+      expect(printer.asked(1051).single, {'url': 'picture/cube20000'});
+      past = await link.history();
+      expect(past.first.film, FilmState.ready);
+      await link.forget(past.first);
+      expect((await link.history()).map((p) => p.id), ['a', 'c']);
       await link.close();
     });
 
@@ -120,7 +311,7 @@ void main() {
       expect(pictures, hasLength(3));
       expect(pictures.every((p) => p.first == 0xFF && p.last == 0xD9 && p.length == pictures.first.length), true);
       expect(printer.commands.last['method'], 1042);
-      await printer.video.close(force: true);
+      await printer.eye.close(force: true);
       await expectLater(link.camera().toList(), refused('caméra'));
       await link.close();
     });
@@ -128,7 +319,7 @@ void main() {
     test('starts nothing on a printer that is not idle', () async {
       printer.status = 2;
       final link = printer.link(serial: 'SN1');
-      await expectLater(sendToPrinter(link, file(100), 'a.gcode', start: true, levelBed: true, progress: (_) {}), refused('occupée'));
+      await expectLater(sendToPrinter(link, file(100), 'a.gcode', start: const PrintOptions(), progress: (_) {}), refused('occupée'));
       expect(printer.pieces, isEmpty);
       expect(printer.commands.map((c) => c['method']), [1002]);
       await link.close();
@@ -139,9 +330,9 @@ void main() {
       printer.register = 'too many clients';
       await expectLater(printer.link(serial: 'SN1').status(), refused('n’accepte plus'));
       printer.register = 'ok';
-      printer.startError = 1009;
+      printer.refusals[1020] = 1009;
       final link = printer.link(serial: 'SN1');
-      await expectLater(link.start('a.gcode', levelBed: true), refused('occupée'));
+      await expectLater(link.start('a.gcode', const PrintOptions()), refused('occupée'));
       printer.uploadError = 3;
       await expectLater(link.upload(file(10), 'a.gcode', (_) {}), refused('refusé le fichier (code 3)'));
       await link.close();
@@ -181,9 +372,93 @@ void main() {
     final source = file(min(300000, 300000));
     await link.upload(source, 'a.gcode', (_) {});
     expect(latin1.decode(body), allOf(contains('filename="a.gcode"'), contains(latin1.decode(source.readAsBytesSync()))));
-    await link.start('a.gcode', levelBed: true);
+    await link.start('a.gcode', const PrintOptions());
     await link.stop();
     expect(calls.skip(2), ['POST /printer/print/start?filename=a.gcode', 'POST /printer/print/cancel']);
+    await link.close();
+    await server.close(force: true);
+  });
+
+  test('Moonraker: by hand, and its files', () async {
+    final server = await HttpServer.bind('127.0.0.1', 0);
+    final calls = <String>[];
+    final facts = {
+      'estimated_time': 3600.4,
+      'filament_weight_total': 12.5,
+      'layer_count': 80,
+      'thumbnails': [
+        {'width': 32, 'relative_path': '.thumbs/a-32x32.png'},
+        {'width': 300, 'relative_path': '.thumbs/a-300x300.png'},
+      ],
+    };
+    server.listen((request) async {
+      calls.add('${request.method} ${Uri.decodeFull('${request.uri}')}');
+      final path = request.uri.path;
+      if (path.endsWith('.png')) {
+        request.response.add([1, 2, 3]);
+        return request.response.close();
+      }
+      request.response.write(
+        jsonEncode({
+          'result': switch (path) {
+            '/server/files/list' => [
+              {'path': 'vieux.gcode', 'modified': 1, 'size': 10},
+              {'path': 'pièces/a.gcode', 'modified': 2, 'size': 20},
+            ],
+            '/server/files/metadata' => request.uri.queryParameters['filename'] == 'vieux.gcode' ? <String, Object>{} : facts,
+            '/server/files/directory' => {
+              'disk_usage': {'free': 77},
+            },
+            _ => {
+              'status': {
+                'print_stats': {'state': 'error', 'message': 'Move out of range'},
+                'fan': {'speed': .5},
+                'toolhead': {
+                  'homed_axes': 'xyz',
+                  'position': [1, 2, 3, 0],
+                },
+              },
+            },
+          },
+        }),
+      );
+      await request.response.close();
+    });
+    final link = Moonraker(host: '127.0.0.1', port: server.port);
+    final s = await link.status();
+    expect(s.state, PrinterState.error);
+    expect(s.problems.single, contains('Move out of range'));
+    expect(s.fans, {PrinterFan.part: 50});
+    expect(s.position, {MotionAxis.x: 1, MotionAxis.y: 2, MotionAxis.z: 3});
+    expect(s.homed, MotionAxis.values.toSet());
+    calls.clear();
+    await link.heat(nozzle: 400, bed: 60);
+    await link.setFan(PrinterFan.part, 100);
+    await link.home();
+    await link.move(MotionAxis.z, .1);
+    await link.stopAtOnce();
+    expect(calls, [
+      'POST /printer/gcode/script?script=M104+S300\nM140+S60',
+      'POST /printer/gcode/script?script=M106+S255',
+      'POST /printer/gcode/script?script=G28',
+      'POST /printer/gcode/script?script=SAVE_GCODE_STATE+NAME=lamelle\nG91\nG1+Z0.1+F600\nRESTORE_GCODE_STATE+NAME=lamelle',
+      'POST /printer/emergency_stop',
+    ]);
+    final files = await link.files();
+    expect(files.map((f) => (f.name, f.time, f.grams, f.layers, f.bytes)), [
+      ('pièces/a.gcode', const Duration(hours: 1), 12.5, 80, 20),
+      ('vieux.gcode', null, null, null, 10),
+    ]);
+    calls.clear();
+    expect(await link.picture(files.first), [1, 2, 3]);
+    expect(await link.picture(files.last), null);
+    await link.delete(files.first);
+    expect(await link.freeSpace(), 77);
+    expect(calls, [
+      'GET /server/files/gcodes/pièces/.thumbs/a-300x300.png',
+      'DELETE /server/files/gcodes/pièces/a.gcode',
+      'GET /server/files/directory?path=gcodes',
+    ]);
     await link.close();
     await server.close(force: true);
   });

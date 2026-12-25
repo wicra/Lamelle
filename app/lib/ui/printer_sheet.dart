@@ -5,21 +5,13 @@ import '../state/printers.dart';
 import '../state/settings.dart';
 import '../state/watch.dart';
 import 'filaments_view.dart';
+import 'monitor_page.dart';
+import 'printer_widgets.dart';
 import 'printers_view.dart';
 import 'profiles_view.dart';
 import 'theme.dart';
 import 'welcome.dart';
 import 'widgets.dart';
-
-/// "68 % · encore 1 h 12", or null when there is nothing to tell.
-String? describePrint(PrinterStatus s) {
-  if (!s.active) return null;
-  return [
-    if (s.state == PrinterState.paused) 'En pause',
-    if (s.progress != null) '${s.progress!.floor()}\u00A0%',
-    if (s.remaining != null && s.state == PrinterState.printing) 'encore ${formatDuration(s.remaining!)}',
-  ].join(' · ');
-}
 
 /// The printer of the plate, at the top of the screen, and what it is doing.
 class PrinterChip extends StatelessWidget {

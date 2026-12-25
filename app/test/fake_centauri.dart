@@ -9,16 +9,85 @@ import 'fake_home_assistant.dart' show showPictures;
 
 typedef Json = Map<String, dynamic>;
 
-/// A stand-in Centauri 2: MQTT broker, HTTP upload and UDP search.
+/// A stand-in Centauri 2: MQTT broker, HTTP upload and download, UDP search.
 class FakeCentauri {
-  int status = 1, startError = 0, uploadError = 0;
+  int status = 1, detail = 0, uploadError = 0;
+  List<int> wrong = [];
   String register = 'ok';
-  bool canvas = true;
+  bool canvas = true, refill = false;
   int light = 1, speed = 1;
+  final heat = {'extruder': 0, 'heater_bed': 0};
+  final fans = {'fan': 0, 'aux_fan': 128, 'box_fan': 255};
+  final at = {'x': 0.0, 'y': 0.0, 'z': 0.0};
+  String homed = '';
+  final trays = <Json>[
+    {'tray_id': 0, 'status': 1, 'filament_type': 'PLA', 'filament_name': 'PLA', 'filament_color': '#2850DF'},
+    {'tray_id': 1, 'status': 2, 'filament_type': 'PETG', 'filament_name': 'PETG', 'filament_color': '#FFFFFF'},
+    {'tray_id': 2, 'status': 0, 'filament_type': '?', 'filament_name': '——', 'filament_color': ''},
+    {'tray_id': 3, 'status': 1, 'filament_type': 'PLA', 'filament_name': 'PLA Silk', 'filament_color': '#101010'},
+  ];
+
+  /// What it holds. The names of the videos are those of the history.
+  final files = <Json>[
+    for (var i = 1; i <= 23; i++)
+      {
+        'filename': 'piece $i.gcode',
+        'type': 'file',
+        'size': 1000000 * i,
+        'create_time': 1700000000 + i,
+        'layer': 100 + i,
+        'print_time': 600 * i,
+        'total_filament_used': 1.5 * i,
+        'color_map': <Json>[],
+      },
+    {
+      'filename': 'vase.gcode',
+      'type': 'file',
+      'size': 4200000,
+      'create_time': 1800000000,
+      'layer': 320,
+      'print_time': 11040,
+      'total_filament_used': 45.2,
+      'color_map': [
+        {'t': 0, 'color': '#2850DF', 'name': 'PLA'},
+        {'t': 2, 'color': '#FFFFFF', 'name': 'PETG'},
+      ],
+    },
+    {'filename': 'dossier', 'type': 'folder'},
+  ];
+  final past = <Json>[
+    {
+      'task_id': 'a',
+      'task_name': 'vase.gcode',
+      'begin_time': 1000,
+      'end_time': 12040,
+      'task_status': 1,
+      'time_lapse_video_status': 2,
+      'time_lapse_video_url': 'video/vase é.mp4',
+      'time_lapse_video_size': 300000,
+    },
+    {
+      'task_id': 'b',
+      'task_name': 'cube.gcode',
+      'begin_time': 20000,
+      'end_time': 20600,
+      'task_status': 2,
+      'time_lapse_video_status': 1,
+      'time_lapse_video_url': 'picture/cube20000',
+    },
+    {'task_id': 'c', 'task_name': 'vieux.gcode', 'begin_time': 0, 'end_time': 0, 'task_status': 0},
+  ];
+  final video = Uint8List.fromList([for (var i = 0; i < 300000; i++) i * 7 & 255]);
+
+  /// The answer to a method when it is not what was asked: its number, or null for none.
+  final refusals = <int, int?>{};
   final commands = <Json>[];
+  final downloads = <Uri>[];
+
+  Iterable<Object?> asked(int method) => commands.where((c) => c['method'] == method).map((c) => c['params']);
   final pieces = <({String range, String md5, String token, String name, Uint8List body, int connection})>[];
   late ServerSocket mqtt, web;
-  late HttpServer video;
+  late HttpServer eye;
   late RawDatagramSocket udp;
 
   /// The port 0 is any free one.
@@ -28,7 +97,7 @@ class FakeCentauri {
     var connections = 0;
     web = await ServerSocket.bind('127.0.0.1', webPort)
       ..listen((socket) => _upload(socket, connections++));
-    video = await HttpServer.bind('127.0.0.1', videoPort)
+    eye = await HttpServer.bind('127.0.0.1', videoPort)
       ..listen((request) => showPictures(request.response));
     udp = await RawDatagramSocket.bind('127.0.0.1', searchPort);
     udp.listen((_) {
@@ -43,7 +112,7 @@ class FakeCentauri {
     udp.close();
     await mqtt.close();
     await web.close();
-    await video.close(force: true);
+    await eye.close(force: true);
   }
 
   Centauri2 link({String code = 'secret', String? serial}) => Centauri2(
@@ -53,7 +122,7 @@ class FakeCentauri {
     mqttPort: mqtt.port,
     httpPort: web.port,
     searchPort: udp.port,
-    cameraPort: video.port,
+    cameraPort: eye.port,
     timeout: const Duration(seconds: 1),
   );
 
@@ -113,45 +182,93 @@ class FakeCentauri {
               publish('elegoo/SN1/${message['request_id']}/register_response', {'client_id': message['client_id'], 'error': register});
             } else {
               commands.add(message);
-              final params = message['params'] as Json? ?? const {};
-              if (message['method'] == 1029) light = params['power'] as int;
-              if (message['method'] == 1031) speed = params['mode'] as int;
+              final method = message['method'] as int;
+              if (refusals.containsKey(method) && refusals[method] == null) break;
               publish('elegoo/SN1/${topic[2]}/api_response', {
                 'id': message['id'],
-                'result': message['method'] == 2005
-                    ? {
-                        'error_code': 0,
-                        'canvas_info': {
-                          'canvas_list': [
-                            {
-                              'canvas_id': 0,
-                              'connected': canvas ? 1 : 0,
-                              'tray_list': [
-                                {'tray_id': 0, 'filament_type': 'PLA', 'filament_name': 'PLA', 'filament_color': '#2850DF'},
-                                {'tray_id': 1, 'filament_type': 'PETG', 'filament_name': 'PETG', 'filament_color': '#FFFFFF'},
-                                {'tray_id': 2, 'filament_type': '?', 'filament_name': '——', 'filament_color': ''},
-                                {'tray_id': 3, 'filament_type': 'PLA', 'filament_name': 'PLA Silk', 'filament_color': '#101010'},
-                              ],
-                            },
-                          ],
-                        },
-                      }
-                    : message['method'] == 1002
-                    ? {
-                        'error_code': 0,
-                        'machine_status': {'status': status, 'sub_status': 0, 'progress': 42},
-                        'print_status': {'filename': 'a.gcode', 'current_layer': 3, 'total_layer': 10, 'remaining_time_sec': 60},
-                        'extruder': {'temperature': 25.5, 'target': 0},
-                        'led': {'status': light},
-                        'gcode_move_inf': {'speed_mode': speed},
-                      }
-                    : {'error_code': message['method'] == 1020 ? startError : 0},
+                'method': method,
+                'result': {'error_code': refusals[method] ?? 0, if (!refusals.containsKey(method)) ..._do(method, message['params'] as Json? ?? const {})},
               });
             }
         }
       }
     }, onError: (_) {});
   }
+
+  /// Does it at once, and tells what the real one tells.
+  Json _do(int method, Json params) {
+    switch (method) {
+      case 1002:
+        return {
+          'machine_status': {'status': status, 'sub_status': detail, 'progress': 42, 'exception_status': wrong},
+          'print_status': {'filename': 'a.gcode', 'current_layer': 3, 'total_layer': 10, 'remaining_time_sec': 60},
+          'extruder': {'temperature': 25.5, 'target': heat['extruder']},
+          'heater_bed': {'temperature': 24.0, 'target': heat['heater_bed']},
+          'ztemperature_sensor': {'temperature': 28.4},
+          'fans': {
+            for (final MapEntry(:key, :value) in fans.entries) key: {'speed': value, 'rpm': value * 20},
+          },
+          'led': {'status': light},
+          'gcode_move_inf': {...at, 'speed_mode': speed},
+          'toolhead': {'homed_axes': homed},
+        };
+      case 1026:
+        homed = params['homed_axes'] as String;
+        at.addAll({'x': 128, 'y': 128, 'z': 5});
+      case 1027:
+        final axis = params['axes'] as String;
+        at[axis] = at[axis]! + (params['distance'] as num);
+      case 1028:
+        heat.addAll(params.cast());
+      case 1029:
+        light = params['power'] as int;
+      case 1030:
+        fans.addAll(params.cast());
+      case 1031:
+        speed = params['mode'] as int;
+      case 1036:
+        return {'history_task_list': past};
+      case 1038:
+        past.removeWhere((task) => (params['list'] as List).contains(task['task_id']));
+      case 1044:
+        return {'file_list': files.skip(params['offset'] as int).take(params['limit'] as int).toList(), 'total': files.length};
+      case 1045:
+        return {'thumbnail': base64Encode(_picture)};
+      case 1047:
+        files.removeWhere((file) => (params['file_path'] as List).contains(file['filename']));
+      case 1048:
+        return {'total_bytes': 8000000000, 'free_bytes': 4200000000, 'used_bytes': 3800000000};
+      case 1051:
+        for (final task in past.where((task) => task['time_lapse_video_url'] == params['url'])) {
+          task.addAll({'time_lapse_video_status': 2, 'time_lapse_video_url': 'video/${task['task_name']}.mp4'});
+        }
+      case 2001 || 2002:
+        for (final tray in trays.where((tray) => tray['status'] == 2)) {
+          tray['status'] = 1;
+        }
+        if (method == 2001) trays[params['tray_id'] as int]['status'] = 2;
+      case 2003:
+        trays[params['tray_id'] as int].addAll(params);
+      case 2004:
+        refill = params['auto_refill'] as bool;
+      case 2005:
+        return {
+          'canvas_info': {
+            'auto_refill': refill,
+            'canvas_list': [
+              {'canvas_id': 0, 'connected': canvas ? 1 : 0, 'tray_list': trays},
+            ],
+          },
+        };
+    }
+    return const {};
+  }
+
+  /// An orange disc.
+  static final _picture = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAARklEQVR42mNQ0zKiCmIYmQZ9K5FHQyQbhGkEQeMYSDUFl1kMZJiC1SzaGES8KZhmjRo0UAYNvnREzSxCzUxLzWJktMxG'
+    'RgAmE/pA+UYcSwAAAABJRU5ErkJggg==',
+  );
 
   void _upload(Socket socket, int connection) {
     var buffer = Uint8List(0);
@@ -160,6 +277,24 @@ class FakeCentauri {
       final text = latin1.decode(buffer);
       final end = text.indexOf('\r\n\r\n');
       if (end < 0) return;
+      if (text.startsWith('GET ')) {
+        final address = Uri.parse(text.split(' ')[1]);
+        downloads.add(address);
+        buffer = Uint8List(0);
+        // Not a word when it has no such file.
+        if (address.queryParameters['X-Token'] != 'secret' || !past.any((task) => task['time_lapse_video_url'] == address.queryParameters['file_name'])) return;
+        // Both headers at once, as the real one.
+        socket.write('HTTP/1.1 200 OK\r\nContent-Length: ${video.length}\r\nTransfer-Encoding: chunked\r\n\r\n');
+        for (var at = 0; at < video.length; at += 65536) {
+          final piece = video.sublist(at, at + 65536 < video.length ? at + 65536 : video.length);
+          socket
+            ..write('${piece.length.toRadixString(16)}\r\n')
+            ..add(piece)
+            ..write('\r\n');
+        }
+        socket.write('0\r\n\r\n');
+        return;
+      }
       String header(String name) => RegExp('$name: (.*)').firstMatch(text.substring(0, end))![1]!.trim();
       final length = int.parse(header('Content-Length'));
       if (buffer.length < end + 4 + length) return;

@@ -15,9 +15,24 @@ enum PrintSpeed {
   final String label;
 }
 
+/// What a printer blows with.
+enum PrinterFan {
+  part('Pièce'),
+  side('Auxiliaire'),
+  chamber('Caisson');
+
+  const PrinterFan(this.label);
+
+  final String label;
+}
+
+enum MotionAxis { x, y, z }
+
 class PrinterStatus {
   const PrinterStatus({
     required this.state,
+    this.activity,
+    this.problems = const [],
     this.progress,
     this.file,
     this.layer,
@@ -27,6 +42,10 @@ class PrinterStatus {
     this.nozzleTarget,
     this.bed,
     this.bedTarget,
+    this.chamber,
+    this.fans = const {},
+    this.position = const {},
+    this.homed,
     this.light,
     this.speed,
     this.camera = false,
@@ -34,12 +53,27 @@ class PrinterStatus {
 
   final PrinterState state;
 
+  /// What it does at this very moment, when that says more than [state].
+  final String? activity;
+
+  /// What is wrong and what to do about it, for the user.
+  final List<String> problems;
+
   /// 0 to 100.
   final double? progress;
   final String? file;
   final int? layer, totalLayers;
   final Duration? remaining;
-  final double? nozzle, nozzleTarget, bed, bedTarget;
+  final double? nozzle, nozzleTarget, bed, bedTarget, chamber;
+
+  /// 0 to 100, for those it has.
+  final Map<PrinterFan, int> fans;
+
+  /// In millimetres.
+  final Map<MotionAxis, double> position;
+
+  /// The axes that know where they are; null when it does not tell.
+  final Set<MotionAxis>? homed;
 
   /// Null where the printer has none, or does not let it be changed.
   final bool? light;
@@ -69,6 +103,42 @@ class Tray {
 
   /// Whether a filament of this type can come from it: "PLA" suits "PLA", "PLA+" and "PLA-CF" do not suit each other.
   bool suits(String wanted) => !isEmpty && (type.isEmpty || wanted.isEmpty || type.toUpperCase() == wanted.toUpperCase());
+}
+
+/// What feeds the printer: the places of its filament changer, in order; none without a changer.
+class Changer {
+  const Changer({this.trays = const [], this.loaded, this.refill});
+
+  final List<Tray> trays;
+
+  /// The place whose filament is in the nozzle.
+  final int? loaded;
+
+  /// Whether it goes on with another spool of the same filament when one ends. Null when it does not tell.
+  final bool? refill;
+}
+
+/// What can be asked of a print, besides the place of its filaments.
+enum PrintOption { levelBed, film, side }
+
+/// How a print starts.
+class PrintOptions {
+  const PrintOptions({this.levelBed = true, this.film = false, this.smoothPlate = false, this.trays = const {}, this.tray});
+
+  /// Whether the plate is measured before.
+  final bool levelBed;
+
+  /// Whether pictures are taken for a video.
+  final bool film;
+
+  /// Which side of the plate is up: the smooth one, or the textured one.
+  final bool smoothPlate;
+
+  /// Place of the filament changer for each filament of the G-code.
+  final Map<int, int> trays;
+
+  /// One place for the whole print, when its filaments are not known. Without any of the two, the printer chooses.
+  final int? tray;
 }
 
 /// Chooses a tray for each filament of a print: the same type, then the closest colour, and not twice the same if possible.
@@ -104,14 +174,18 @@ class PrinterException implements Exception {
 abstract interface class PrinterLink {
   Future<PrinterStatus> status();
 
-  /// What the filament changer holds, in order; empty without a changer.
-  Future<List<Tray>> trays();
+  Future<Changer> changer();
+
+  /// What it can be asked of a print.
+  Set<PrintOption> get options;
 
   /// [progress] receives the part already sent, or null once only the printer knows.
   Future<void> upload(File file, String name, void Function(double? part) progress);
 
-  /// [trays]: tray of the filament changer for each filament of the G-code, when there is one.
-  Future<void> start(String name, {required bool levelBed, Map<int, int> trays = const {}});
+  /// Prints a file that the printer already has.
+  Future<void> start(String name, PrintOptions options);
+
+  /// These come back as soon as the printer did not refuse: it may need minutes, and [PrinterStatus.activity] tells them.
   Future<void> pause();
   Future<void> resume();
   Future<void> stop();
@@ -130,9 +204,9 @@ Future<void> sendToPrinter(
   PrinterLink link,
   File file,
   String name, {
-  required bool start,
-  required bool levelBed,
-  Map<int, int> trays = const {},
+
+  /// None to only send it.
+  PrintOptions? start,
   required void Function(double? part) progress,
 }) async {
   Future<void> checkIdle() async {
@@ -142,9 +216,9 @@ Future<void> sendToPrinter(
 
   await checkIdle();
   await link.upload(file, name, progress);
-  if (!start) return;
+  if (start == null) return;
   await checkIdle();
-  await link.start(name, levelBed: levelBed, trays: trays);
+  await link.start(name, start);
 }
 
 /// Printers choke on accents and spaces in file names.

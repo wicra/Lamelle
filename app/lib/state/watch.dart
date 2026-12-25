@@ -55,7 +55,7 @@ class PrinterWatch extends ChangeNotifier {
     final asked = printer;
     if (asked == null || _holds > 0) return const [];
     try {
-      return await (_link ??= asked.connect()).trays();
+      return (await (_link ??= asked.connect()).changer()).trays;
     } on PrinterException {
       return const [];
     }
