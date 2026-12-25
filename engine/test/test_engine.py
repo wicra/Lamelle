@@ -1758,6 +1758,73 @@ class Text(unittest.TestCase):
         self.same(after["emboss"]["point"], found["hit"])
         self.assertAlmostEqual(after["emboss"]["angle"], 20, places=1)
 
+    def test_moved_as_it_is(self):
+        """To another face: turned the same way, made again along the surface, and what follows is one step to undo."""
+        self.on()
+        made = self.put("OK", angle=25, size=10, depth=1)["emboss"]
+        moved = engine("emboss.place", volume=made["volume"], instance=self.item["id"], **self.front)
+        now = moved["emboss"]
+        self.assertEqual(now["text"], "OK")
+        self.same(now["point"], self.front["point"])
+        self.same(now["normal"], [0, -1, 0])
+        self.assertAlmostEqual(now["angle"], 25, places=1)
+        self.assertAlmostEqual(self.part(moved)["min"][1], self.item["min"][1] - 1, delta=0.03)
+        self.assertEqual(self.box(self.put("OK", at=self.front, volume=now["volume"], angle=25, size=10, depth=1)), self.box(moved))
+        engine("undo")
+        engine("undo")
+        self.same(engine("emboss.of", volume=made["volume"])["normal"], [0, 0, 1])
+        last = made
+        for word in ("O", "OU", "OUI"):
+            last = self.put(word, volume=last["volume"], more=word != "O")
+        self.assertEqual(last["undo"], "Text")
+        engine("undo")
+        self.assertEqual(engine("emboss.of", volume=made["volume"])["text"], "OK")
+        self.assertEqual(engine("redo")["objects"][0]["volumes"][1]["name"], "OUI")
+
+    def test_moved_without_its_font(self):
+        """A text of a computer, in a font that is not here, still moves."""
+        self.on()
+        self.put("OK", wrap="flat", depth=1)
+        path = f"{work}/unknown-font.3mf"
+        engine("project.save", path=path)
+        with zipfile.ZipFile(path) as file:
+            parts = {name: file.read(name) for name in file.namelist()}
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as file:
+            for name, data in parts.items():
+                if name.endswith("model_settings.config"):
+                    self.assertIn(b"text.ttf", data)
+                    data = data.replace(b"text.ttf", b"gone.ttf").replace(b'"text"', b'"gone"')
+                file.writestr(name, data)
+        scene = engine("project.open", path=path)["scene"]
+        volume = scene["objects"][0]["volumes"][1]
+        self.item = scene["objects"][0]["instances"][0]
+        middle = [(self.item["min"][i] + self.item["max"][i]) / 2 for i in range(3)]
+        self.assertFalse(engine("emboss.of", volume=volume["id"])["fontHere"])
+        point = [middle[0], self.item["min"][1], 15]
+        moved = engine("emboss.place", volume=volume["id"], instance=self.item["id"], point=point, normal=[0, -1, 0])
+        self.assertAlmostEqual(self.part(moved)["min"][1], self.item["min"][1] - 1, delta=0.03)
+        self.assertEqual(moved["emboss"]["text"], "OK")
+
+    def test_letters_too_thin(self):
+        self.on()
+        self.assertLess(self.put("Zoé", size=8)["emboss"]["thin"], 0.02)
+        self.assertGreater(self.put("Zoé", size=1.5, depth=0.5)["emboss"]["thin"], 0.5)
+        # Larger strokes save it.
+        self.assertLess(self.put("Zoé", size=1.5, depth=0.5, style={"bold": 0.1, "gap": 0.2})["emboss"]["thin"], 0.1)
+
+    def test_fonts(self):
+        """Each of those that come with the app writes French."""
+        fonts = engine("emboss.fonts")
+        self.assertEqual((len(fonts["shipped"]), fonts["own"]), (11, []))
+        self.on("cube", 60)
+        for font in fonts["shipped"]:
+            made = self.put("Çà, été & cœur !", font=font, size=5, depth=1)
+            self.assertEqual((made["emboss"]["missing"], made["emboss"]["fontHere"]), ("", True), font)
+            self.assertEqual(self.part(made)["openEdges"], 0, font)
+            self.assertLess(made["emboss"]["thin"], 0.12, font)
+            picture(f"text-font-{pathlib.Path(font).stem}")
+            engine("undo")
+
     def test_height_of_letters(self):
         self.on()
         for arguments in ({}, {"style": {"skew": 0.3}}, {"wrap": "flat"}):

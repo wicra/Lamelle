@@ -79,5 +79,10 @@
   ],
   "Sarabun": [
     "OFL"
+  ],
+  "Anton, Caveat, Fredoka, Noto Serif, Pacifico, Pixelify Sans, Saira Stencil One, Zen Dots, Luckiest Guy, Permanent Marker": [
+    "fonts",
+    "OFL",
+    "Apache-2.0"
   ]
 }

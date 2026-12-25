@@ -315,8 +315,11 @@ private:
     void                     emboss(const json &args);
     json                     embossed(const json &args);
     void                     follow_surface(ModelVolume &volume);
+    void                     place_stamp(const json &args);
+    double                   too_thin(const Stamp &made, double wide) const;
     std::string              m_emboss_missing;    // letters that no font has, in the last text
     double                   m_emboss_beside = 0; // the part of the last text or drawing that found no surface
+    double                   m_emboss_thin   = 0; // the part of it that is thinner than a line of the printer
 
     // ---- slicing (slicing.cpp)
     // One at work: tells the progress, can be cancelled, and keeps what the print engine has to say.

@@ -883,7 +883,9 @@ Engine::Method Engine::edit(const char *name, std::function<void(const json &)> 
             throw;
         }
         if ((also & ONLY_PLATES) == 0) touch(shown());
-        remember(std::move(before));
+        // more: goes on with the last one, as when typing. They are undone together.
+        if (args.value("more", false) && !m_undo.empty() && m_undo.back().name == name) m_redo.clear();
+        else remember(std::move(before));
         forget_results();
         json result = scene();
         if ((also & (ALSO_PRINT | ALSO_FILAMENTS)) != 0) result["presets"] = true;

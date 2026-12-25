@@ -1,0 +1,18 @@
+Fonts for the texts on objects, taken from Google Fonts through the packages @fontsource/* 5.3.1 (Latin letters), only
+unwrapped from WOFF2 to TrueType.
+
+These are licensed under the SIL Open Font License, Version 1.1:
+
+Anton-Regular: Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
+Caveat-Bold: Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+Fredoka-SemiBold: Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
+NotoSerif-ExtraBold: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+Pacifico-Regular: Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+PixelifySans-Bold: Copyright 2021 The Pixelify Sans Project Authors (https://github.com/eifetx/Pixelify-Sans)
+SairaStencilOne-Regular: Copyright 2019 The Saira Stencil Project Authors (https://github.com/Omnibus-Type/Saira)
+ZenDots-Regular: Copyright 2021 The Dots Project Authors (https://github.com/googlefonts/zen-dots)
+
+These are licensed under the Apache License, Version 2.0:
+
+LuckiestGuy-Regular: Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence. http://www.apache.org/licenses/LICENSE-2.0.html
+PermanentMarker-Regular: Copyright (c) 2010 by Font Diner, Inc. All rights reserved.

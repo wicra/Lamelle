@@ -409,6 +409,18 @@ std::optional<Engine::Stamp> Engine::stamp_of(const ModelVolume &volume)
     return made;
 }
 
+// How much of it the nozzle cannot draw: 1 for all. wide: how many times larger than its outlines it is.
+double Engine::too_thin(const Stamp &made, double wide) const
+{
+    const auto  *nozzles = m_presets->printers.get_edited_preset().config.option<ConfigOptionFloats>("nozzle_diameter");
+    const double line    = 0.85 * nozzles->values.front() / (made.shape.scale * wide);
+    ExPolygons   all;
+    for (const ExPolygonsWithId &one : made.shape.shapes_with_ids) append(all, one.expoly);
+    all                = union_ex(all);
+    const double whole = area(all);
+    return whole > 0. && line > 0. ? std::clamp(1. - area(opening_ex(all, float(line / 2.))) / whole, 0., 1.) : 0.;
+}
+
 std::vector<std::string> Engine::backup_fonts() const
 {
     std::vector<std::string> paths = {font_path(std::string())};
@@ -539,6 +551,7 @@ void Engine::emboss(const json &a)
     volume->set_transformation(Geometry::Transformation(place));
     volume->source                         = {};
     volume->source.is_from_builtin_objects = true;
+    const double thin                      = too_thin(made, wide);
     volume->text_configuration             = made.text;
     volume->emboss_shape                   = std::move(made.shape);
     if (type == ModelVolumeType::NEGATIVE_VOLUME) volume->config.erase("extruder");
@@ -546,7 +559,8 @@ void Engine::emboss(const json &a)
     else if (!volume->config.has("extruder") && !alone) volume->config.set("extruder", 0);
     m_emboss_missing = made.missing;
     m_emboss_beside  = made.beside;
-    m_added_volume    = volume->id().id;
+    m_emboss_thin    = thin;
+    m_added_volume   = volume->id().id;
     object->sort_volumes(true);
     if (object->instances.empty()) place_new({object});
     else settle(*object);
@@ -624,9 +638,27 @@ void Engine::follow_surface(ModelVolume &volume)
     }
     give_mesh(volume, std::move(mesh));
     volume.set_transformation(Geometry::Transformation(place));
+    m_emboss_missing          = made->missing;
+    m_emboss_beside           = made->beside;
+    m_emboss_thin             = too_thin(*made, lengths(place).y());
     volume.text_configuration = made->text;
     volume.emboss_shape       = std::move(made->shape);
     m_added_volume            = volume.id().id;
+}
+
+// {volume, instance, point, normal}: to another place of its object, turned the same way from the vertical. Also when what it was made
+// with is not here.
+void Engine::place_stamp(const json &a)
+{
+    ModelVolume *volume = volume_by_id(a.at("volume").get<size_t>());
+    if (!volume->emboss_shape) throw UserError(tr("Invalid value"));
+    const Transform3d there = instance_showing(*volume, a)->get_matrix(), was = there * place_of(*volume);
+    const Transform3d onto  = Emboss::create_transformation_onto_surface(to_vec3(a.at("point")), to_vec3(a.at("normal")).normalized());
+    const Transform3d from  = Emboss::create_transformation_onto_surface(was.translation(), was.linear().col(2).normalized());
+    volume->set_transformation(Geometry::Transformation(there.inverse() * onto * from.inverse() * there * volume->get_matrix()));
+    m_added_volume = volume->id().id;
+    follow_surface(*volume);
+    settle(*volume->get_object());
 }
 
 // Drawings have a file each in the project, and the writer wants to know its name.
@@ -649,15 +681,35 @@ void name_drawings(Model &model)
 
 void Engine::register_emboss()
 {
-    m_methods["emboss"] = [this, put = edit("Text", [this](const json &a) { emboss(a); })](const json &a) {
-        json reply      = put(a);
-        json made       = {{"volume", reply["volume"]}};
-        if (a.contains("instance") && !a["instance"].is_null()) made["instance"] = a["instance"];
-        reply["emboss"] = embossed(made);
-        reply["emboss"]["missing"] = m_emboss_missing;
-        reply["emboss"]["beside"]  = m_emboss_beside;
-        return reply;
+    // The scene, and how the text or the drawing is now.
+    auto telling = [this](Method put) {
+        return [this, put = std::move(put)](const json &a) {
+            m_emboss_missing.clear();
+            m_emboss_beside = m_emboss_thin = 0.;
+            json reply = put(a), made = {{"volume", reply["volume"]}};
+            if (a.contains("instance") && !a["instance"].is_null()) made["instance"] = a["instance"];
+            reply["emboss"]            = embossed(made);
+            reply["emboss"]["missing"] = m_emboss_missing;
+            reply["emboss"]["beside"]  = m_emboss_beside;
+            reply["emboss"]["thin"]    = m_emboss_thin;
+            return reply;
+        };
     };
-    m_methods["emboss.of"] = [this](const json &a) { return embossed(a); };
+    m_methods["emboss"]       = telling(edit("Text", [this](const json &a) { emboss(a); }));
+    m_methods["emboss.place"] = telling(edit("Move", [this](const json &a) { place_stamp(a); }));
+    m_methods["emboss.of"]    = [this](const json &a) { return embossed(a); };
+    // Those that come with the app, and those the user added.
+    m_methods["emboss.fonts"] = [this](const json &) {
+        json fonts = {{"shipped", json::array()}, {"own", json::array()}};
+        for (const auto &[whose, folder] : {std::pair("shipped", m_resources + "/fonts"), std::pair("own", m_data + "/fonts")}) {
+            boost::system::error_code error;
+            std::vector<std::string>  paths;
+            for (fs::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error))
+                if (const std::string kind = boost::to_lower_copy(entry->path().extension().string()); kind == ".ttf" || kind == ".otf" || kind == ".ttc") paths.push_back(entry->path().string());
+            std::sort(paths.begin(), paths.end());
+            fonts[whose] = paths;
+        }
+        return fonts;
+    };
 }
 } // namespace sc

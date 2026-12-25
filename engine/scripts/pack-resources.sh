@@ -19,7 +19,7 @@ done
 cp -r "$src/info" "$src/flush" "$out/"
 mkdir "$out/fonts" # for text on objects
 cp "$src/fonts/Sarabun-SemiBold.ttf" "$out/fonts/text.ttf"
-cp "$src/fonts/OFL.txt" "$out/fonts/"
+cp "$src/fonts/OFL.txt" "$(dirname "$0")"/../fonts/* "$out/fonts/"
 for language in "${languages[@]}"; do
     mkdir -p "$out/i18n/$language"
     msgfmt -o "$out/i18n/$language/ElegooSlicer.mo" "$elegoo/localization/i18n/$language/"ElegooSlicer*.po
