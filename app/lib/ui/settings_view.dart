@@ -38,7 +38,7 @@ class _SettingsViewState extends State<SettingsView> {
   void _studioChanged() {
     final preset =
         '${studio.presets.printer}|${studio.presets.print}|${studio.presets.filaments.map((f) => f.preset).join('|')}|'
-        '${studio.presets.printDirty}|${studio.presets.printerDirty}';
+        '${studio.presets.printDirty}|${studio.presets.printerDirty}|${studio.scene.shown?.id}|${studio.scene.shown?.config}';
     final changed = _preset != null && _preset != preset;
     _preset = preset; // before reloading, which tells the studio, which calls this again
     if (changed) model.reload();
@@ -198,8 +198,17 @@ class _LineView extends StatelessWidget {
       onTap: () => _explain(context, title, keys),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Text(
-          title,
+        child: Text.rich(
+          TextSpan(
+            text: title,
+            children: [
+              if (!model.ofObject && keys.any(model.config!.own.contains))
+                TextSpan(
+                  text: '\nPour ce plateau',
+                  style: TextStyle(fontSize: 12.5, color: context.colors.onSurfaceVariant),
+                ),
+            ],
+          ),
           style: TextStyle(
             fontSize: 14.5,
             color: !enabled

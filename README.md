@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="96" alt="">
+
 # Strate
 
 Un slicer complet pour les imprimantes Elegoo, **entièrement sur le téléphone** : pas de serveur, pas de compte. Il contient le

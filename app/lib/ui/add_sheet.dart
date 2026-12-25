@@ -31,6 +31,15 @@ class AddSheet extends StatelessWidget {
             openPage<void>(context, const ProjectsPage());
           },
         ),
+        ListTile(
+          leading: const Icon(Icons.filter_none),
+          title: const Text('Un autre plateau'),
+          subtitle: const Text('Pour ce qui sera imprimé ensuite'),
+          onTap: () {
+            Navigator.pop(context);
+            studio.plates.add();
+          },
+        ),
         const SectionTitle('Formes simples'),
         const _Shapes(),
       ],

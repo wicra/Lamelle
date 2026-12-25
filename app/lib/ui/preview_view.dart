@@ -20,64 +20,83 @@ class LayerSlider extends StatelessWidget {
     final layers = model.info!.layers;
     final last = layers.length - 1;
     final codes = context.studio.scene.layerCodes;
-    return SizedBox(
-      width: 76,
-      child: Column(
-        children: [
-          _Tag('${formatNumber(layers[model.high], 2)} mm\n${model.high + 1}/${layers.length}'),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final height = box.maxHeight - 32;
-                double y(int layer) => 16 + height * (1 - (last == 0 ? 1 : layer / last));
-                int layer(double y) => last == 0 ? 0 : ((1 - (y - 16) / height) * last).round().clamp(0, last);
-                return _Handles(
-                  top: y(model.high),
-                  bottom: model.single ? null : y(model.low),
-                  marks: [for (final c in codes) y(model.layerAt(c.z))],
-                  label: 'Couche ${model.high + 1} sur ${layers.length}',
-                  onStep: (by) => model.setLayers(math.min(model.low, model.high + by), model.high + by),
-                  onTop: (at) {
-                    final to = layer(at);
-                    if (to == model.high) return;
-                    HapticFeedback.selectionClick();
-                    model.setLayers(math.min(model.low, to), to);
-                  },
-                  onBottom: (at) => model.setLayers(math.min(layer(at), model.high), model.high),
-                );
-              },
-            ),
-          ),
-          if (!model.single && model.low > 0) _Tag('${formatNumber(layers[model.low], 2)} mm\n${model.low + 1}'),
-          const SizedBox(height: 6),
-          Column(
+    final below = !model.single && model.low > 0;
+    final buttons = [
+      _RoundButton(
+        icon: Icons.keyboard_arrow_up,
+        tooltip: 'Couche au-dessus',
+        onTap: model.high < last ? () => model.setLayers(model.low, model.high + 1) : null,
+      ),
+      _RoundButton(
+        icon: Icons.keyboard_arrow_down,
+        tooltip: 'Couche en dessous',
+        onTap: model.high > 0 ? () => model.setLayers(math.min(model.low, model.high - 1), model.high - 1) : null,
+      ),
+      _RoundButton(
+        icon: model.single ? Icons.horizontal_rule : Icons.layers,
+        tooltip: model.single ? 'Montrer les couches du dessous' : 'Montrer une seule couche',
+        onTap: () => model.setSingle(!model.single),
+      ),
+      _RoundButton(
+        icon: Icons.more_time,
+        tooltip: 'Pause ou changement à cette couche',
+        onTap: () => openSheet<void>(context, LayerSheet(model: model), height: .6),
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        // The handles come first: on a low screen the buttons go two by two, then away.
+        final room = box.maxHeight - (below ? 88 : 48) - _leastSlider;
+        if (room < 0) return const SizedBox.shrink();
+        final across = room >= buttons.length * _button + _leastSlider
+            ? 1
+            : room >= buttons.length / 2 * _button
+            ? 2
+            : 0;
+        return SizedBox(
+          width: across == 2 ? _button * 2 : 76,
+          child: Column(
             children: [
-              _RoundButton(
-                icon: Icons.keyboard_arrow_up,
-                tooltip: 'Couche au-dessus',
-                onTap: model.high < last ? () => model.setLayers(model.low, model.high + 1) : null,
+              _Tag('${formatNumber(layers[model.high], 2)} mm\n${model.high + 1}/${layers.length}'),
+              Expanded(
+                child: SizedBox(
+                  width: 76,
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final height = box.maxHeight - 32;
+                      double y(int layer) => 16 + height * (1 - (last == 0 ? 1 : layer / last));
+                      int layer(double y) => last == 0 ? 0 : ((1 - (y - 16) / height) * last).round().clamp(0, last);
+                      return _Handles(
+                        top: y(model.high),
+                        bottom: model.single ? null : y(model.low),
+                        marks: [for (final c in codes) y(model.layerAt(c.z))],
+                        label: 'Couche ${model.high + 1} sur ${layers.length}',
+                        onStep: (by) => model.setLayers(math.min(model.low, model.high + by), model.high + by),
+                        onTop: (at) {
+                          final to = layer(at);
+                          if (to == model.high) return;
+                          HapticFeedback.selectionClick();
+                          model.setLayers(math.min(model.low, to), to);
+                        },
+                        onBottom: (at) => model.setLayers(math.min(layer(at), model.high), model.high),
+                      );
+                    },
+                  ),
+                ),
               ),
-              _RoundButton(
-                icon: Icons.keyboard_arrow_down,
-                tooltip: 'Couche en dessous',
-                onTap: model.high > 0 ? () => model.setLayers(math.min(model.low, model.high - 1), model.high - 1) : null,
-              ),
-              _RoundButton(
-                icon: model.single ? Icons.horizontal_rule : Icons.layers,
-                tooltip: model.single ? 'Montrer les couches du dessous' : 'Montrer une seule couche',
-                onTap: () => model.setSingle(!model.single),
-              ),
-              _RoundButton(
-                icon: Icons.more_time,
-                tooltip: 'Pause ou changement à cette couche',
-                onTap: () => openSheet<void>(context, LayerSheet(model: model), height: .6),
-              ),
+              if (below) _Tag('${formatNumber(layers[model.low], 2)} mm\n${model.low + 1}'),
+              if (across > 0) ...[
+                const SizedBox(height: 6),
+                for (var i = 0; i < buttons.length; i += across) Row(mainAxisAlignment: MainAxisAlignment.center, children: buttons.sublist(i, i + across)),
+              ],
             ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
+
+  static const _button = 48.0, _leastSlider = 76.0;
 }
 
 class _RoundButton extends StatelessWidget {

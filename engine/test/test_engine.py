@@ -164,6 +164,14 @@ class Presets(unittest.TestCase):
         self.assertEqual([f["color"] for f in state["filaments"]], ["#112233", "#FFEEDD"])
         self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "6")
 
+    def test_session_with_little_in_it(self):
+        for saved in ({}, {"printer": "Gone 0.4 nozzle"}):
+            state = engine("session.restore", **saved)
+            self.assertTrue(state["filaments"], saved)
+        state = engine("session.restore", printer="Elegoo Centauri 2 0.6 nozzle")
+        self.assertEqual(state["printer"]["preset"], "Elegoo Centauri 2 0.6 nozzle")
+        self.assertIn("0.6 nozzle", engine("config", type="print")["preset"])
+
     def test_french(self):
         engine("language", code="fr")
         try:

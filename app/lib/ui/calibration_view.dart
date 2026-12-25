@@ -90,10 +90,6 @@ class _CalibrationTestPageState extends State<CalibrationTestPage> {
   }
 
   Future<void> _create() async {
-    if (!_studio.scene.isEmpty && _studio.scene.calibration == null) {
-      final sure = await confirm(context, 'Le plateau actuel sera remplacé par l’objet de test.', title: 'Créer l’objet ?', yes: 'Créer', no: 'Annuler');
-      if (sure != true) return;
-    }
     if (await _studio.startCalibration(_next) && mounted) Navigator.popUntil(context, (route) => route.isFirst);
   }
 

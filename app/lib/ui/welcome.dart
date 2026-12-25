@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../engine/models.dart';
+import 'logo.dart';
 import 'profiles_view.dart';
 import 'widgets.dart';
 
@@ -147,10 +148,18 @@ class WelcomePage extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 28, 20, 4),
-            child: Text(appName, style: context.texts.headlineMedium!.copyWith(fontWeight: FontWeight.w800)),
+            child: Row(
+              children: [
+                const Logo(size: 44),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(appName, style: context.texts.headlineMedium!.copyWith(fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
             child: Text('Quelle est votre imprimante ?', style: context.texts.titleMedium!.copyWith(color: context.colors.onSurfaceVariant)),
           ),
           Expanded(child: PrinterChoice(onChosen: context.readStudio.choosePrinter)),

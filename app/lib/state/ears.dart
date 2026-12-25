@@ -49,7 +49,7 @@ class EarsModel extends ChangeNotifier {
     if (!open) return false;
     final reply = await studio.run(() => studio.engine.call('ears.touch', {'instance': _instance, 'x': x, 'y': y, 'size': size}));
     if (reply is! Json || reply['changed'] != true) return false;
-    studio.adoptScene(reply);
+    await studio.adoptScene(reply);
     return true;
   }
 

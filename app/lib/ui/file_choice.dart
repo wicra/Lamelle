@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../engine/models.dart';
 import 'widgets.dart';
 
-/// Which plate of a project of the desktop to open.
+/// Which plates of a project of the desktop to open.
 class PlateChoice extends StatelessWidget {
   const PlateChoice({super.key, required this.name, required this.plates});
 
@@ -13,7 +13,19 @@ class PlateChoice extends StatelessWidget {
   final List<FilePlate> plates;
 
   @override
-  Widget build(BuildContext context) => CustomScrollView(
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Flexible(child: _choice(context)),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: FilledButton(onPressed: () => Navigator.pop(context, -1), child: Text('Ouvrir les ${plates.length} plateaux')),
+      ),
+    ],
+  );
+
+  Widget _choice(BuildContext context) => CustomScrollView(
     shrinkWrap: true,
     slivers: [
       SliverPadding(
@@ -22,8 +34,8 @@ class PlateChoice extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Quel plateau ouvrir ?', style: context.texts.titleLarge),
-              Text('$name contient ${plates.length} plateaux.', style: TextStyle(color: context.colors.onSurfaceVariant)),
+              Text('Que faut-il ouvrir ?', style: context.texts.titleLarge),
+              Text('$name contient ${plates.length} plateaux. Touchez-en un pour n’ouvrir que lui.', style: TextStyle(color: context.colors.onSurfaceVariant)),
             ],
           ),
         ),
@@ -73,12 +85,6 @@ class PlateChoice extends StatelessWidget {
                 ),
               ),
           ]),
-        ),
-      ),
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        sliver: SliverToBoxAdapter(
-          child: TextButton(onPressed: () => Navigator.pop(context, -1), child: const Text('Tous les objets sur un seul plateau')),
         ),
       ),
     ],

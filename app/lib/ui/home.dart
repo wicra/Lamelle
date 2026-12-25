@@ -20,6 +20,7 @@ import 'object_tools.dart';
 import 'objects_sheet.dart';
 import 'paint_bar.dart';
 import 'plate_view.dart';
+import 'plates_sheet.dart';
 import 'preview_view.dart';
 import 'printer_sheet.dart';
 import 'printers_view.dart';
@@ -48,6 +49,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
   /// The view keeps the plate in the middle of what the panels leave free.
   void _panelSized(Size size) {
     _panelSize = size;
+    _fit();
+  }
+
+  void _fit() {
     _sized?.cancel();
     // Once the panel has stopped growing.
     _sized = Timer(const Duration(milliseconds: 90), () {
@@ -57,7 +62,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
       final low = isLowScreen(context);
       unawaited(
         _studio.engine.call('view.margins', {
-          'top': (edges.top + (low ? 0 : 60)) * scale,
+          'top': (edges.top + (low ? 0 : 60) + (_several ? 52 : 0)) * scale,
           'bottom': low ? 0 : (edges.bottom + 14 + _panelSize.height) * scale,
           'right': low ? (edges.right + 14 + _panelSize.width) * scale : 0,
         }),
@@ -83,6 +88,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
 
   Size _panelSize = Size.zero;
   Timer? _sized;
+  bool _several = false;
 
   bool _watching = false;
   void _watch(bool on) {
@@ -122,6 +128,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
           SnackBar(
             content: Text(notice.text),
             duration: Duration(milliseconds: (2500 + notice.text.length * 45).clamp(3000, 9000)),
+            persist: false,
+            action: notice.action == null ? null : SnackBarAction(label: notice.action!.label, onPressed: notice.action!.onTap),
             showCloseIcon: true,
             margin: EdgeInsets.fromLTRB(side, 0, side, low || above > screen.height * .7 ? 16 : above),
           ),
@@ -150,6 +158,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     final studio = context.studio;
     final wide = MediaQuery.sizeOf(context).width >= _wide;
     final preview = studio.stage == Stage.preview && studio.result != null;
+    if (_several != studio.plates.several) {
+      _several = studio.plates.several;
+      _fit();
+    }
     final panel = SizeReporter(
       onSize: _panelSized,
       child: Panel(
@@ -158,7 +170,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
             duration: const Duration(milliseconds: 160),
             alignment: Alignment.bottomCenter,
             child: studio.slicing
-                ? const _Progress()
+                ? const SlicingProgress()
                 : preview
                 ? ListenableBuilder(
                     listenable: _preview,
@@ -180,7 +192,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SingleChildScrollView(child: _ViewButtons()),
-              const Spacer(),
+              Expanded(
+                child: _several
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8),
+                        child: Align(alignment: Alignment.topCenter, child: PlateSwitch()),
+                      )
+                    : const SizedBox.shrink(),
+              ),
               if (preview)
                 ListenableBuilder(
                   listenable: _preview,
@@ -306,7 +325,7 @@ class _Menu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final studio = context.studio;
-    final empty = studio.scene.isEmpty;
+    final empty = studio.scene.isEmpty, blank = studio.scene.isBlank;
     PopupMenuItem<String> item(String value, IconData icon, String text, {bool enabled = true}) => PopupMenuItem(
       value: value,
       enabled: enabled,
@@ -324,7 +343,10 @@ class _Menu extends StatelessWidget {
       onSelected: (choice) async {
         switch (choice) {
           case 'new':
-            if (await confirm(context, 'Le plateau sera vidé.', title: 'Nouveau projet ?', yes: 'Vider', no: 'Annuler') ?? false) await studio.newProject();
+            final text = studio.plates.several ? 'Tous les plateaux seront vidés.' : 'Le plateau sera vidé.';
+            if (await confirm(context, text, title: 'Nouveau projet ?', yes: 'Vider', no: 'Annuler') ?? false) await studio.newProject();
+          case 'plates':
+            await openPlates(context);
           case 'projects':
             await openPage<void>(context, const ProjectsPage());
           case 'save':
@@ -347,10 +369,11 @@ class _Menu extends StatelessWidget {
       },
       itemBuilder: (_) => [
         item('projects', Icons.folder_open, 'Projets'),
-        item('save', Icons.save_outlined, 'Enregistrer le projet', enabled: !empty),
-        item('new', Icons.add_box_outlined, 'Nouveau projet', enabled: !empty),
+        item('save', Icons.save_outlined, 'Enregistrer le projet', enabled: !blank),
+        item('new', Icons.add_box_outlined, 'Nouveau projet', enabled: !blank || studio.plates.several),
+        item('plates', Icons.filter_none, 'Plateaux'),
         const PopupMenuDivider(),
-        item('share', Icons.ios_share, 'Partager en 3MF', enabled: !empty),
+        item('share', Icons.ios_share, 'Partager en 3MF', enabled: !blank),
         item('stl', Icons.view_in_ar, 'Partager en STL', enabled: !empty),
         const PopupMenuDivider(),
         item('printers', Icons.print_outlined, 'Mes imprimantes'),
@@ -447,7 +470,7 @@ class _PrepareBar extends StatelessWidget {
     final outside = studio.scene.instances.where((i) => !i.inside && i.printable).toList();
     // Arranging only helps what is not larger than the plate.
     final fits = outside.every((i) => i.size[0] <= presets.size[0] && i.size[1] <= presets.size[1] && i.size[2] <= presets.size[2]);
-    final fresh = studio.result != null && !studio.outdated;
+    final fresh = !studio.outdated;
     // Names take room: only when they tell something.
     final count = presets.filaments.length;
     final named = count == 1 || count <= 3 && presets.filaments.map((f) => f.label).toSet().length > 1;
@@ -461,7 +484,7 @@ class _PrepareBar extends StatelessWidget {
           if (outside.isNotEmpty)
             Advice(
               text: outside.length == 1 ? 'Un objet dépasse du plateau.' : '${outside.length} objets dépassent du plateau.',
-              action: fits ? 'Replacer' : null,
+              action: fits && !studio.scene.shown!.locked ? 'Replacer' : null,
               onAction: () => studio.edit('arrange', {'rotate': false}),
             ),
           if (studio.scene.calibration case final Json request) CalibrationBanner(request: request) else if (outside.isEmpty) const HintCard(),
@@ -528,41 +551,6 @@ class _PrepareBar extends StatelessWidget {
               ],
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _Progress extends StatelessWidget {
-  const _Progress();
-
-  @override
-  Widget build(BuildContext context) {
-    final studio = context.studio;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${studio.percent} %', style: context.texts.titleMedium!.copyWith(fontWeight: FontWeight.w700)),
-                Text(
-                  studio.step.isEmpty ? 'Préparation' : studio.step,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: context.colors.onSurfaceVariant),
-                ),
-                const SizedBox(height: 8),
-                LinearProgressIndicator(value: studio.percent / 100, minHeight: 6, borderRadius: BorderRadius.circular(3)),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(onPressed: studio.cancelSlicing, child: const Text('Annuler')),
         ],
       ),
     );

@@ -8,6 +8,7 @@ Independent application, not affiliated with ELEGOO. AGPL-3.0.
 
 - Import STL / STEP / 3MF (one plate or all) / OBJ / AMF / SVG, also with "Open with", sharing and zip archives.
 - Best settings: compares postures and profiles by really slicing them, with fewer supports in mind.
+- Several plates in a project, as on the desktop: each with its surface, printing order and spiral mode, all sliced in one go.
 - Several objects and copies: move, turn, resize, lay flat, arrange, orient, repair, simplify, split, merge, cut with connectors.
 - Raised or carved text, parts and modifiers, painted supports, seam, colours and rough surface, brim ears, variable layers.
 - Every setting of the desktop with search, for the plate, one object, or between two heights of it. User profiles, shared with the desktop.
@@ -53,7 +54,7 @@ For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) i
 |---|---|
 | `lib/engine/` | `native.dart` binds the C API, `engine.dart` runs the heavy calls in one background isolate, `models.dart` types the answers. |
 | `lib/state/studio.dart` | State of the app: plate, presets, slicing, projects. Every action goes through `run` / `edit`. |
-| `lib/state/` | `intake.dart` (files given to the app), `advisor.dart` (best settings), `settings.dart` (one preset or object), `cut.dart`, `heights.dart`, `ears.dart` (tools on an object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers), `watch.dart` (the printer followed live). |
+| `lib/state/` | `plates.dart` (the plates of the project), `intake.dart` (files given to the app), `advisor.dart` (best settings), `settings.dart` (one preset or object), `cut.dart`, `heights.dart`, `ears.dart` (tools on an object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers), `watch.dart` (the printer followed live). |
 | `lib/ui/` | Screens. `home.dart` is the plate; `plate_view.dart` turns fingers into camera, moves and paint. |
 | `lib/printer/` | `PrinterLink` port, with `centauri2.dart` (MQTT + HTTP), `moonraker.dart` and `home_assistant.dart` (Elegoo integration, needs its actions `upload_gcode` and `start_print`). |
 | `lib/platform.dart` | `Device` port: files, sharing, texture, notification. Android side in `MainActivity.kt`, channel `slicer/device`. |

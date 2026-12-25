@@ -419,7 +419,7 @@ json Engine::session_state()
             {"shown", m_plate}}; // for project.open
 }
 
-// Skips what no longer exists instead of failing: profiles change between versions of the app.
+// Skips what is missing or no longer exists instead of failing: profiles change between versions of the app.
 void Engine::restore_session(const json &state)
 {
     ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::EnableSilent);
@@ -432,21 +432,21 @@ void Engine::restore_session(const json &state)
         }
         presets.update_dirty();
     };
-    if (m_presets->printers.find_preset(state.at("printer").get<std::string>(), false) == nullptr) return;
+    if (m_presets->printers.find_preset(state.value("printer", std::string()), false) == nullptr) return;
     select_printer(state["printer"]);
     apply(m_presets->printers, state.value("printerChanges", json::object()));
     after_printer_change();
-    if (m_presets->prints.find_preset(state.at("print").get<std::string>(), false) != nullptr) {
+    if (m_presets->prints.find_preset(state.value("print", std::string()), false) != nullptr) {
         m_presets->prints.select_preset_by_name(state["print"].get<std::string>(), true);
         m_presets->update_compatible(PresetSelectCompatibleType::Never);
         apply(m_presets->prints, state.value("printChanges", json::object()));
     }
     json slots = json::array();
-    for (const json &slot : state.at("slots")) {
+    for (const json &slot : state.value("slots", json::array())) {
         const Preset *preset = m_presets->filaments.find_preset(slot.at("preset").get<std::string>(), false);
         slots.push_back({{"preset", preset == nullptr ? m_presets->filaments.get_selected_preset_name() : preset->name}, {"color", slot.at("color")}});
     }
-    set_filaments(slots);
+    if (!slots.empty()) set_filaments(slots);
     const std::string filament = state.value("filament", std::string());
     if (std::find(m_presets->filament_presets.begin(), m_presets->filament_presets.end(), filament) != m_presets->filament_presets.end()) {
         m_presets->filaments.select_preset_by_name(filament, true);

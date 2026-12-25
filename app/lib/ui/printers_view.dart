@@ -978,6 +978,13 @@ class _PrintSheetState extends State<PrintSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (_studio.plates.several)
+                Text(
+                  _studio.plates.nameOf(_studio.scene.plate),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
               Text(formatDuration(result.time), style: context.texts.titleLarge!.copyWith(fontWeight: FontWeight.w700)),
               Text('fin ${formatEnd(result.time)} si lancée maintenant'),
               Text('${formatNumber(result.grams)} g · ${result.layers} couches', style: TextStyle(color: context.colors.onSurfaceVariant)),

@@ -7,7 +7,7 @@ import '../state/studio.dart';
 import 'start_card.dart';
 import 'widgets.dart';
 
-/// Plates kept in the app.
+/// Projects kept in the app.
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({super.key});
 
@@ -28,11 +28,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   void _load() => _projects = _studio.savedProjects;
 
   Future<void> _open(SavedProject project) async {
-    if (!_studio.scene.isEmpty && _studio.projectName != project.name) {
-      final sure = await confirm(context, 'Le plateau actuel sera remplacé.', title: 'Ouvrir « ${project.name} » ?', yes: 'Ouvrir', no: 'Annuler');
-      if (sure != true) return;
-    }
-    if (!mounted) return;
+    if (!await mayReplace(context, project) || !mounted) return;
     Navigator.pop(context);
     await _studio.openProject(project.path, project.name);
   }
@@ -119,6 +115,13 @@ class _ProjectsPageState extends State<ProjectsPage> {
             ),
     ),
   );
+}
+
+/// Whether the user agrees that this project takes the place of the present one.
+Future<bool> mayReplace(BuildContext context, SavedProject project) async {
+  final studio = context.readStudio;
+  if (studio.scene.isBlank || studio.projectName == project.name) return true;
+  return await confirm(context, 'Le projet actuel sera remplacé.', title: 'Ouvrir « ${project.name} » ?', yes: 'Ouvrir', no: 'Annuler') ?? false;
 }
 
 /// Name to give, then saves.

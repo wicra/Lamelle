@@ -14,6 +14,7 @@ import 'cut.dart';
 import 'ears.dart';
 import 'heights.dart';
 import 'intake.dart';
+import 'plates.dart';
 import 'printers.dart';
 import 'settings.dart';
 import 'watch.dart';
@@ -100,10 +101,13 @@ enum ThemeChoice {
   final String label;
 }
 
-/// A plate kept in the app, with its picture beside.
+/// A project kept in the app, with its picture beside.
 typedef SavedProject = ({String path, String name, DateTime date, int bytes});
 
-typedef Notice = ({String text, bool error});
+typedef Notice = ({String text, bool error, NoticeAction? action});
+
+/// What the user may want to do about it.
+typedef NoticeAction = ({String label, VoidCallback onTap});
 
 /// What becomes of the changes of a profile when another one is chosen.
 enum Changes { dropped, kept }
@@ -125,21 +129,26 @@ class Studio extends ChangeNotifier {
   Stage stage = Stage.prepare;
   Tool tool = Tool.none;
 
-  /// The last slicing, still shown but greyed out once something changed.
+  /// The last slicing of the plate, and its layers once they are on the screen.
   SliceResult? result;
   PreviewInfo? preview;
-  bool outdated = true;
+
+  /// Something changed since: what is shown is no longer what would be printed.
+  bool get outdated => scene.shown?.sliced?.fresh != true;
 
   bool slicing = false;
   int percent = 0;
   String step = '';
+
+  /// Which plate is being sliced, out of how many, when several were asked for.
+  ({int at, int of})? series;
 
   Json prefs = {};
   String projectName = '';
 
   final _notices = StreamController<Notice>.broadcast();
   Stream<Notice> get notices => _notices.stream;
-  void notify(String text, {bool error = false}) => _notices.add((text: _words[text] ?? text, error: error));
+  void notify(String text, {bool error = false, NoticeAction? action}) => _notices.add((text: _words[text] ?? text, error: error, action: action));
 
   /// What the engine only has a code for.
   static const _words = {
@@ -148,10 +157,18 @@ class Studio extends ChangeNotifier {
     'ears-lost': 'Les oreilles de bordure qui ne touchent plus le plateau ont été enlevées.',
     'layers-lost': 'Les couches variables de cet objet ont été enlevées : elles passeraient avant cette hauteur de couche.',
     'heights-lost': 'Les couches variables remplacent la hauteur de couche choisie par tranche.',
+    'spilled': 'Tout ne tenait pas sur ce plateau : le reste est sur les suivants.',
+    'next-plate': 'Le plateau était plein : la suite est sur celui-ci.',
+    'no-room': 'Il n’y a plus assez de place sur ce plateau.',
+    'locked-plate': 'Ce plateau est verrouillé : ses objets restent où ils sont.',
+    'too-many-plates': 'Un projet a 36 plateaux au plus.',
   };
 
   /// What the printer of the user is doing.
   late final PrinterWatch watch = PrinterWatch(this);
+
+  /// The other plates of the project.
+  late final Plates plates = Plates(this);
 
   /// Compares better ways to print the plate.
   late final Advisor advisor = Advisor(this);
@@ -210,19 +227,24 @@ class Studio extends ChangeNotifier {
       debugPrint('Session not restored: $e');
       presets = Presets(await engine.call('presets') as Json);
     }
-    if (File(_autosave).existsSync()) await _reopen();
+    await (File(_autosave).existsSync() ? _reopen() : adoptScene(await engine.call('scene') as Json, changed: false));
     unawaited(engine.call('view.look', {'direction': 'iso'}));
   }
 
-  /// The plate of the last time.
+  /// The project of the last time.
   Future<void> _reopen() async {
     // Still set when the file made the app crash, which must not happen again at each start.
     var refused = prefs['opening'] == true;
     if (!refused) {
       await setPref('opening', true);
       try {
-        final reply = await engine.call('project.open', {'path': _autosave, 'settings': false}) as Json;
-        scene = Scene(reply['scene'] as Json);
+        final reply = await engine.call('project.open', {
+          'path': _autosave,
+          'settings': false,
+          'restore': true,
+          'show': (prefs['session'] as Json)['shown'] ?? 0,
+        }) as Json;
+        await adoptScene(reply['scene'] as Json, changed: false);
         projectName = prefs['project'] as String? ?? '';
       } on EngineException catch (e) {
         debugPrint('Plate not restored: $e');
@@ -285,7 +307,7 @@ class Studio extends ChangeNotifier {
 
   Future<void>? _saving;
 
-  /// Keeps the plate and the settings for the next start.
+  /// Keeps the project and the settings for the next start.
   Future<void> remember() async {
     if (firstRun && printers.isNotEmpty && !_chosen) return;
     // The engine would only answer once it is done, and all was saved just before.
@@ -298,13 +320,13 @@ class Studio extends ChangeNotifier {
       try {
         prefs['session'] = await engine.call('session');
         prefs['project'] = projectName;
-        if (scene.isEmpty) {
+        if (scene.isBlank) {
           if (File(_autosave).existsSync()) await File(_autosave).delete();
-        } else if (_plateChanged) {
+        } else if (_changed) {
           await engine.call('project.save', {'path': '$_autosave.new.3mf'});
           await File('$_autosave.new.3mf').rename(_autosave);
         }
-        _plateChanged = false;
+        _changed = false;
         await _writePrefs();
       } catch (e) {
         debugPrint('Not saved: $e');
@@ -314,7 +336,7 @@ class Studio extends ChangeNotifier {
     }();
   }
 
-  bool _chosen = false, _plateChanged = false;
+  bool _chosen = false, _changed = false;
 
   // ---- Running engine calls
 
@@ -352,22 +374,46 @@ class Studio extends ChangeNotifier {
     final done = await run(() async {
       final reply = await engine.call(method, arguments) as Json;
       if (reply['presets'] == true) presets = Presets(await engine.call('presets') as Json);
-      adoptScene(reply);
+      await adoptScene(reply);
       if (reply['note'] case final String note) notify(note);
       return true;
     });
     return done ?? false;
   }
 
-  void _adopt(Scene next) {
-    scene = next;
-    outdated = true;
-    _plateChanged = true;
+  /// Takes the state of the project as the engine tells it. The plate shown may be another one than before.
+  Future<void> adoptScene(Json json, {bool changed = true}) async {
+    final before = scene.shown;
+    scene = Scene(json);
+    _changed |= changed;
+    final now = scene.shown!, moved = before?.id != now.id;
     final kept = selection.where((id) => scene.instance(id) != null).toSet();
     if (kept.length != selection.length) unawaited(select(kept));
-    if (scene.isEmpty) hint = null;
+    if (scene.isEmpty || moved) hint = null;
     if (selection.isEmpty && tool != Tool.paint) unawaited(_setTool(Tool.none));
     _follow();
+    notifyListeners();
+    if (moved || jsonEncode(before?.config) != jsonEncode(now.config)) {
+      // It may have its own bed, and its own order of printing.
+      presets = Presets(await engine.call('presets') as Json);
+    }
+    if (moved) await _followResult();
+    notifyListeners();
+  }
+
+  /// The slicing the engine holds for the plate shown.
+  Future<void> _followResult() async {
+    final summary = await engine.call('result') as Json?;
+    result = summary == null ? null : SliceResult(summary);
+    preview = null;
+    if (result == null) stage = Stage.prepare;
+    await _showStage();
+  }
+
+  /// Puts the objects on the screen, or the layers.
+  Future<void> _showStage() async {
+    await engine.call('preview.show', {'on': stage == Stage.preview});
+    if (stage == Stage.preview) preview ??= PreviewInfo(await engine.call('preview.info') as Json);
     notifyListeners();
   }
 
@@ -385,11 +431,8 @@ class Studio extends ChangeNotifier {
 
   Future<void> adoptPresets(Json state) async {
     presets = Presets(state);
-    outdated = true;
-    adoptScene(await engine.call('scene') as Json);
+    await adoptScene(await engine.call('scene') as Json);
   }
-
-  void adoptScene(Json json) => _adopt(Scene(json));
 
   /// Set after the very first choice of a printer: the screen then offers to connect to it.
   bool offerLink = false;
@@ -458,7 +501,7 @@ class Studio extends ChangeNotifier {
     final added = <int>[], told = <String>{};
     var decided = false, failed = false;
     for (final file in files) {
-      final empty = scene.isEmpty;
+      final blank = scene.isBlank;
       final Json reply;
       try {
         int? plate = -1;
@@ -470,14 +513,14 @@ class Studio extends ChangeNotifier {
           }
           if (plate == null) continue;
         }
-        reply = await engine.call('model.add', {'path': file.path, 'name': file.name, 'settings': empty, 'plate': plate}) as Json;
+        reply = await engine.call('model.add', {'path': file.path, 'name': file.name, 'settings': blank, 'plate': plate}) as Json;
       } on EngineException catch (e) {
         told.add('${file.name} : ${e.message}');
         failed = true;
         continue;
       }
-      if (empty) projectName = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
-      adoptScene(reply['scene'] as Json);
+      if (blank) projectName = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
+      await adoptScene(reply['scene'] as Json);
       added.addAll((reply['objects'] as List).cast<int>());
       for (final note in reply['notes'] as List) {
         told.add(_words[note] ?? note as String);
@@ -489,14 +532,13 @@ class Studio extends ChangeNotifier {
       }
     }
     if (told.isNotEmpty) notify(told.join('\n'), error: failed);
-    if (added.isEmpty) return;
-    show(Stage.prepare);
-    await select({
-      for (final o in scene.objects)
-        if (added.contains(o.id)) o.instances.first.id,
-    });
+    // Some may be on other plates.
+    final here = [...scene.objects.where((o) => added.contains(o.id))];
+    if (here.isEmpty) return;
+    await show(Stage.prepare);
+    await select({for (final o in here) o.instances.first.id});
     await engine.call('view.frame');
-    await _lookAt(added.take(20).toList(), decided: decided);
+    await _lookAt([for (final o in here.take(20)) o.id], decided: decided);
   });
 
   /// Would the objects just added be better otherwise?
@@ -524,10 +566,13 @@ class Studio extends ChangeNotifier {
   /// The last object made for this test: its result is read hours later.
   Calibration? lastCalibration(Test test) => Calibration.from((prefs['calibrations'] as Json?)?[test.name] as Json?);
 
+  /// On a plate of its own, when this one already has objects.
   Future<bool> startCalibration(Calibration next) async {
-    show(Stage.prepare);
+    final blank = scene.isBlank, before = scene.shown?.id;
+    await show(Stage.prepare);
     if (!await edit('calibration.start', next.request)) return false;
-    projectName = next.test.object;
+    if (blank) projectName = next.test.object;
+    if (before != scene.shown?.id) notify('L’objet du test est sur un plateau à part. Les vôtres n’ont pas changé.');
     await select({});
     await engine.call('view.frame');
     await setPref('calibrations', {...?prefs['calibrations'] as Json?, next.test.name: scene.calibration});
@@ -552,21 +597,14 @@ class Studio extends ChangeNotifier {
 
   Future<void> newProject() async {
     projectName = '';
-    show(Stage.prepare);
     await edit('clear');
-    result = null;
-    preview = null;
-    notifyListeners();
   }
 
   Future<void> openProject(String path, String name) => run(() async {
     final reply = await engine.call('project.open', {'path': path, 'name': name}) as Json;
-    presets = Presets(await engine.call('presets') as Json);
     projectName = name;
-    result = null;
-    preview = null;
-    show(Stage.prepare);
-    adoptScene(reply['scene'] as Json);
+    hint = null;
+    await adoptScene(reply['scene'] as Json);
     await engine.call('view.look', {'direction': 'iso'});
   });
 
@@ -669,7 +707,7 @@ class Studio extends ChangeNotifier {
     if (hit == null || draft.text.trim().isEmpty || scene.instance(hit.instance) == null) return;
     await run(() async {
       final reply = await engine.call('text.put', draft.request) as Json;
-      adoptScene(reply);
+      await adoptScene(reply);
       draft = draft.copyWith(volume: () => reply['volume'] as int);
     });
   }
@@ -769,20 +807,78 @@ class Studio extends ChangeNotifier {
 
   // ---- Slicing and preview
 
-  void show(Stage next) {
-    if (stage == next) return;
+  Future<void> show(Stage next) async {
+    if (stage == next || next == Stage.preview && result == null) return;
     stage = next;
-    unawaited(engine.call('preview.show', {'on': next == Stage.preview}));
     if (next == Stage.preview) unawaited(_setTool(Tool.none));
-    notifyListeners();
+    await run(_showStage);
   }
 
+  /// Slices the plate shown, then shows its layers.
   Future<bool> slice() async {
     if (slicing) return false;
     if (!scene.instances.any((i) => i.printable)) {
       notify('Il n’y a rien à imprimer sur ce plateau.', error: true);
       return false;
     }
+    final done = await _slicing(() async {
+      await _slice();
+      preview = PreviewInfo(await engine.call('preview.info') as Json);
+      return true;
+    });
+    if (done != true) return false;
+    stage = Stage.preview;
+    unawaited(_setTool(Tool.none));
+    await run(_showStage);
+    await engine.call('view.frame');
+    return true;
+  }
+
+  /// Slices the plates that need it one after the other, then comes back to this one. What is wrong with one does not stop the others.
+  Future<void> sliceAll() async {
+    if (slicing) return;
+    final waiting = [
+      for (final p in scene.plates)
+        if (!p.isEmpty && p.sliced?.fresh != true) p.id,
+    ];
+    final here = scene.shown!.id, failed = <String>[];
+    await _slicing(() async {
+      for (final (i, id) in waiting.indexed) {
+        series = (at: i + 1, of: waiting.length);
+        percent = 0;
+        step = '';
+        final index = await plates.bring(id);
+        try {
+          await _slice();
+        } on EngineException catch (e) {
+          if (e.canceled) rethrow;
+          failed.add('${plates.nameOf(index)} : ${e.message}');
+        }
+      }
+      return true;
+    });
+    series = null;
+    await run(() => plates.bring(here));
+    if (failed.isNotEmpty) notify(failed.join('\n'), error: true);
+  }
+
+  Future<void> _slice() async {
+    try {
+      result = SliceResult(await engine.call('slice') as Json);
+    } on EngineException {
+      // It may have dropped the previous one before giving up.
+      await _followResult();
+      rethrow;
+    } finally {
+      await adoptScene(await engine.call('scene') as Json, changed: false);
+    }
+  }
+
+  /// How far the slicing is, from 0 to 1.
+  double get progress => series == null ? percent / 100 : (series!.at - 1 + percent / 100) / series!.of;
+
+  /// Follows the engine while it works.
+  Future<T?> _slicing<T>(Future<T> Function() work) async {
     slicing = true;
     hint = null;
     percent = 0;
@@ -797,33 +893,16 @@ class Studio extends ChangeNotifier {
       if (now.percent >= 0) percent = now.percent;
       if (now.step.isNotEmpty) step = now.step;
       // Short jobs do not deserve a notification.
-      final long = DateTime.now().difference(since) > const Duration(milliseconds: 1500);
-      if (long && percent != told) unawaited(device.working('Découpe en cours', told = percent));
+      final long = DateTime.now().difference(since) > const Duration(milliseconds: 1500), part = (progress * 100).floor();
+      if (long && part != told) unawaited(device.working('Découpe en cours', told = part));
       notifyListeners();
     });
-    final done = await run(() async {
-      final next = SliceResult(await engine.call('slice') as Json);
-      preview = PreviewInfo(await engine.call('preview.info') as Json);
-      result = next;
-      outdated = false;
-      return true;
-    });
+    final done = await run(work);
     timer.cancel();
     slicing = false;
-    unawaited(device.working(done ?? false ? 'Découpe terminée' : '', null));
-    if (done != true) {
-      // The engine dropped the previous G-code when it started.
-      result = null;
-      preview = null;
-    }
+    unawaited(device.working(done == null ? '' : 'Découpe terminée', null));
     notifyListeners();
-    if (done == true) {
-      // The engine went back to the objects when it started, even if the layers were on the screen.
-      if (stage == Stage.preview) await engine.call('preview.show', {'on': true});
-      show(Stage.preview);
-      await engine.call('view.frame');
-    }
-    return done ?? false;
+    return done;
   }
 
   void cancelSlicing() => engine.cancel();

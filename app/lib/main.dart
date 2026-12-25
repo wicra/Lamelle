@@ -11,6 +11,7 @@ import 'platform.dart';
 import 'state/studio.dart';
 import 'ui/about.dart';
 import 'ui/home.dart';
+import 'ui/logo.dart';
 import 'ui/theme.dart';
 import 'ui/welcome.dart';
 import 'ui/widgets.dart';
@@ -107,12 +108,16 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: appTheme(Brightness.dark),
+        builder: (_, child) => _Room(child: child!),
         home: Scaffold(
           body: Center(
             child: Padding(
               padding: const EdgeInsets.all(32),
               child: _error == null
-                  ? const Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(), SizedBox(height: 20), Text('Préparation du moteur…')])
+                  ? const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [Logo(size: 88), SizedBox(height: 28), CircularProgressIndicator(), SizedBox(height: 20), Text('Préparation du moteur…')],
+                    )
                   : SelectableText('Le moteur n’a pas pu démarrer.\n\n$_error', textAlign: TextAlign.center),
             ),
           ),
@@ -128,10 +133,36 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
           locale: const Locale('fr'),
           supportedLocales: const [Locale('fr')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          builder: (_, child) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.6, child: child!),
+          builder: (_, child) => _Room(child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.6, child: child!)),
           theme: appTheme(context.studio.dark ? Brightness.dark : Brightness.light),
           home: context.studio.firstRun ? const WelcomePage() : const HomePage(),
         ),
+      ),
+    );
+  }
+}
+
+/// Android gives a screen without any size for a moment when it makes it again, which some layouts refuse.
+/// The pages keep their state: this always builds the same widgets.
+class _Room extends StatelessWidget {
+  const _Room({required this.child});
+
+  final Widget child;
+
+  static const _least = Size(320, 480);
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context), none = media.size.isEmpty;
+    return OverflowBox(
+      alignment: Alignment.topLeft,
+      minWidth: none ? _least.width : null,
+      maxWidth: none ? _least.width : null,
+      minHeight: none ? _least.height : null,
+      maxHeight: none ? _least.height : null,
+      child: MediaQuery(
+        data: none ? media.copyWith(size: _least) : media,
+        child: child,
       ),
     );
   }

@@ -91,7 +91,10 @@ class _Recent extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.readStudio.openProject(project.path, project.name),
+        onTap: () async {
+          final studio = context.readStudio;
+          if (await mayReplace(context, project)) await studio.openProject(project.path, project.name);
+        },
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

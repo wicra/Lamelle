@@ -39,7 +39,7 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/profiles.cpp`, `src/archive.hpp` | The user's own profiles, and those of the desktop: import and export. Zip archives. |
 | `src/filaments.cpp`, `src/flush.cpp` | The filaments of the plate, and what is purged between two of them. |
 | `src/model.cpp` | Plate: import, move, arrange, orient, repair, undo, 3MF projects. |
-| `src/plates.cpp` | One plate of a project that has several, as `PartPlateList` of the desktop. |
+| `src/plates.cpp` | The plates of a project, as `PartPlateList` of the desktop. One is on the bed, the others wait. |
 | `src/cut.cpp` | Cutting an object: any direction, tenons, pins, clips, dovetail. |
 | `src/ranges.cpp`, `src/ears.cpp` | Settings between two heights of an object. Brim ears. |
 | `src/paint.cpp` | Painting supports, seam, colours and fuzzy skin with the finger. |

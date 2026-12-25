@@ -10,7 +10,7 @@ const modelFormats = 'STL, STEP, 3MF, OBJ, AMF, SVG';
 
 /// What only the user can tell about the files being opened. The home screen asks.
 abstract interface class FileQuestions {
-  /// Null gives up.
+  /// Its index in the file, or -1 for all of them. Null gives up.
   Future<int?> whichPlate(String file, List<FilePlate> plates);
   Future<List<ArchiveFile>?> whichModels(String file, List<ArchiveFile> models);
   Future<bool> replaceProfiles(List<String> names);

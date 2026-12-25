@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import 'logo.dart';
 import 'widgets.dart';
 
 /// Flutter only knows the licences of the Dart packages: adds those of the engine.
@@ -30,9 +31,22 @@ class AboutPage extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Text(appName, style: context.texts.headlineSmall),
-            const Text('Version ${String.fromEnvironment('APP_VERSION', defaultValue: 'de développement')}'),
-            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Logo(size: 64),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(appName, style: context.texts.headlineSmall),
+                      const Text('Version ${String.fromEnvironment('APP_VERSION', defaultValue: 'de développement')}'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             const Text('Découpe vos modèles directement sur le téléphone, sans serveur ni compte.'),
             const SizedBox(height: 20),
             FutureBuilder(

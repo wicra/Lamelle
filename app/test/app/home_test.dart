@@ -75,19 +75,19 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
-  testWidgets('opens the chosen plate of a project of the desktop', (tester) async {
+  testWidgets('opens the plates of a project of the desktop, or only one', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
     phone.device.picked = [(path: '${Directory.current.path}/test/fixtures/three-plates.3mf', name: 'Établi.3mf')];
     Future<void> open() async {
       await tester.tap(find.text('Ouvrir un fichier'));
-      await phone.until(() => find.text('Quel plateau ouvrir ?').evaluate().isNotEmpty);
+      await phone.until(() => find.text('Que faut-il ouvrir ?').evaluate().isNotEmpty);
       await phone.wait();
     }
 
     await open();
     await phone.shoot('63-plates');
-    expect(find.text('Établi.3mf contient 3 plateaux.'), findsOneWidget);
+    expect(find.textContaining('Établi.3mf contient 3 plateaux.'), findsOneWidget);
     // Closed without a choice: nothing happens.
     await tester.binding.handlePopRoute();
     await phone.wait();
@@ -99,9 +99,11 @@ void main() {
     await studio.newProject();
     await phone.wait();
     await open();
-    await phone.tap('Tous les objets sur un seul plateau');
-    expect(studio.scene.objects, hasLength(3));
+    await phone.tap('Ouvrir les 3 plateaux');
+    expect([for (final p in studio.scene.plates) (p.name, p.objects)], [('Socle', 1), ('', 1), ('Écrou & vis', 1)]);
+    expect(studio.scene.plate, 0);
     expect(studio.scene.instances.every((i) => i.inside), true);
+    expect(studio.projectName, 'Établi');
     await phone.stop();
   }, skip: noEngine != false);
 

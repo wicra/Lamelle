@@ -31,6 +31,36 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
+  testWidgets('the screen has no size for a moment, as when Android makes it again', (tester) async {
+    Future<void> lose() async {
+      await tester.binding.setSurfaceSize(Size.zero);
+      tester.view.physicalSize = Size.zero;
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.binding.setSurfaceSize(const Size(400, 860));
+      tester.view.physicalSize = const Size(800, 1720);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    final phone = await Phone.start(tester, folder);
+    await lose();
+    await phone.tap('Centauri 2');
+    await phone.tap('0,4 mm');
+    await phone.tap('Plus tard');
+    await lose();
+    await phone.tap('Formes');
+    await lose();
+    await phone.tap('Cube');
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
+    await phone.tap('Réglages');
+    await lose();
+    expect(find.text('Essentiel'), findsOneWidget); // still open
+    await phone.back();
+    await phone.tap('Découper');
+    await lose();
+    expect(phone.studio.result, isNotNull);
+    await phone.stop();
+  }, skip: noEngine != false);
+
   testWidgets('a file opened with the app before the first choice of a printer waits for it', (tester) async {
     data('app.json').writeAsStringSync('{"broken');
     final cube = (path: '${Directory.current.path}/test/fixtures/cube-30mm.stl', name: 'Boîte.stl');

@@ -60,6 +60,7 @@ jobs:
       - name: Engine
         if: steps.built.outputs.cache-hit != 'true'
         run: |
+          export CCACHE_COMPILERCHECK="string:$NDK_VERSION" # installed anew each time: its dates would make every result useless
           prefix="$(realpath "$WORK/prefix")"
           cmake -S engine -B "$WORK/engine" -G Ninja $TOOLCHAIN -DELEGOO_DIR="$(realpath "$WORK/elegooslicer")" \
                 -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_FIND_ROOT_PATH="$prefix"

@@ -13,6 +13,12 @@
 - Apparence claire, sombre, ou comme le téléphone. Boutons plus grands, noms lus par TalkBack, très grandes polices.
 - L'app dit ce qui ne va pas et propose le remède : ajouter les supports qui manquent, ranger un objet qui dépasse.
 
+**Plusieurs plateaux dans un projet**
+- Autant de plateaux que vous voulez, comme sur PC. Ce qui ne tient pas sur l'un passe sur le suivant, et un objet change de plateau en deux gestes.
+- « Tout découper » les découpe à la suite, et donne le temps et le poids de l'ensemble.
+- Chacun peut avoir son nom, sa surface, son ordre d'impression, le mode vase et l'ordre de ses filaments, ou être verrouillé.
+- À l'ouverture d'un projet du PC : tous ses plateaux, ou un seul.
+
 **Couper en deux, comme sur PC et plus simplement**
 - Dans les trois directions, et inclinée. La coupe se voit pendant qu'on la règle.
 - Les moitiés tiennent ensemble : tenons, chevilles à part, clips ou queue d'aronde. L'app choisit la taille et la place ; un doigt en ajoute ou en enlève.
@@ -22,7 +28,7 @@
 - Changer de profil, de filament ou d'imprimante ne perd plus vos réglages sans le demander : l'app dit lesquels, et propose de les garder.
 
 **Plus complet**
-- Fichiers **STEP** et SVG, archives ZIP. Choix du plateau dans un projet 3MF qui en contient plusieurs. Un fichier est reconnu à son contenu, même si son nom a perdu son extension en route.
+- Fichiers **STEP** et SVG, archives ZIP. Un fichier est reconnu à son contenu, même si son nom a perdu son extension en route.
 - Pause, changement de filament ou G-code à la couche choisie, depuis l'aperçu.
 - Réglages par hauteur : d'autres couches ou un autre remplissage entre deux hauteurs d'un objet.
 - Oreilles de bordure : des disques qui tiennent les angles sur le plateau, au doigt ou à tous les angles.
@@ -36,6 +42,7 @@
 - Découper de nouveau un plateau inchangé donnait un G-code vide.
 - L'aperçu montrait les objets au lieu des couches après une deuxième découpe, et pouvait se fermer sur une erreur.
 - L'app restait bloquée quand Android recréait son écran, par exemple après un changement de fond d'écran.
+- Dans l'aperçu, le curseur des couches n'avait presque plus de place quand le téléphone est tourné sur le côté.
 - Les réglages d'un objet proposaient aussi ceux qui n'ont d'effet que sur tout le plateau, et gardaient grisés ceux de ses propres supports.
 - Changer la couleur d'un filament remettait à zéro les volumes de purge du projet.
 - Retirer un filament au milieu de la liste décalait les couleurs des objets. L'app demande aussi par lequel le remplacer.

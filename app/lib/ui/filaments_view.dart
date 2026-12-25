@@ -99,7 +99,7 @@ class FilamentSheet extends StatelessWidget {
   Future<int?> _instead(BuildContext context) async {
     final studio = context.readStudio, slots = studio.presets.filaments;
     final others = [for (var i = 0; i < slots.length; i++) i]..remove(slot);
-    if (others.length == 1 || !studio.scene.uses(slot + 1)) return others.first;
+    if (others.length == 1 || !studio.scene.filamentsInUse.contains(slot + 1)) return others.first;
     return showDialog<int>(
       context: context,
       builder: (context) => SimpleDialog(

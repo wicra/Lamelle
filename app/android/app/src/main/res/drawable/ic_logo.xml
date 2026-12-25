@@ -1,0 +1,10 @@
+<!-- The S of Strate, laid layer by layer: the one on top is still hot. The first path hides the seams between the others. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F6741F" android:pathData="M46.2,29 H71.5 A6.5,6.5 0 0 1 71.5,42 H46.2 A2.75,2.75 0 0 0 46.2,47.5 H61.8 A15.75,15.75 0 0 1 61.8,79 H36.5 A6.5,6.5 0 0 1 36.5,66 H61.8 A2.75,2.75 0 0 0 61.8,60.5 H46.2 A15.75,15.75 0 0 1 46.2,29 Z" />
+    <path android:fillColor="#FFCB8E" android:pathData="M33.45,35.5 A15.75,15.75 0 0 1 46.2,29 L71.5,29 A6.5,6.5 0 0 1 78,35.5 Z" />
+    <path android:fillColor="#FFAD62" android:pathData="M33.45,35.5 L78,35.5 A6.5,6.5 0 0 1 71.5,42 L46.2,42 A2.75,2.75 0 0 0 43.45,44.75 L30.45,44.75 A15.75,15.75 0 0 1 33.45,35.5 Z" />
+    <path android:fillColor="#FF8F42" android:pathData="M30.45,44.75 L43.45,44.75 A2.75,2.75 0 0 0 46.2,47.5 L61.8,47.5 A15.75,15.75 0 0 1 74.55,54 L33.45,54 A15.75,15.75 0 0 1 30.45,44.75 Z" />
+    <path android:fillColor="#F6741F" android:pathData="M77.55,63.25 L64.55,63.25 A2.75,2.75 0 0 0 61.8,60.5 L46.2,60.5 A15.75,15.75 0 0 1 33.45,54 L74.55,54 A15.75,15.75 0 0 1 77.55,63.25 Z" />
+    <path android:fillColor="#DE5A0E" android:pathData="M74.55,72.5 L30,72.5 A6.5,6.5 0 0 1 36.5,66 L61.8,66 A2.75,2.75 0 0 0 64.55,63.25 L77.55,63.25 A15.75,15.75 0 0 1 74.55,72.5 Z" />
+    <path android:fillColor="#BC4507" android:pathData="M74.55,72.5 A15.75,15.75 0 0 1 61.8,79 L36.5,79 A6.5,6.5 0 0 1 30,72.5 Z" />
+</vector>

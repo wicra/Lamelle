@@ -12,6 +12,7 @@ import 'ears_panel.dart';
 import 'export.dart';
 import 'filaments_view.dart';
 import 'heights_panel.dart';
+import 'plates_sheet.dart';
 import 'widgets.dart';
 
 /// What can be done with the selection. Shown at the bottom of the plate.
@@ -625,6 +626,17 @@ class _MoreActions extends StatelessWidget {
           printable ? 'Ne pas imprimer' : 'Imprimer à nouveau',
           null,
           () => studio.edit('printable', {...studio.target, 'value': !printable}),
+        ),
+        ListTile(
+          leading: const Icon(Icons.filter_none),
+          title: Text(studio.plates.several ? 'Déplacer vers un autre plateau' : 'Déplacer vers un nouveau plateau'),
+          subtitle: const Text('Pour une autre impression du même projet'),
+          onTap: () async {
+            final to = studio.plates.several ? await openSheet<int>(context, const PlateDestination(), height: .8) : -1;
+            if (to == null || !context.mounted) return;
+            Navigator.pop(context);
+            await studio.plates.moveSelection(to < 0 ? null : to);
+          },
         ),
         const SectionTitle('Impression'),
         action(Icons.auto_awesome_outlined, 'Orienter automatiquement', 'Le moins de supports et le plus d’appui', () => studio.edit('orient', studio.target)),

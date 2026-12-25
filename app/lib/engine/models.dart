@@ -211,6 +211,7 @@ class ConfigValues {
       saved = j['saved'] as Json,
       overridden = {...(j['overridden'] as List).cast<String>()},
       disabled = {...(j['disabled'] as List).cast<String>()},
+      own = {...(j['own'] as List? ?? const []).cast<String>()},
       hidden = {...(j['hidden'] as List).cast<String>()},
       preset = j['preset'] as String,
       system = j['system'] == true;
@@ -221,6 +222,9 @@ class ConfigValues {
   /// Value in the saved preset of what was modified since.
   final Json saved;
   final Set<String> overridden, disabled, hidden;
+
+  /// Those that only the plate shown has like this.
+  final Set<String> own;
   final String preset;
   final bool system;
 
@@ -335,32 +339,93 @@ class ArchiveFile {
   final bool model;
 }
 
+/// The filaments of some layers, from the first printed to the last. Everything counts from 1.
+typedef LayerOrder = ({int from, int to, List<int> order});
+
+/// One of the plates of the project.
+class PlateInfo {
+  PlateInfo(Json j)
+    : id = j['id'] as int,
+      name = j['name'] as String,
+      objects = j['objects'] as int,
+      locked = j['locked'] == true,
+      config = j['config'] as Json,
+      sliced = switch (j['result']) {
+        final Json r => (fresh: r['fresh'] == true, time: Duration(seconds: _double(r['time']).round()), grams: _double(r['grams'])),
+        _ => null,
+      };
+
+  /// Stays the same when the plates change places.
+  final int id;
+
+  /// Given by the user, or nothing.
+  final String name;
+
+  /// How many, copies included.
+  final int objects;
+
+  /// Its objects stay where they are when the others are arranged.
+  final bool locked;
+
+  /// The settings it does not share with the others.
+  final Json config;
+
+  /// Its last slicing. Not fresh: something changed since.
+  final ({bool fresh, Duration time, double grams})? sliced;
+
+  bool get isEmpty => objects == 0;
+  List<int> get firstLayerOrder => (config['first_layer_print_sequence'] as List? ?? const []).cast();
+  List<LayerOrder> get otherLayersOrder => [
+    for (final o in config['other_layers_print_sequence'] as List? ?? const [])
+      (from: o['from'] as int, to: o['to'] as int, order: (o['order'] as List).cast()),
+  ];
+}
+
+/// The plate on the screen, and what is known of the others.
 class Scene {
   Scene(Json j)
     : objects = _list(j['objects'], SceneObject.new),
+      plate = j['plate'] as int,
+      plates = _list(j['plates'], PlateInfo.new),
       undo = j['undo'] as String?,
       redo = j['redo'] as String?,
       tower = j['tower'] != null,
       layerCodes = _list(j['layerCodes'], LayerCode.new),
-      usedFilaments = (j['usedFilaments'] as List? ?? const []).cast(),
+      usedFilaments = (j['usedFilaments'] as List).cast(),
+      filamentsInUse = (j['filamentsInUse'] as List).cast(),
       calibration = j['calibration'] as Json?;
-  const Scene.empty() : objects = const [], undo = null, redo = null, tower = false, layerCodes = const [], usedFilaments = const [], calibration = null;
+  const Scene.empty()
+    : objects = const [],
+      plate = 0,
+      plates = const [],
+      undo = null,
+      redo = null,
+      tower = false,
+      layerCodes = const [],
+      usedFilaments = const [],
+      filamentsInUse = const [],
+      calibration = null;
 
   final List<SceneObject> objects;
+
+  /// Every plate, and which one is shown.
+  final List<PlateInfo> plates;
+  final int plate;
+  PlateInfo? get shown => plates.elementAtOrNull(plate);
+
   final String? undo, redo;
   final bool tower;
   final List<LayerCode> layerCodes;
 
-  /// Numbers, from 1, of the filaments of the objects.
-  final List<int> usedFilaments;
+  /// Numbers, from 1, of the filaments this plate is printed with, and of those any object of the project has.
+  final List<int> usedFilaments, filamentsInUse;
 
   /// What the test print on the plate is for, see calibration.dart.
   final Json? calibration;
 
-  /// Whether an object, or a part of one, has this filament.
-  bool uses(int filament) => usedFilaments.contains(filament) || objects.any((o) => o.extruder == filament || o.volumes.any((v) => v.extruder == filament));
-
+  /// Nothing on this plate, or on any.
   bool get isEmpty => objects.isEmpty;
+  bool get isBlank => plates.every((p) => p.isEmpty);
   Iterable<SceneInstance> get instances => objects.expand((o) => o.instances);
   SceneObject? objectOf(int instance) => objects.where((o) => o.instances.any((i) => i.id == instance)).firstOrNull;
   SceneInstance? instance(int id) => instances.where((i) => i.id == id).firstOrNull;
