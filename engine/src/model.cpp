@@ -996,7 +996,7 @@ Engine::Method Engine::edit(const char *name, std::function<void(const json &)> 
         try {
             action(args);
             // Many calculations go through every millimetre: they would never end. A file may bring something larger, to be made smaller.
-            if (const double is = extent(); is > LARGEST && is > was * 1.01) throw UserError("too-large");
+            if (const double is = extent(); is > LARGEST && is > was * 1.01) throw UserError("ten-metres");
         } catch (...) {
             restore(before);
             throw;

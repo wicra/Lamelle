@@ -324,7 +324,7 @@ void Engine::register_paint()
         s.height         = std::clamp(a.value("height", s.height), 0.05f, 50.f);
         s.angle          = std::clamp(a.value("angle", s.angle), 0.f, 90.f);
         s.overhangs_only = a.value("overhangsOnly", s.overhangs_only);
-        if (a.contains("state")) s.state = EnforcerBlockerType(std::clamp(a["state"].get<int>(), 0, int(EnforcerBlockerType::ExtruderMax)));
+        if (a.contains("state")) s.state = EnforcerBlockerType(std::clamp(a["state"].get<int>(), 0, m_painter->kind == PaintKind::Color ? int(m_presets->filament_presets.size()) : int(EnforcerBlockerType::BLOCKER)));
         return json(true);
     };
     auto change = [this, state](const std::function<void(Painter &)> &action) {

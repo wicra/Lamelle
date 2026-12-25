@@ -130,7 +130,7 @@ class Studio extends ChangeNotifier {
     'no-overlap': 'Ces deux formes ne se touchent pas.',
     'nothing-left': 'Il ne resterait rien : la seconde forme recouvre toute la première.',
     'too-many-triangles': 'Le résultat aurait trop de triangles. Allégez d’abord la forme.',
-    'too-large': 'La pièce ferait plus de 10 m : l’app ne sait pas travailler sur une telle taille.',
+    'ten-metres': 'La pièce ferait plus de 10 m : l’app ne sait pas travailler sur une telle taille.',
     'paint-too-large': 'Cette pièce est trop grande pour être peinte. Réduisez-la d’abord avec « Échelle ».',
     'repair-first': 'Cette forme a des trous. Réparez-la d’abord.',
     'empty-drawing': 'Ce dessin est vide : il ne contient ni forme remplie ni trait.',

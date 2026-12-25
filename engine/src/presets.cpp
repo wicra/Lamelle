@@ -49,6 +49,12 @@ void assign_option(DynamicPrintConfig &config, const std::string &key, const jso
     bool                          ok = true;
     auto text = [](const json &v) { return v.is_string() ? v.get<std::string>() : v.is_boolean() ? (v.get<bool>() ? "1" : "0") : v.dump(); };
 
+    // Read as 0 by the core.
+    static const std::set<ConfigOptionType> numbers = {coFloat, coInt, coPercent, coFloatOrPercent, coBool};
+    const auto nothing = [](const json &v) { return v.is_string() && v.get_ref<const std::string &>().empty(); };
+    if (numbers.count(ConfigOptionType(updated->type() & ~coVectorType)) > 0 &&
+        (value.is_array() ? value.empty() || std::any_of(value.begin(), value.end(), nothing) : nothing(value)))
+        throw UserError(tr("Invalid value"));
     if (updated->type() == coString)
         static_cast<ConfigOptionString &>(*updated).value = text(value);
     else if (updated->type() == coStrings) {
@@ -72,10 +78,15 @@ void assign_option(DynamicPrintConfig &config, const std::string &key, const jso
             values[index] = text(value);
         ok = updated->deserialize(boost::algorithm::join(values, ","));
     }
+    const ConfigOptionDef *def   = config.def()->get(key);
+    const auto             empty = [](const ConfigOption *o) { return o != nullptr && o->is_vector() && static_cast<const ConfigOptionVectorBase *>(o)->empty(); };
+    // One value for each filament or extruder: without any, nothing can be calculated any more.
+    if (ok && def != nullptr && empty(updated.get()) && !empty(def->default_value.get())) ok = false;
+    if (ok && key == "printable_area") ok = std::abs(Polygon::new_scale(static_cast<const ConfigOptionPoints &>(*updated).values).area()) > scaled(1.) * double(scaled(1.));
     if (!ok) throw UserError(tr("Invalid value") + ": " + text(value));
 
     // Same limits as the desktop fields.
-    if (const ConfigOptionDef *def = config.def()->get(key)) {
+    if (def != nullptr) {
         auto check = [&](double v) {
             if (v < def->min || v > def->max) throw UserError(tr("Value is out of range.") + " (" + tr(def->label) + ")");
         };
@@ -314,8 +325,15 @@ json Engine::set_options(const json &args)
         put();
         for (const auto &[key, value] : args["values"].items()) shown().config.erase(key); // the plate shown follows, like the others
     } else
-        keep_flush(put);
-    if (type == "printer") after_printer_change();
+        try {
+            keep_flush(put);
+            if (type == "printer") after_printer_change();
+        } catch (...) { // values that do not go together: those of before are still right
+            config = before;
+            put();
+            if (type == "printer") after_printer_change();
+            throw;
+        }
     return {{"messages", dialogs.messages}, {"changed", changed}};
 }
 

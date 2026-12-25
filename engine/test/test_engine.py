@@ -72,6 +72,23 @@ class Presets(unittest.TestCase):
     def setUp(self):
         reset()
 
+    def test_nothing_is_not_a_value(self):
+        """An empty field for each filament or extruder used to make everything after it fail."""
+        reset()
+        for type, key in (("filament", "temperature_vitrification"), ("filament", "nozzle_temperature"), ("printer", "retraction_length"), ("printer", "printable_area")):
+            before = engine("config", type=type)["values"]
+            for nothing in ("", []):
+                with self.subTest(key=key, nothing=nothing), self.assertRaises(EngineError):
+                    engine("config.set", type=type, values={key: nothing})
+                self.assertEqual(engine("config", type=type)["values"], before)
+        for flat in ("0x0", "0x0,100x0", "0x0,100x0,200x0"):
+            with self.assertRaises(EngineError):
+                engine("config.set", type="printer", values={"printable_area": flat})
+        engine("shape.add", shape="cube", size=20)
+        self.assertGreater(engine("slice")["time"], 0)
+        engine("config.set", type="filament", values={"compatible_prints": []})  # there may be none of these
+        engine("preset.discard", type="filament")
+
     def test_printers(self):
         printers = {p["name"]: p for p in engine("printers")}
         self.assertIn("Elegoo Centauri 2", printers)
@@ -514,7 +531,7 @@ class Plate(unittest.TestCase):
         before = engine("scene")["objects"]
         for method, arguments in (("units", {"objects": [cube["id"]], "unit": "meter"}), ("scale", {"instances": [cube["instances"][0]["id"]], "by": [1, 1, 900]}),
                                   ("shape.add", {"object": cube["id"], "shape": "cube", "size": [10, 1e6, 10]}), ("shape.add", {"shape": "cube", "size": 1e6})):
-            with self.subTest(method=method), self.assertRaisesRegex(EngineError, "too-large|Invalid value"):
+            with self.subTest(method=method), self.assertRaisesRegex(EngineError, "ten-metres|Invalid value"):
                 engine(method, **arguments)
             self.assertEqual(engine("scene")["objects"], before)
         reset()

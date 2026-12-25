@@ -114,8 +114,9 @@ class Monkey:
         before = self.plain(self.call("scene"))
         try:
             self.call(method, **arguments)
-        except EngineError:
-            if method not in NO_STEP and self.plain(self.call("scene")) != before: self.report("was refused, but changed something", method, arguments)
+        except EngineError as error:
+            if method not in NO_STEP and (now := self.plain(self.call("scene"))) != before:
+                self.report(f"was refused (« {error} »), but changed something: {self.difference(before, now)}", method, arguments)
             return
         after = self.plain(self.call("scene"))
         if method not in NO_STEP and not self.painting and after != before and self.random.random() < 0.3:
