@@ -80,7 +80,11 @@ void Engine::remove_filament(size_t slot, size_t instead)
         if (i != slot) slots.push_back({{"preset", m_presets->filament_presets[i]}, {"color", colors.at(i)}});
 
     const Renumbering next{int(slot) + 1, int(instead > slot ? instead : instead + 1), int(count) - 1};
-    next.follow(m_model);
+    each_plate([&](Model &model) {
+        next.follow(model);
+        return true;
+    });
+    for (Plate &plate : m_plates) follow_filaments(plate.config, int(count) - 1, int(slot) + 1);
     DynamicPrintConfig &print = m_presets->prints.get_edited_preset().config;
     for (const char *key : ROLES)
         if (auto *option = print.option<ConfigOptionInt>(key); option != nullptr && option->value > 0) option->value = next(option->value);
@@ -91,24 +95,32 @@ void Engine::remove_filament(size_t slot, size_t instead)
 void Engine::limit_filaments()
 {
     const int count = int(m_presets->filament_presets.size());
-    for (ModelObject *object : m_model.objects) {
-        auto limit = [count](ModelConfig &config, const char *key, int instead) {
-            if (const ConfigOption *option = config.option(key); option != nullptr && option->getInt() > count) config.set(key, instead);
+    each_plate([count](Model &model) {
+        bool changed = false;
+        auto limit   = [&](ModelConfig &config, const char *key, int instead) {
+            if (const ConfigOption *option = config.option(key); option == nullptr || option->getInt() <= count) return;
+            config.set(key, instead);
+            changed = true;
         };
         auto limit_all = [&](ModelConfig &config, int own) {
             limit(config, "extruder", own);
             for (const char *key : ROLES) limit(config, key, 0);
         };
-        limit_all(object->config, 1);
-        for (auto &[range, config] : object->layer_config_ranges) limit_all(config, 0);
-        for (ModelVolume *volume : object->volumes) {
-            limit_all(volume->config, 0);
-            if (!volume->is_mm_painted()) continue;
-            const std::vector<int> used = volume->get_extruders();
-            if (std::any_of(used.begin(), used.end(), [count](int filament) { return filament > count; }))
+        for (ModelObject *object : model.objects) {
+            limit_all(object->config, 1);
+            for (auto &[range, config] : object->layer_config_ranges) limit_all(config, 0);
+            for (ModelVolume *volume : object->volumes) {
+                limit_all(volume->config, 0);
+                if (!volume->is_mm_painted()) continue;
+                const std::vector<int> used = volume->get_extruders();
+                if (std::none_of(used.begin(), used.end(), [count](int filament) { return filament > count; })) continue;
                 volume->mmu_segmentation_facets.set_enforcer_block_type_limit(*volume, EnforcerBlockerType(count));
+                changed = true;
+            }
         }
-    }
+        return changed;
+    });
+    for (Plate &plate : m_plates) follow_filaments(plate.config, count);
 }
 
 FilamentSlots Engine::filament_slots() const { return {m_presets->printers.get_selected_preset_name(), m_presets->filament_presets, m_presets->project_config}; }

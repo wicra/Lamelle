@@ -48,13 +48,17 @@ bool write_png(const ThumbnailData &image, const std::string &path)
 void Engine::register_preview()
 {
     m_methods["preview.show"] = [this](const json &a) {
-        view.show_preview(a.at("on"));
-        return json(true);
+        const bool on = a.at("on") && result_of(m_plate) != nullptr;
+        if (on) show_layers();
+        view.show_preview(on);
+        return json(on);
     };
     m_methods["preview.info"] = [this](const json &) {
-        if (!m_result) return json(nullptr);
+        const std::shared_ptr<SliceResult> result = result_of(m_plate);
+        if (!result) return json(nullptr);
+        show_layers();
         const View::PreviewInfo info  = view.preview_info();
-        const auto             &used  = m_result->gcode.print_statistics.used_filaments_per_role;
+        const auto             &used  = result->gcode.print_statistics.used_filaments_per_role;
         json                    roles = json::array(), options = json::array();
         for (size_t i = 0; i < info.roles.size(); ++i) {
             const auto   role = static_cast<libvgcode::EGCodeExtrusionRole>(info.roles[i]);
@@ -73,7 +77,7 @@ void Engine::register_preview()
             {EViewType::FanSpeed, "Fan Speed"}, {EViewType::Temperature, "Temperature"}, {EViewType::Acceleration, "Acceleration"}, {EViewType::PressureAdvance, "Pressure Advance"}};
         for (const auto &[type, label] : known) modes.push_back({{"id", int(type)}, {"name", tr(label)}});
         return json({{"layers", info.layer_z}, {"layerTimes", info.layer_times}, {"roles", roles}, {"options", options}, {"modes", modes},
-                     {"travelTime", info.travel_time}, {"time", info.total_time}, {"colors", m_result->colors}});
+                     {"travelTime", info.travel_time}, {"time", info.total_time}, {"colors", result->colors}});
     };
     m_methods["preview.mode"] = [this](const json &a) {
         json legend = json::array();
@@ -93,15 +97,16 @@ void Engine::register_preview()
     };
     // {line, count} -> lines of the G-code file, numbered from 1
     m_methods["preview.gcode"] = [this](const json &a) {
-        if (!m_result) throw UserError(tr("Please slice the plate first."));
-        const auto  &ends  = m_result->gcode.lines_ends;
+        show_layers();
+        const std::shared_ptr<SliceResult> result = result_shown();
+        const auto  &ends  = result->gcode.lines_ends;
         const size_t first = std::min<size_t>(std::max<int64_t>(a.value("line", int64_t(1)), 1), ends.size());
         const size_t last  = std::min(ends.size(), first + size_t(std::clamp(a.value("count", 50), 1, 2000)) - 1);
         json         lines = json::array();
         if (ends.empty()) return json({{"total", 0}, {"first", 0}, {"lines", lines}});
         const size_t begin = first < 2 ? 0 : ends[first - 2];
         std::string  text(ends[last - 1] - begin, 0);
-        boost::nowide::ifstream file(m_result->gcode_path, std::ios::binary);
+        boost::nowide::ifstream file(result->gcode_path, std::ios::binary);
         file.seekg(std::streamoff(begin));
         file.read(text.data(), std::streamsize(text.size()));
         size_t from = 0;

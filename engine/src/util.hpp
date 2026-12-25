@@ -14,8 +14,11 @@ std::string             checked_name(std::string name); // for a file
 // preview.cpp
 bool                    write_png(const ThumbnailData &image, const std::string &path);
 // plates.cpp
+constexpr char          BESIDE_KEY[] = "StratePlates"; // in a project: [object, copy, plate] of what lies beside its plate
 json                    file_plates(const std::string &path, const std::string &folder);
-void                    keep_plate(Model &model, const PlateDataPtrs &plates, const DynamicPrintConfig &config, int index);
+std::vector<Model>      split_plates(const Model &model, const PlateDataPtrs &plates, const DynamicPrintConfig &config);
+DynamicPrintConfig      plate_settings(const PlateData &plate);
+bool                    of_plate(const std::string &key);
 inline json             to_json(const Vec3d &v) { return {v.x(), v.y(), v.z()}; }
 inline Vec3d            to_vec3(const json &v) { return {v.at(0).get<double>(), v.at(1).get<double>(), v.at(2).get<double>()}; }
 inline double           degrees(double r) { return r * 180. / PI; }

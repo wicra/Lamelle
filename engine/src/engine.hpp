@@ -47,23 +47,59 @@ struct FilamentSlots
     DynamicPrintConfig       project;
 };
 
+/// One of the plates of the project. The objects of the one shown are in Engine::m_model.
+struct Plate
+{
+    size_t                       id       = 0;
+    size_t                       revision = 0;     // another one each time that something changes on it
+    std::string                  name;
+    bool                         locked   = false; // spreading the objects over the plates leaves this one alone
+    DynamicPrintConfig           config;           // what only this plate changes, see PLATE_KEYS in plates.cpp
+    Vec2d                        tower    = Vec2d(165., 250.); // where the desktop first puts it, before it is brought back inside
+    std::shared_ptr<const Model> model;            // null for the one shown
+};
+
+/// The project before an edit.
 struct Snapshot
 {
     std::string                  name;
     Model                        model;
+    std::vector<Plate>           plates;
+    size_t                       plate = 0;
     std::optional<PrintSettings> settings; // for the edits that also change them
     std::optional<FilamentSlots> filaments;
 };
 
-/// What an edit changes besides the plate.
-enum Also : unsigned { ALSO_NOTHING = 0, ALSO_PRINT = 1, ALSO_FILAMENTS = 2 };
+/// What an edit changes besides the objects of the plate shown. ONLY_PLATES: the plates themselves, and not these objects.
+enum Also : unsigned { ALSO_NOTHING = 0, ALSO_PRINT = 1, ALSO_FILAMENTS = 2, ONLY_PLATES = 4 };
 
+/// The G-code of a plate. Its file lasts as long.
 struct SliceResult
 {
+    SliceResult() = default;
+    ~SliceResult();
+    SliceResult(const SliceResult &)            = delete;
+    SliceResult &operator=(const SliceResult &) = delete;
+
     GCodeProcessorResult     gcode;
     std::string              gcode_path;
     json                     summary;
     std::vector<std::string> colors;
+    size_t                   revision = 0, settings = 0; // of the plate, and of all the settings, when it was sliced
+};
+
+/// Several plates of the desktop are side by side, in rows. The first one is where the plate shown is here.
+struct PlateGrid
+{
+    PlateGrid(const BoundingBoxf &bed, int count);
+    Vec3d origin(int plate) const;
+    // For something at this point of the plate. What lies beside it would be on its neighbour: it goes beside all of them.
+    Vec3d origin(int plate, const Vec3d &point) const;
+    int   plate_at(const Vec3d &point) const; // -1: beside all of them
+
+    BoundingBoxf bed;
+    Vec2d        stride;
+    int          count, across, down;
 };
 
 class Engine
@@ -89,6 +125,7 @@ private:
     void                          register_filaments();
     void                          register_flush();
     void                          register_model();
+    void                          register_plates();
     void                          register_cut();
     void                          register_ranges();
     void                          register_ears();
@@ -110,7 +147,10 @@ private:
     void              select_printer(const std::string &name);
     void              change_printer(const std::string &name);
     void              after_printer_change();
+    // Every setting for the plate shown.
     DynamicPrintConfig full_config() const;
+    // The print settings of the plate shown: some may be its own.
+    DynamicPrintConfig plate_config() const;
     // the filaments of the plate (filaments.cpp)
     void                set_filaments(const json &slots);
     void                change_filaments(const json &slots);
@@ -140,7 +180,7 @@ private:
     // Runs an edit, records it for undo, refreshes the view and answers with the new scene.
     Method         edit(const char *name, std::function<void(const json &)> action, unsigned also = ALSO_NOTHING);
     json           scene();
-    std::vector<SceneVolume> scene_volumes() const;
+    std::vector<SceneVolume> scene_volumes(const Model &model) const;
     std::vector<ColorRGBA>   palette() const;
     void           sync_view();
     Snapshot       snapshot(const std::string &name, unsigned also = ALSO_NOTHING) const;
@@ -154,20 +194,66 @@ private:
     ModelVolume   *volume_by_id(size_t id);
     std::vector<ModelInstance *> instances_of(const json &args);
     std::vector<ModelObject *>   objects_of(const json &args);
-    // plate: which one of the file, or -1 for all of them.
-    json           add_file(const std::string &path, const std::string &name, bool use_settings, int plate);
+    // {path, name, settings: take those of the file, plate: which one of the file (-1: all), restore: the project of the last time}
+    json           add_file(const json &args);
     void           set_layer_code(const json &args);
     void           place_new(const std::vector<ModelObject *> &objects);
     // Moves these to the free places nearest to the middle of the plate. Everything else stays where it is.
-    void           place(const std::vector<ModelInstance *> &moving);
-    void           arrange(bool rotate, double distance);
+    // Answers with those that have no room.
+    std::vector<ModelInstance *> place(const std::vector<ModelInstance *> &moving);
+    // The same, for what is new on the plate: the rest goes on a new one, which is shown if nothing could stay here.
+    void                         make_room(const std::vector<ModelInstance *> &moving);
+    // Arranges the plate shown. Answers with those that need another plate. What fits on none is put aside.
+    std::vector<ModelInstance *> arrange(bool rotate, double distance);
+    // The same, and the rest goes on the next plates: those given first, which are empty, then new ones.
+    void           arrange_on(std::vector<size_t> plates, bool rotate, double distance);
     arrangement::ArrangePolygons reserved(const DynamicPrintConfig &config);
     void           put_aside(const std::vector<ModelInstance *> &instances);
-    void           update_volume_states();
+    void           update_volume_states(bool everywhere = false);
     json           object_config_state(ModelConfig &config);
     ModelConfig   &config_target(const json &args);
     void           set_own_option(ModelConfig &target, const std::string &key, const json &value);
     void           save_project(const std::string &path);
+
+    // ---- plates (plates.cpp)
+    Plate                     &shown() { return m_plates[m_plate]; }
+    const Plate               &shown() const { return m_plates[m_plate]; }
+    const Model               &model_of(size_t plate) const { return plate == m_plate ? m_model : *m_plates[plate].model; }
+    // Something changed on it: what was sliced is of the past.
+    void                       touch(Plate &plate) { plate.revision = ++m_revisions; }
+    size_t                     plate_index(size_t id) const;
+    size_t                     plate_of(const json &args) const; // {plate: index}, the one shown when absent
+    void                       show_plate(size_t plate);
+    // An empty one, at this place among the others.
+    void                       add_plate(size_t at);
+    void                       delete_plate(size_t plate);
+    void                       duplicate_plate(size_t plate);
+    void                       start_over(); // with a single empty plate
+    bool                       empty_project() const;
+    // Changes the objects of every plate. The action tells whether it did something.
+    void                       each_plate(const std::function<bool(Model &)> &action);
+    void                       set_plate_option(size_t plate, const std::string &key, const json &value);
+    // Filaments are named by their number: gone is the one taken away, or 0 when only their count changed.
+    void                       follow_filaments(DynamicPrintConfig &plate, int count, int gone = 0) const;
+    // Gives objects new on the plate shown what its own settings ask of them.
+    void                       follow_plate(const std::vector<ModelObject *> &objects);
+    // Takes copies away from the plate shown, with what they are made of.
+    Model                      take_away(const std::vector<ModelInstance *> &instances);
+    // Puts objects on the plate shown, as they are.
+    std::vector<ModelObject *> bring(Model from);
+    void                       spill(const std::vector<ModelInstance *> &instances, std::vector<size_t> plates, bool rotate, double distance);
+    void                       move_to_plate(const std::vector<ModelInstance *> &instances, std::optional<size_t> plate);
+    void                       arrange_all(bool rotate, double distance);
+    json                       plates_state() const;
+    json                       plate_pictures(const std::string &folder);
+    struct Picture
+    {
+        size_t                 revision = 0; // of the plate
+        std::vector<ColorRGBA> palette;
+        ThumbnailData          image;
+        std::string            path; // once written for the app
+    };
+    Picture                   &picture_of(size_t plate);
 
     // ---- settings between two heights (ranges.cpp)
     ModelConfig &range_config(const json &args);
@@ -216,6 +302,16 @@ private:
     };
     json slice();
     static json summarize(const SliceResult &result, json warnings);
+    // Everything the G-code depends on, besides what is on the plate.
+    std::string                  settings_text() const;
+    size_t                       settings_stamp(size_t plate, const std::string &common) const;
+    std::shared_ptr<SliceResult> result_of(size_t plate) const; // null when it was never sliced
+    std::shared_ptr<SliceResult> result_shown() const;          // refused when it was never sliced
+    // The summary for the app, null when it was never sliced.
+    json                         result_state(size_t plate) const;
+    void                         forget_results(); // of the plates that are gone
+    void                         keep_layers(const std::shared_ptr<SliceResult> &result); // gives them to the view, in place of the others
+    void                         show_layers(); // of the plate shown, read again from its file when the view has others
 
     // ---- the best way to print an object (advisor.cpp)
     json postures(const json &args);
@@ -231,8 +327,11 @@ private:
     };
     std::vector<Calibration> m_calibrations; // several, for undo
     void         start_calibration(const json &args);
-    void         adopt_calibration(const std::string &text, const std::vector<ModelObject *> &objects);
-    const json  *calibration() const; // of the objects on the plate, or null
+    // text: what a project says of the test on one of its plates.
+    void         adopt_calibration(const std::string &text, int plate, const std::vector<ModelObject *> &objects);
+    void         follow_calibration(const ModelObject &object, const ModelObject &copy);
+    const json  *calibration(const Model &model) const; // of the objects on a plate, or null
+    const json  *calibration() const { return calibration(m_model); }
     Calib_Params calibration_params(const DynamicPrintConfig &config) const;
 
     // ---- prime tower (tower.cpp)
@@ -241,7 +340,7 @@ private:
         bool   visible = false;
         double x = 0, y = 0, width = 0, depth = 0, height = 0, brim = 0, rotation = 0;
     };
-    std::vector<int> used_filaments(bool with_layer_codes = true);
+    std::vector<int> used_filaments(const Model &model, bool with_layer_codes = true) const;
     Tower            prime_tower();
     void             place_tower_inside();
 
@@ -254,14 +353,21 @@ private:
 
     AppConfig                     m_app_config;
     std::unique_ptr<PresetBundle> m_presets;
-    Model                         m_model;
+    Model                         m_model; // of the plate shown
+    std::vector<Plate>            m_plates;
+    size_t                        m_plate = 0, m_revisions = 0, m_plate_ids = 0;
     bool m_printer_chosen = false;
     BuildVolume                   m_volume;
     std::vector<Snapshot>         m_undo, m_redo;
     std::string                   m_note; // something to tell the user after a successful edit
 
     std::unique_ptr<Print>        m_print;
-    std::shared_ptr<SliceResult>  m_result;
+    std::map<size_t, std::shared_ptr<SliceResult>> m_results; // of each plate, by its id
+    std::weak_ptr<SliceResult>    m_layers;  // the one the view has the layers of
+    std::weak_ptr<SliceResult>    m_printed; // the one the print engine made last
+    size_t                        m_slices = 0;
+    std::map<size_t, Picture>     m_pictures; // of each plate, by its id
+    size_t                        m_pictures_made = 0;
     Print                        *m_running = nullptr; // the one at work, under m_status_mutex
     std::atomic<bool>             m_slicing{false};
     std::atomic<int>              m_percent{-1};

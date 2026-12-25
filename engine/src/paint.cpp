@@ -263,7 +263,10 @@ void Engine::end_paint(bool keep)
             for (ModelVolume *volume : object->volumes)
                 if (const auto part = painter->parts.find(volume->id().id); part != painter->parts.end())
                     changed |= annotation(*volume, painter->kind).set(*part->second.selector);
-        if (changed) remember(std::move(before));
+        if (changed) {
+            touch(shown());
+            remember(std::move(before));
+        }
     }
     painter.reset();
     view.set_paint(PaintKind::None, 0.f);

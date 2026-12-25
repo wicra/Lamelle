@@ -21,7 +21,7 @@ namespace fs = boost::filesystem;
 
 namespace sc {
 namespace {
-constexpr size_t MAX_UNDO        = 30;
+constexpr size_t MAX_UNDO          = 30;
 constexpr char   CALIBRATION_KEY[] = "StrateCalibration";
 
 const char *volume_type(ModelVolumeType type)
@@ -125,9 +125,14 @@ std::vector<ModelObject *> Engine::objects_of(const json &args)
 
 // ---- State -------------------------------------------------------------------------------------
 
-void Engine::update_volume_states()
+void Engine::update_volume_states(bool everywhere)
 {
-    if (m_volume.valid()) m_model.update_print_volume_state(m_volume);
+    if (!m_volume.valid()) return;
+    m_model.update_print_volume_state(m_volume);
+    if (!everywhere) return;
+    // Shared with what can be undone, but this only depends on the printer.
+    for (Plate &plate : m_plates)
+        if (plate.model) std::const_pointer_cast<Model>(plate.model)->update_print_volume_state(m_volume);
 }
 
 json Engine::object_config_state(ModelConfig &config)
@@ -191,11 +196,21 @@ json Engine::scene()
     json        tower_state;
     if (tower.visible)
         tower_state = {{"x", tower.x}, {"y", tower.y}, {"width", tower.width}, {"depth", tower.depth}, {"rotation", tower.rotation}};
+    std::set<int> in_use; // on any plate, printed or not
+    for (size_t i = 0; i < m_plates.size(); ++i) {
+        const std::vector<int> printed = used_filaments(model_of(i), false);
+        in_use.insert(printed.begin(), printed.end());
+        for (const ModelObject *object : model_of(i).objects)
+            for (const ModelVolume *volume : object->volumes) in_use.insert(std::max(1, volume->extruder_id()));
+    }
     return {{"objects", objects},
+            {"plate", m_plate},
+            {"plates", plates_state()},
             {"tower", tower_state},
             {"calibration", calibration() == nullptr ? json(nullptr) : *calibration()},
             {"layerCodes", layer_codes(m_model)},
-            {"usedFilaments", used_filaments(false)},
+            {"usedFilaments", used_filaments(m_model, false)},
+            {"filamentsInUse", in_use},
             {"undo", m_undo.empty() ? json(nullptr) : json(m_undo.back().name)},
             {"redo", m_redo.empty() ? json(nullptr) : json(m_redo.back().name)}};
 }
@@ -211,10 +226,10 @@ std::vector<ColorRGBA> Engine::palette() const
     return colors;
 }
 
-std::vector<SceneVolume> Engine::scene_volumes() const
+std::vector<SceneVolume> Engine::scene_volumes(const Model &model) const
 {
     std::vector<SceneVolume> volumes;
-    for (const ModelObject *object : m_model.objects)
+    for (const ModelObject *object : model.objects)
         for (const ModelInstance *instance : object->instances)
             for (const ModelVolume *volume : object->volumes) {
                 SceneVolume item;
@@ -240,7 +255,7 @@ std::vector<SceneVolume> Engine::scene_volumes() const
 
 void Engine::sync_view()
 {
-    view.set_scene(scene_volumes(), palette());
+    view.set_scene(scene_volumes(m_model), palette());
 
     place_tower_inside();
     const Tower tower = prime_tower();
@@ -284,7 +299,7 @@ void Engine::remember(Snapshot before)
 
 Snapshot Engine::snapshot(const std::string &name, unsigned also) const
 {
-    Snapshot now{name, m_model, std::nullopt, std::nullopt};
+    Snapshot now{name, m_model, m_plates, m_plate, std::nullopt, std::nullopt};
     if ((also & ALSO_PRINT) != 0) now.settings = print_settings();
     if ((also & ALSO_FILAMENTS) != 0) now.filaments = filament_slots();
     return now;
@@ -292,7 +307,9 @@ Snapshot Engine::snapshot(const std::string &name, unsigned also) const
 
 void Engine::restore(const Snapshot &snapshot)
 {
-    m_model = snapshot.model;
+    m_model  = snapshot.model;
+    m_plates = snapshot.plates;
+    m_plate  = snapshot.plate;
     if (snapshot.filaments) set_filament_slots(*snapshot.filaments);
     if (snapshot.settings) set_print_settings(*snapshot.settings);
     limit_filaments();
@@ -305,8 +322,13 @@ json Engine::step(std::vector<Snapshot> &from, std::vector<Snapshot> &to)
         const Snapshot next = std::move(from.back());
         from.pop_back();
         also = (next.settings ? ALSO_PRINT : 0u) | (next.filaments ? ALSO_FILAMENTS : 0u);
+        // The way back also shows where it happened.
+        const bool known = std::any_of(next.plates.begin(), next.plates.end(), [this](const Plate &plate) { return plate.id == shown().id; });
+        for (size_t i = 0; known && i < m_plates.size(); ++i)
+            if (m_plates[i].id == next.plates[next.plate].id) show_plate(i);
         to.push_back(snapshot(next.name, also));
         restore(next);
+        forget_results();
         sync_view();
     }
     json result = scene();
@@ -419,31 +441,33 @@ void Engine::put_aside(const std::vector<ModelInstance *> &instances)
     if (!instances.empty()) m_note = tr("Arranging is done but there are unpacked items. Reduce spacing and try again.");
 }
 
-void Engine::place(const std::vector<ModelInstance *> &moving)
+std::vector<ModelInstance *> Engine::place(const std::vector<ModelInstance *> &moving)
 {
+    place_tower_inside();
     const DynamicPrintConfig config = full_config();
     auto                     shape  = [&](ModelInstance *instance) {
         Polygon outline = Geometry::convex_hull(get_instance_arrange_poly(instance, config).transformed_poly().contour.points);
         outline.douglas_peucker(scaled<double>(0.02));
         return outline;
     };
-    Polygons taken;
+    Polygons kept; // by the printer
+    for (const auto &zone : reserved(config)) kept.push_back(Geometry::convex_hull(zone.transformed_poly().contour.points));
+    Polygons taken = kept;
     for (ModelInstance *instance : instances_of(json::object()))
         if (std::find(moving.begin(), moving.end(), instance) == moving.end()) taken.push_back(shape(instance));
-    for (const auto &zone : reserved(config)) taken.push_back(Geometry::convex_hull(zone.transformed_poly().contour.points));
     Polygon bed;
     for (const Vec2d &p : m_volume.printable_area()) bed.points.push_back(scaled(p));
     bed.make_counter_clockwise();
     const bool                   one_by_one = config.opt_enum<PrintSequence>("print_sequence") == PrintSequence::ByObject;
     const double                 wide       = one_by_one ? config.opt_float("extruder_clearance_radius") + 1. : 5.;
     const Point                  center     = scaled(m_volume.bed_center());
-    std::vector<ModelInstance *> left;
+    std::vector<ModelInstance *> left, aside;
     for (ModelInstance *instance : moving) {
         const Polygon outline = shape(instance);
         auto          way     = way_to_room(outline, bed, taken, center, wide);
         if (!way && !one_by_one) way = way_to_room(outline, bed, taken, center, 1.);
         if (!way) {
-            left.push_back(instance);
+            (way_to_room(outline, bed, kept, center, 0.) ? left : aside).push_back(instance);
             continue;
         }
         const Vec2d by = unscale(*way);
@@ -451,7 +475,18 @@ void Engine::place(const std::vector<ModelInstance *> &moving)
         instance->get_object()->invalidate_bounding_box();
         taken.push_back(shape(instance));
     }
-    put_aside(left);
+    put_aside(aside);
+    return left;
+}
+
+void Engine::make_room(const std::vector<ModelInstance *> &moving)
+{
+    const size_t                       here = shown().id;
+    const std::vector<ModelInstance *> left = place(moving);
+    if (left.empty()) return;
+    spill(left, {}, false, 0.);
+    m_note = left.size() < moving.size() ? "spilled" : "next-plate";
+    if (left.size() < moving.size()) show_plate(plate_index(here));
 }
 
 // Those that have no place yet: centre when the plate is empty, otherwise next to the others.
@@ -467,7 +502,8 @@ void Engine::place_new(const std::vector<ModelObject *> &added)
         object->ensure_on_bed();
         moving.push_back(instance);
     }
-    if (m_model.objects.size() > 1) place(moving);
+    follow_plate(added);
+    if (!moving.empty() && m_model.objects.size() > 1) make_room(moving);
 }
 
 // The usual reader tells binary STL files from text ones by looking for bytes above 127 near the start: small models
@@ -522,17 +558,18 @@ void Engine::set_layer_code(const json &args)
     if (info.gcodes.empty()) m_model.plates_custom_gcodes.clear();
 }
 
-json Engine::add_file(const std::string &path, const std::string &given_name, bool use_settings, int plate)
+json Engine::add_file(const json &args)
 {
-    const bool                first = m_model.objects.empty();
-    json                      notes = json::array();
+    const std::string         path = args.at("path"), given_name = args.value("name", std::string());
+    const int                 wanted = args.value("plate", -1);
+    json                      notes  = json::array();
     DynamicPrintConfig        config;
     ConfigSubstitutionContext substitutions(ForwardCompatibilitySubstitutionRule::EnableSilent);
     PlateDataPtrs             plates;
     std::vector<Preset *>     project_presets;
     bool                      is_project = false;
     Semver                    version;
-    const bool                is_3mf = boost::iends_with(path, ".3mf");
+    const bool                is_3mf  = boost::iends_with(path, ".3mf");
     const bool                is_step = boost::iends_with(path, ".step") || boost::iends_with(path, ".stp");
     Model                     loaded;
     try {
@@ -548,7 +585,7 @@ json Engine::add_file(const std::string &path, const std::string &given_name, bo
 
     // A file written by a slicer also carries its settings. Only usable if we know the printer.
     bool settings_loaded = false;
-    if (is_3mf && use_settings && !config.empty() && config.has("printer_model")) {
+    if (is_3mf && args.value("settings", true) && !config.empty() && config.has("printer_model")) {
         const std::string printer = config.opt_string("printer_model");
         const std::string variant = config.has("printer_variant") ? config.opt_string("printer_variant") : std::string("0.4");
         if (m_presets->printers.find_system_preset_by_model_and_variant(printer, variant) != nullptr) {
@@ -557,90 +594,137 @@ json Engine::add_file(const std::string &path, const std::string &given_name, bo
             m_presets->load_config_model(fs::path(path).filename().string(), config, version);
             after_printer_change();
             settings_loaded = true;
-            if (plate >= 0 && plate < int(plates.size())) {
-                for (const char *key : {"wipe_tower_x", "wipe_tower_y"})
-                    if (auto &places = m_presets->project_config.option<ConfigOptionFloats>(key)->values; plate < int(places.size())) std::swap(places.front(), places[size_t(plate)]);
-                // What only this plate changes.
-                const DynamicPrintConfig &own = plates[size_t(plate)]->config;
-                if (own.has("curr_bed_type")) m_presets->project_config.apply_only(own, {"curr_bed_type"});
-                for (const char *key : {"print_sequence", "spiral_mode"})
-                    if (own.has(key)) m_presets->prints.get_edited_preset().config.apply_only(own, {key});
-                m_presets->prints.update_dirty();
-            }
         } else
             notes.push_back(tr("The 3mf file's printer is not available here, only the models were loaded.") + " (" + printer + ")");
     }
     for (Preset *preset : project_presets) delete preset;
-    if (plate >= 0 && plate < int(plates.size()) && plates.size() > 1) keep_plate(loaded, plates, config, plate);
-    const bool several_plates = plate < 0 && plates.size() > 1;
-    release_PlateData_list(plates);
-    if (loaded.objects.empty()) throw UserError(tr("The supplied file couldn't be read because it's empty"));
-    // Made for a bed of another size: what was in the middle stays in the middle.
-    if (const auto *area = config.option<ConfigOptionPoints>("printable_area"); is_3mf && !settings_loaded && area != nullptr && !area->values.empty()) {
-        const Vec2d by = m_volume.bed_center() - BoundingBoxf(area->values).center();
-        for (ModelObject *object : loaded.objects)
-            for (ModelInstance *instance : object->instances) instance->set_offset(instance->get_offset() + Vec3d(by.x(), by.y(), 0.));
-    }
-    if (first) {
-        m_model.plates_custom_gcodes.clear();
-        if (const auto codes = loaded.plates_custom_gcodes.find(std::max(plate, 0)); codes != loaded.plates_custom_gcodes.end() && !codes->second.gcodes.empty())
-            m_model.plates_custom_gcodes[m_model.curr_plate_index] = codes->second;
-    }
 
-    if (loaded.looks_like_saved_in_meters()) {
-        loaded.convert_from_meters(true);
-        notes.push_back(tr("The model looked like it was in meters, it was converted."));
-    } else if (loaded.looks_like_imperial_units()) {
-        loaded.convert_from_imperial_units(true);
-        notes.push_back(tr("The model looked like it was in inches, it was converted."));
+    if (!is_3mf) { // the others do not say their unit
+        if (loaded.looks_like_saved_in_meters()) {
+            loaded.convert_from_meters(true);
+            notes.push_back(tr("The model looked like it was in meters, it was converted."));
+        } else if (loaded.looks_like_imperial_units()) {
+            loaded.convert_from_imperial_units(true);
+            notes.push_back(tr("The model looked like it was in inches, it was converted."));
+        }
     }
-
     simplify_ranges(loaded, settings_loaded || !config.has("layer_height") ? m_presets->prints.get_edited_preset().config : config);
 
-    std::string name = given_name.empty() ? fs::path(path).filename().string() : given_name;
-    std::vector<ModelObject *> added;
-    for (ModelObject *source : loaded.objects) {
-        ModelObject *object = m_model.add_object(*source);
+    // What goes on each plate, with what the file says of it.
+    struct Part
+    {
+        Model model;
+        int   index; // in the file
+        Plate plate;
+    };
+    const auto        *area     = is_3mf ? config.option<ConfigOptionPoints>("printable_area") : nullptr;
+    const bool         same_bed = area != nullptr && area->values == m_volume.printable_area(), several = plates.size() > 1;
+    std::vector<Model> models;
+    if (several) models = split_plates(loaded, plates, config);
+    std::vector<Part>  parts;
+    for (int i = 0; i < std::max(1, int(plates.size())); ++i) {
+        if (several && wanted >= 0 && i != wanted) continue;
+        Part part{several ? models[size_t(i)] : loaded, i, {}};
+        if (part.model.objects.empty() && (wanted >= 0 || !empty_project())) continue; // nothing to bring to another project
+        if (i < int(plates.size())) {
+            part.plate.name   = plates[size_t(i)]->plate_name;
+            part.plate.locked = plates[size_t(i)]->locked;
+            part.plate.config = plate_settings(*plates[size_t(i)]);
+        }
+        const auto *x = config.option<ConfigOptionFloats>("wipe_tower_x"), *y = config.option<ConfigOptionFloats>("wipe_tower_y");
+        if (!same_bed) part.plate.config.erase("curr_bed_type");
+        else if (x != nullptr && y != nullptr && !x->values.empty() && !y->values.empty()) part.plate.tower = {x->get_at(size_t(i)), y->get_at(size_t(i))};
+        parts.push_back(std::move(part));
+    }
+    release_PlateData_list(plates);
+    if (parts.empty()) throw UserError(tr("The supplied file couldn't be read because it's empty"));
+
+    // Made for a bed of another size: what was in the middle stays in the middle.
+    const Vec2d       shift = area == nullptr || area->values.empty() || same_bed ? Vec2d(0., 0.) : Vec2d(m_volume.bed_center() - BoundingBoxf(area->values).center());
+    const std::string name  = given_name.empty() ? fs::path(path).filename().string() : given_name;
+    const Vec3d       bed   = m_volume.bounding_volume().size();
+    json              ids   = json::array();
+    bool              large = false;
+    auto              add   = [&](const ModelObject &source) {
+        ModelObject *object = m_model.add_object(source);
         object->sort_volumes(true);
-        if (!is_3mf || object->name.empty()) object->name = fs::path(name).stem().string() + (loaded.objects.size() > 1 ? " " + std::to_string(added.size() + 1) : "");
+        if (!is_3mf || object->name.empty()) object->name = fs::path(name).stem().string() + (loaded.objects.size() > 1 ? " " + std::to_string(ids.size() + 1) : "");
         if (!is_3mf)
             for (ModelVolume *volume : object->volumes)
                 if (object->volumes.size() == 1) volume->name = object->name;
-        for (ModelVolume *volume : object->volumes)
-            if (volume->extruder_id() > int(m_presets->filament_presets.size())) volume->config.set("extruder", 1);
-        added.push_back(object);
-    }
-    place_new(added);
-    if (loaded.model_info && added.size() == m_model.objects.size())
-        if (const auto item = loaded.model_info->metadata_items.find(CALIBRATION_KEY); item != loaded.model_info->metadata_items.end())
-            adopt_calibration(item->second, added);
-
-    json ids = json::array();
-    for (ModelObject *object : added) {
-        const Vec3d size = object->instance_bounding_box(0).size(), bed = m_volume.bounding_volume().size();
-        if (size.x() > bed.x() || size.y() > bed.y() || size.z() > bed.z()) notes.push_back("too-large");
+        for (ModelInstance *instance : object->instances) instance->set_offset(instance->get_offset() + Vec3d(shift.x(), shift.y(), 0.));
+        object->invalidate_bounding_box();
         ids.push_back(object->id().id);
+        return object;
+    };
+    auto copies_of = [](const std::vector<ModelObject *> &objects) {
+        std::vector<ModelInstance *> instances;
+        for (ModelObject *object : objects) instances.insert(instances.end(), object->instances.begin(), object->instances.end());
+        return instances;
+    };
+
+    m_note.clear();
+    size_t first = 0; // the plate where the user will look
+    for (Part &part : parts) {
+        if (parts.size() > 1) { // each on its own, after the others
+            const Plate &last = m_plates.back();
+            if (first != 0 || last.locked || !last.name.empty() || !last.config.empty() || !model_of(m_plates.size() - 1).objects.empty()) add_plate(m_plates.size());
+            show_plate(m_plates.size() - 1);
+        }
+        touch(shown());
+        const bool alone = m_model.objects.empty();
+        if (alone && is_3mf) {
+            Plate &plate = shown();
+            plate.tower  = part.plate.tower;
+            plate.locked |= part.plate.locked;
+            if (plate.name.empty()) plate.name = part.plate.name;
+            if (plate.config.empty()) plate.config = part.plate.config;
+            m_model.plates_custom_gcodes.clear();
+            if (const auto codes = loaded.plates_custom_gcodes.find(part.index); codes != loaded.plates_custom_gcodes.end() && !codes->second.gcodes.empty())
+                m_model.plates_custom_gcodes[m_model.curr_plate_index] = codes->second;
+        }
+
+        std::vector<ModelObject *> added, lost;
+        for (const ModelObject *source : part.model.objects) added.push_back(add(*source));
+        if (several && wanted < 0 && first == 0)
+            for (const ModelObject *source : models.back().objects) lost.push_back(add(*source));
+        for (const ModelObject *object : added) {
+            const Vec3d size = object->instances.empty() ? object->raw_mesh_bounding_box().size() : object->instance_bounding_box(0).size();
+            large |= size.x() > bed.x() || size.y() > bed.y() || size.z() > bed.z();
+        }
+        if (alone && loaded.model_info)
+            if (const auto item = loaded.model_info->metadata_items.find(CALIBRATION_KEY); item != loaded.model_info->metadata_items.end()) adopt_calibration(item->second, part.index, added);
+        place_new(added);
+        if (first == 0) first = shown().id;
+
+        // Positions from the plate of another printer may fall outside ours, and those of a second file on what is already there.
+        if (!is_3mf || args.value("restore", false)) continue;
+        update_volume_states();
+        const std::vector<ModelInstance *> moving  = copies_of(added);
+        bool                               crowded = false;
+        for (const ModelInstance *instance : moving) {
+            crowded |= !same_bed && instance->print_volume_state != ModelInstancePVS_Inside;
+            const BoundingBoxf3 box = instance->get_object()->instance_bounding_box(*instance);
+            for (const ModelObject *other : m_model.objects)
+                if (!alone && std::find(added.begin(), added.end(), other) == added.end())
+                    for (const ModelInstance *there : other->instances) crowded |= box.intersects(other->instance_bounding_box(*there));
+        }
+        if (crowded && alone) arrange_on({}, false, 5.);
+        else if (crowded) make_room(moving);
+        put_aside(copies_of(lost));
     }
-    // Positions from another printer's plate may fall outside ours, and those of a second file on what is already there.
-    update_volume_states();
-    if (is_3mf) {
-        bool crowded = false;
-        for (ModelObject *object : added)
-            for (ModelInstance *instance : object->instances) {
-                crowded |= (!settings_loaded || several_plates) && instance->print_volume_state != ModelInstancePVS_Inside;
-                if (first) continue;
-                const BoundingBoxf3 box = object->instance_bounding_box(*instance);
-                for (const ModelObject *other : m_model.objects)
-                    if (std::find(added.begin(), added.end(), other) == added.end())
-                        for (const ModelInstance *there : other->instances) crowded |= box.intersects(other->instance_bounding_box(*there));
-            }
-        if (crowded) arrange(false, 5.);
-    }
+    limit_filaments();
+    show_plate(plate_index(first));
+    if (const size_t before = args.value("show", m_plate); before < m_plates.size()) show_plate(before);
+    update_volume_states(true);
+    if (large) notes.push_back("too-large");
+    if (!m_note.empty()) notes.push_back(m_note);
     return {{"objects", ids}, {"notes", notes}, {"settings", settings_loaded}};
 }
 
-void Engine::arrange(bool rotate, double distance)
+std::vector<ModelInstance *> Engine::arrange(bool rotate, double distance)
 {
+    place_tower_inside();
     const DynamicPrintConfig config = full_config();
     std::vector<ModelInstance *> targets;
     arrangement::ArrangePolygons items;
@@ -651,7 +735,7 @@ void Engine::arrange(bool rotate, double distance)
         targets.push_back(instance);
         items.push_back(std::move(item));
     }
-    if (items.empty()) return;
+    if (items.empty()) return {};
 
     arrangement::ArrangeParams params;
     params.allow_rotations         = rotate;
@@ -672,15 +756,20 @@ void Engine::arrange(bool rotate, double distance)
 
     arrangement::arrange(items, reserved(config), arrangement::get_shrink_bedpts(&config, params), params);
 
-    std::vector<ModelInstance *> left;
+    std::vector<ModelInstance *> next, aside;
     for (size_t i = 0; i < items.size(); ++i) { // not their ids: the arrangement writes its own order over them
         const auto    &item     = items[i];
         ModelInstance *instance = targets[i];
-        if (item.bed_idx != 0) left.push_back(instance);
-        else instance->apply_arrange_result(item.translation.cast<double>(), item.rotation);
+        if (item.bed_idx == 0) instance->apply_arrange_result(item.translation.cast<double>(), item.rotation);
+        else (item.bed_idx > 0 ? next : aside).push_back(instance);
         instance->get_object()->invalidate_bounding_box();
     }
-    put_aside(left);
+    if (next.size() + aside.size() == items.size()) { // another plate would not do better
+        aside.insert(aside.end(), next.begin(), next.end());
+        next.clear();
+    }
+    put_aside(aside);
+    return next;
 }
 
 ModelConfig &Engine::config_target(const json &args)
@@ -717,28 +806,67 @@ void Engine::set_own_option(ModelConfig &target, const std::string &key, const j
     target.assign_config(std::move(config));
 }
 
+// All the plates side by side, as the desktop has them.
 void Engine::save_project(const std::string &path)
 {
-    DynamicPrintConfig config = m_presets->full_config_secure();
-    PlateData          plate;
-    plate.plate_index = 0;
-    for (size_t o = 0; o < m_model.objects.size(); ++o)
-        for (size_t i = 0; i < m_model.objects[o]->instances.size(); ++i) plate.objects_and_instances.emplace_back(int(o), int(i));
-    ThumbnailData thumbnail = view.thumbnail(512, 512);
-    Model         model     = m_model;
-    complete_ranges(model, config);
+    update_volume_states();
+    place_tower_inside();
+    const PlateGrid              grid(BoundingBoxf(m_volume.printable_area()), int(m_plates.size()));
+    DynamicPrintConfig           config = m_presets->full_config_secure();
+    auto                         tower_x = new ConfigOptionFloats(), tower_y = new ConfigOptionFloats();
+    Model                        all;
+    std::vector<PlateData>       plates(m_plates.size());
+    std::vector<ThumbnailData *> pictures;
+    json                         beside = json::array(), tests = json::array();
+    for (size_t p = 0; p < m_plates.size(); ++p) {
+        const Plate &plate = m_plates[p];
+        const Model &model = model_of(p);
+        plates[p].plate_index = int(p);
+        plates[p].plate_name  = plate.name;
+        plates[p].locked      = plate.locked;
+        plates[p].config.apply(plate.config);
+        tower_x->values.push_back(plate.tower.x());
+        tower_y->values.push_back(plate.tower.y());
+        for (const ModelObject *source : model.objects) {
+            ModelObject *object = all.add_object(*source);
+            const int    o      = int(all.objects.size()) - 1;
+            for (int i = 0; i < int(object->instances.size()); ++i) {
+                ModelInstance *instance = object->instances[size_t(i)];
+                plates[p].objects_and_instances.emplace_back(o, i);
+                Vec3d to = grid.origin(int(p));
+                if (m_plates.size() > 1 && instance->print_volume_state != ModelInstancePVS_Inside) {
+                    const Vec3d center = source->instance_bounding_box(size_t(i)).center();
+                    to                 = grid.origin(int(p), center);
+                    if (grid.plate_at(center + to) != int(p)) beside.push_back({o, i, p});
+                }
+                instance->set_offset(instance->get_offset() + to);
+            }
+            object->invalidate_bounding_box();
+        }
+        if (const auto codes = model.plates_custom_gcodes.find(model.curr_plate_index); codes != model.plates_custom_gcodes.end()) all.plates_custom_gcodes[int(p)] = codes->second;
+        if (const json *test = calibration(model)) {
+            tests.push_back(*test);
+            tests.back()["plate"] = p;
+        }
+        pictures.push_back(&picture_of(p).image);
+        if (pictures.back()->is_valid()) plates[p].plate_thumbnail.set(1, 1); // only tells the writer to name the file of the picture
+    }
+    config.set_key_value("wipe_tower_x", tower_x);
+    config.set_key_value("wipe_tower_y", tower_y);
+    complete_ranges(all, config);
 
+    all.model_info = std::make_shared<ModelInfo>();
     // A test tower means nothing without what changes along its height.
-    model.model_info = std::make_shared<ModelInfo>();
-    if (calibration() != nullptr) model.model_info->metadata_items[CALIBRATION_KEY] = calibration()->dump();
+    if (!tests.empty()) all.model_info->metadata_items[CALIBRATION_KEY] = tests.dump();
+    if (!beside.empty()) all.model_info->metadata_items[BESIDE_KEY] = beside.dump();
 
     StoreParams params;
-    params.path            = path.c_str();
-    params.model           = &model;
-    params.config          = &config;
-    params.plate_data_list = {&plate};
+    params.path   = path.c_str();
+    params.model  = &all;
+    params.config = &config;
+    for (PlateData &plate : plates) params.plate_data_list.push_back(&plate);
     params.project_presets = m_presets->get_current_project_embedded_presets();
-    params.thumbnail_data  = {&thumbnail};
+    params.thumbnail_data  = pictures;
     params.strategy        = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::SkipAuxiliary;
     if (!store_bbs_3mf(params)) throw UserError(tr("Failed to save the project."));
 }
@@ -754,9 +882,11 @@ Engine::Method Engine::edit(const char *name, std::function<void(const json &)> 
             restore(before);
             throw;
         }
+        if ((also & ONLY_PLATES) == 0) touch(shown());
         remember(std::move(before));
+        forget_results();
         json result = scene();
-        if (also != ALSO_NOTHING) result["presets"] = true;
+        if ((also & (ALSO_PRINT | ALSO_FILAMENTS)) != 0) result["presets"] = true;
         if (!m_note.empty()) result["note"] = m_note;
         sync_view();
         return result;
@@ -776,12 +906,13 @@ void Engine::register_model()
         Snapshot before = snapshot("Import");
         json           result;
         try {
-            result = add_file(args.at("path"), args.value("name", std::string()), args.value("settings", true), args.value("plate", -1));
+            result = add_file(args);
         } catch (...) {
             restore(before);
             throw;
         }
         remember(std::move(before));
+        forget_results();
         result["scene"] = scene();
         sync_view();
         return result;
@@ -814,7 +945,7 @@ void Engine::register_model()
         result["volume"] = m_added_volume;
         return result;
     };
-    // Replaces the plate with a test print, see calibration.cpp.
+    // Puts a test print on a plate of its own, see calibration.cpp.
     m_methods["calibration.start"] = edit("Calibration", [this](const json &a) { start_calibration(a); });
     m_methods["delete"] = edit("Delete", [this](const json &a) {
         if (a.contains("volume")) {
@@ -833,13 +964,8 @@ void Engine::register_model()
                 m_model.delete_object(object);
         }
     });
-    m_methods["clear"] = edit("Delete all", [this](const json &) {
-        m_model.clear_objects();
-        m_model.plates_custom_gcodes.clear();
-    });
+    m_methods["clear"]      = edit("Delete all", [this](const json &) { start_over(); }, ONLY_PLATES);
     m_methods["layer.code"] = edit("Layer", [this](const json &a) { set_layer_code(a); });
-    // Of a file, before opening it: {path, folder for the pictures}
-    m_methods["file.plates"] = [](const json &a) { return file_plates(a.at("path"), a.value("folder", std::string())); };
     m_methods["rename"] = edit("Rename", [this](const json &a) {
         if (a.contains("volume")) volume_by_id(a["volume"].get<size_t>())->name = a.at("name").get<std::string>();
         else object_by_id(a.at("object").get<size_t>())->name = a.at("name").get<std::string>();
@@ -947,23 +1073,29 @@ void Engine::register_model()
         orientation::orient(meshes, fixed, params);
         for (auto &item : meshes) item.apply();
     });
-    m_methods["arrange"] = edit("Arrange", [this](const json &a) { arrange(a.value("rotate", false), a.value("distance", 0.)); });
+    m_methods["arrange"] = edit("Arrange", [this](const json &a) {
+        if (shown().locked) throw UserError("locked-plate");
+        arrange_on({}, a.value("rotate", false), a.value("distance", 0.));
+    });
 
     m_methods["duplicate"] = edit("Duplicate", [this](const json &a) {
-        const int copies = std::clamp(a.value("copies", 1), 1, 200);
+        const int                    copies = std::clamp(a.value("copies", 1), 1, 200);
+        std::vector<ModelInstance *> added;
         for (ModelObject *object : objects_of(a)) {
             const ModelInstance *source = object->instances.back();
             for (int i = 0; i < copies; ++i) {
                 if (a.value("linked", true)) {
-                    ModelInstance *instance = object->add_instance(*source);
-                    instance->set_offset(source->get_offset() + Vec3d(5. * (i + 1), 5. * (i + 1), 0.));
+                    added.push_back(object->add_instance(*source));
                 } else {
                     ModelObject *copy = m_model.add_object(*object);
+                    follow_calibration(*object, *copy);
                     while (copy->instances.size() > 1) copy->delete_last_instance();
+                    added.push_back(copy->instances.front());
                 }
             }
         }
-        arrange(false, 0.);
+        if (shown().locked) make_room(added); // what is there does not move
+        else arrange_on({}, false, 0.);
     });
     // Objects printed one after the other are printed in this order. {object, to: index}
     m_methods["order"] = edit("Order", [this](const json &a) {
@@ -979,6 +1111,7 @@ void Engine::register_model()
         ModelObject *object = object_by_id(a.at("object").get<size_t>());
         for (size_t i = 1; i < object->instances.size(); ++i) {
             ModelObject *copy = m_model.add_object(*object);
+            follow_calibration(*object, *copy);
             std::rotate(m_model.objects.begin() + long(std::find(m_model.objects.begin(), m_model.objects.end(), object) - m_model.objects.begin() + long(i)),
                         m_model.objects.end() - 1, m_model.objects.end());
             while (copy->instances.size() > i + 1) copy->delete_last_instance();
@@ -988,6 +1121,7 @@ void Engine::register_model()
         while (object->instances.size() > 1) object->delete_last_instance();
     });
     m_methods["fill"] = edit("Fill plate", [this](const json &a) {
+        if (shown().locked) throw UserError("locked-plate");
         ModelObject *object = objects_of(a).at(0);
         // Add copies until the arrangement does not fit, then remove the extra ones.
         const BoundingBoxf3 box  = object->instance_bounding_box(0);
@@ -995,7 +1129,7 @@ void Engine::register_model()
         const Vec3d         bed  = m_volume.bounding_volume().size();
         const int           most = std::min(200, int(bed.x() * bed.y() / ((box.size().x() + gap) * (box.size().y() + gap)) * 1.2) + 1);
         while (int(object->instances.size()) < most) object->add_instance(*object->instances.front());
-        arrange(false, gap);
+        put_aside(arrange(false, gap));
         m_note.clear();
         update_volume_states();
         for (size_t i = object->instances.size(); i-- > 0;)
@@ -1149,12 +1283,7 @@ void Engine::register_model()
             }
     });
 
-    m_methods["tower.move"] = [this](const json &a) {
-        m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front() = a.at("x").get<double>();
-        m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front() = a.at("y").get<double>();
-        sync_view();
-        return scene();
-    };
+    m_methods["tower.move"] = edit("Move tower", [this](const json &a) { shown().tower = {a.at("x").get<double>(), a.at("y").get<double>()}; }, ONLY_PLATES);
 
     m_methods["undo"] = [this](const json &) { return step(m_undo, m_redo); };
     m_methods["redo"] = [this](const json &) { return step(m_redo, m_undo); };
@@ -1163,18 +1292,20 @@ void Engine::register_model()
         save_project(a.at("path"));
         return json(true);
     };
+    // As model.add, in place of the whole project. restore: the one of the last time, with the plate to show
     m_methods["project.open"] = [this](const json &a) {
-        const Model before = m_model;
-        m_model.clear_objects();
-        json result;
+        const Snapshot before = snapshot("");
+        json           result;
         try {
-            result = add_file(a.at("path"), a.value("name", std::string()), a.value("settings", true), a.value("plate", -1));
+            start_over();
+            result = add_file(a);
         } catch (...) {
-            m_model = before;
+            restore(before);
             throw;
         }
         m_undo.clear();
         m_redo.clear();
+        forget_results();
         result["scene"] = scene();
         sync_view();
         return result;

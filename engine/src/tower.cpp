@@ -5,7 +5,7 @@
 
 namespace sc {
 // Filaments (from 1) that the plate uses. Same rules as PartPlate::get_extruders().
-std::vector<int> Engine::used_filaments(bool with_layer_codes)
+std::vector<int> Engine::used_filaments(const Model &model, bool with_layer_codes) const
 {
     const DynamicPrintConfig &global = m_presets->prints.get_edited_preset().config;
     std::set<int>             used;
@@ -15,7 +15,7 @@ std::vector<int> Engine::used_filaments(bool with_layer_codes)
         return option == nullptr ? 0 : option->getInt();
     };
     auto add = [&](int filament) { if (filament > 0) used.insert(filament); };
-    for (const ModelObject *object : m_model.objects) {
+    for (const ModelObject *object : model.objects) {
         if (std::none_of(object->instances.begin(), object->instances.end(), [](const ModelInstance *i) { return i->is_printable(); })) continue;
         for (const ModelVolume *volume : object->volumes)
             for (int filament : volume->get_extruders()) add(filament);
@@ -37,7 +37,7 @@ std::vector<int> Engine::used_filaments(bool with_layer_codes)
         either("bottom_surface_filament_id", "internal_solid_filament_id");
     }
     if (with_layer_codes && !used.empty())
-        for (const CustomGCode::Item &item : m_model.get_curr_plate_custom_gcodes().gcodes)
+        for (const CustomGCode::Item &item : model.get_curr_plate_custom_gcodes().gcodes)
             if (item.type == CustomGCode::ToolChange && item.extruder <= int(m_presets->filament_presets.size())) add(item.extruder);
     return {used.begin(), used.end()};
 }
@@ -45,10 +45,10 @@ std::vector<int> Engine::used_filaments(bool with_layer_codes)
 Engine::Tower Engine::prime_tower()
 {
     Tower                     tower;
-    const DynamicPrintConfig &config = m_presets->prints.get_edited_preset().config;
+    const DynamicPrintConfig  config = plate_config();
     const auto               *smooth = config.option<ConfigOptionEnum<TimelapseType>>("timelapse_type");
     const bool                needed = (smooth != nullptr && smooth->value == TimelapseType::tlSmooth) || config.opt_bool("enable_wrapping_detection");
-    const size_t              count  = used_filaments().size();
+    const size_t              count  = used_filaments(m_model).size();
     if (!config.opt_bool("enable_prime_tower") || count == 0 || (count < 2 && !needed)) return tower;
     if (config.opt_enum<PrintSequence>("print_sequence") == PrintSequence::ByObject) {
         size_t instances = 0;
@@ -77,10 +77,9 @@ Engine::Tower Engine::prime_tower()
     }
     tower.brim = config.opt_float("prime_tower_brim_width");
     if (tower.brim < 0) tower.brim = WipeTower::get_auto_brim_by_height(float(tower.height));
-    const DynamicPrintConfig &project = m_presets->project_config;
-    tower.x        = project.option<ConfigOptionFloats>("wipe_tower_x")->values.front();
-    tower.y        = project.option<ConfigOptionFloats>("wipe_tower_y")->values.front();
-    tower.rotation = project.opt_float("wipe_tower_rotation_angle");
+    tower.x        = shown().tower.x();
+    tower.y        = shown().tower.y();
+    tower.rotation = m_presets->project_config.opt_float("wipe_tower_rotation_angle");
     return tower;
 }
 
@@ -90,8 +89,8 @@ void Engine::place_tower_inside()
     if (!tower.visible) return;
     const BoundingBoxf3 bed    = m_volume.bounding_volume();
     const double        margin = WIPE_TOWER_MARGIN + tower.brim;
-    auto fit = [margin](double at, double size, double low, double high) { return std::max(low + margin, std::min(at, high - margin - size)); };
-    m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front() = fit(tower.x, tower.width, bed.min.x(), bed.max.x());
-    m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front() = fit(tower.y, tower.depth, bed.min.y(), bed.max.y());
+    // With the precision of a project file: slicing it later must give the same.
+    auto fit = [margin](double at, double size, double low, double high) { return std::round(std::max(low + margin, std::min(at, high - margin - size)) * 1000.) / 1000.; };
+    shown().tower = {fit(tower.x, tower.width, bed.min.x(), bed.max.x()), fit(tower.y, tower.depth, bed.min.y(), bed.max.y())};
 }
 } // namespace sc

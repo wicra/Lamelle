@@ -50,6 +50,7 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
     register_filaments();
     register_flush();
     register_model();
+    register_plates();
     register_cut();
     register_ranges();
     register_ears();
@@ -59,6 +60,13 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
     register_preview();
     m_methods["version"] = [](const json &) { return json({{"engine", SLIC3R_VERSION}, {"name", SLIC3R_APP_NAME}}); };
 
+    // Left by an app that was stopped.
+    std::vector<fs::path> old;
+    for (const auto &file : fs::directory_iterator(temp))
+        if (const std::string name = file.path().filename().string(); name.rfind("sliced-", 0) == 0 || name.rfind("trial-", 0) == 0) old.push_back(file.path());
+    for (const fs::path &file : old) fs::remove(file, error);
+
+    start_over();
     PresetBundle::PresetPreferences first;
     first.printer_model_id = "Elegoo Centauri 2";
     first.printer_variant  = "0.4";

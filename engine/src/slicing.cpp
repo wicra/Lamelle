@@ -1,7 +1,10 @@
 // From the plate to G-code, following what the desktop's BackgroundSlicingProcess does.
 #include "util.hpp"
 
-#include <boost/algorithm/string/join.hpp>
+#include <cstring>
+#include <sstream>
+
+#include <boost/algorithm/string.hpp>
 #include <boost/filesystem.hpp>
 
 #include "libslic3r/GCode/Thumbnails.hpp"
@@ -47,7 +50,18 @@ std::string message_of(const SlicingErrors &problems, const Print &print)
     }
     return boost::algorithm::join(lines, "\n");
 }
+// In the name of a G-code, for the plate it comes from: it can be named after it was sliced.
+constexpr const char *PLATE_MARK = "@plate@";
+
+// Which profile a value comes from does not change what is printed.
+bool only_a_name(const std::string &key) { return key == "inherits_group" || key == "different_settings_to_system" || key == "wipe_tower_x" || key == "wipe_tower_y" || boost::ends_with(key, "_settings_id"); }
 } // namespace
+
+SliceResult::~SliceResult()
+{
+    boost::system::error_code ignored;
+    if (!gcode_path.empty()) fs::remove(gcode_path, ignored);
+}
 
 json Engine::summarize(const SliceResult &result, json warnings)
 {
@@ -108,6 +122,8 @@ Engine::Run::Run(Engine &engine, Print &print) : engine(engine), print(print)
         engine.m_slicing = true;
     }
     print.set_plate_origin(Vec3d::Zero()); // the desktop sets it for each of its plates
+    print.set_plate_index(int(engine.m_plate));
+    print.set_plate_name(engine.shown().name);
     print.restart();
     print.set_status_callback([this](const PrintBase::SlicingStatus &status) {
         if ((status.flags & (PrintBase::SlicingStatus::UPDATE_PRINT_STEP_WARNINGS | PrintBase::SlicingStatus::UPDATE_PRINT_OBJECT_STEP_WARNINGS)) != 0) {
@@ -190,12 +206,95 @@ json Engine::Run::notes()
     return list;
 }
 
+// ---- What was sliced ---------------------------------------------------------------------------
+
+std::string Engine::settings_text() const
+{
+    const DynamicPrintConfig config = m_presets->full_config(false);
+    std::string              text;
+    for (const std::string &key : config.keys())
+        if (!only_a_name(key)) text += key + '=' + config.opt_serialize(key) + '\n';
+    return text;
+}
+
+size_t Engine::settings_stamp(size_t index, const std::string &common) const
+{
+    const Plate       &plate = m_plates[index];
+    std::ostringstream own;
+    for (const std::string &key : plate.config.keys()) own << key << '=' << plate.config.opt_serialize(key) << '\n';
+    own << plate.tower.x() << ' ' << plate.tower.y() << '\n';
+    if (common.find("plate_name") != std::string::npos || common.find("plate_number") != std::string::npos) own << index << ' ' << plate.name; // for the G-code of the user
+    return std::hash<std::string>()(common + own.str());
+}
+
+std::shared_ptr<SliceResult> Engine::result_of(size_t plate) const
+{
+    const auto found = m_results.find(m_plates[plate].id);
+    return found == m_results.end() ? nullptr : found->second;
+}
+
+std::shared_ptr<SliceResult> Engine::result_shown() const
+{
+    if (auto result = result_of(m_plate)) return result;
+    throw UserError(tr("Please slice the plate first."));
+}
+
+// As the desktop names what it sends: the plate comes after the project, when there are several or when it has a name.
+json Engine::result_state(size_t index) const
+{
+    const auto result = result_of(index);
+    if (!result) return nullptr;
+    std::string mark = m_plates[index].name;
+    for (char &c : mark)
+        if (std::strchr("<>:/\\|?*\"", c) != nullptr) c = '_';
+    if (!mark.empty()) mark = "_" + mark;
+    else if (m_plates.size() > 1) mark = "_plate_" + std::to_string(index + 1);
+    json state    = result->summary;
+    state["name"] = boost::replace_all_copy(state["name"].get<std::string>(), PLATE_MARK, mark);
+    return state;
+}
+
+void Engine::forget_results()
+{
+    auto forget = [this](auto &all) {
+        for (auto it = all.begin(); it != all.end();)
+            it = std::none_of(m_plates.begin(), m_plates.end(), [&](const Plate &plate) { return plate.id == it->first; }) ? all.erase(it) : std::next(it);
+    };
+    forget(m_results);
+    forget(m_pictures);
+}
+
+void Engine::keep_layers(const std::shared_ptr<SliceResult> &result)
+{
+    view.load_preview(std::shared_ptr<const GCodeProcessorResult>(result, &result->gcode), result->colors);
+    // The viewer has its own copy of the moves, by far the largest part.
+    std::vector<GCodeProcessorResult::MoveVertex>().swap(result->gcode.moves);
+    if (const auto before = m_layers.lock(); before && before != result) std::vector<size_t>().swap(before->gcode.lines_ends);
+    m_layers = result;
+}
+
+void Engine::show_layers()
+{
+    const std::shared_ptr<SliceResult> result = result_shown();
+    if (m_layers.lock() == result) return;
+    GCodeProcessor::s_IsBBLPrinter = m_presets->is_bbl_vendor();
+    GCodeProcessor processor;
+    processor.init_filament_maps_and_nozzle_type_when_import_only_gcode();
+    processor.process_file(result->gcode_path);
+    GCodeProcessorResult &&read = processor.extract_result();
+    result->gcode.moves         = std::move(read.moves);
+    result->gcode.lines_ends    = std::move(read.lines_ends);
+    view.clear_preview();
+    keep_layers(result);
+}
+
 json Engine::slice()
 {
     if (m_slicing) throw UserError(tr("Slicing"));
     end_paint(true);
 
     update_volume_states();
+    place_tower_inside();
     const ModelObject *first = nullptr;
     bool               any   = false;
     for (const ModelObject *object : m_model.objects) {
@@ -207,7 +306,10 @@ json Engine::slice()
         if (first == nullptr && !object->instances.empty() && object->instances.front()->is_printable()) first = object;
     }
     if (!any) throw UserError(tr("No object can be printed. It may be too small"));
-    const std::string name = (first == nullptr ? m_model.objects.front() : first)->name;
+
+    const size_t revision = shown().revision, settings = settings_stamp(m_plate, settings_text());
+    const auto   known    = result_of(m_plate);
+    if (known && known->revision == revision && known->settings == settings) return result_state(m_plate);
 
     const DynamicPrintConfig       config = full_config();
     const std::vector<std::string> colors = m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values;
@@ -219,23 +321,28 @@ json Engine::slice()
     m_print->set_check_multi_filaments_compatibility(true);
     m_print->set_calib_params(calibration_params(config));
     run.apply(m_model, config);
-    auto file_name = [&] { return fs::path(m_print->print_statistics().finalize_output_path(m_print->output_filename(name))).filename().string(); };
-    // Nothing changed since the last time: Print would not write the G-code again, and the one we have is still right.
+    const std::string name      = (first == nullptr ? m_model.objects.front() : first)->name + PLATE_MARK;
+    auto              file_name = [&] { return fs::path(m_print->print_statistics().finalize_output_path(m_print->output_filename(name))).filename().string(); };
     if (m_print->finished()) {
-        if (m_result && m_result->colors == colors) {
-            m_result->summary["name"] = file_name();
-            return m_result->summary;
+        // What changed does not matter to the G-code: the one of the last time is still right.
+        if (known && known == m_printed.lock() && known->colors == colors) {
+            known->revision        = revision;
+            known->settings        = settings;
+            known->summary["name"] = file_name();
+            return result_state(m_plate);
         }
-        m_print->clear();
+        m_print->clear(); // it would not write the G-code again
         run.apply(m_model, config);
     }
 
     const View::Shot shot = view.capture();
     view.clear_preview();
-    m_result.reset();
+    m_results.erase(shown().id);
     auto result        = std::make_shared<SliceResult>();
-    result->gcode_path = m_temp + "/plate.gcode";
+    result->gcode_path = m_temp + "/sliced-" + std::to_string(++m_slices) + ".gcode";
     result->colors     = colors;
+    result->revision   = revision;
+    result->settings   = settings;
 
     // The model is only read again once this is done.
     std::string file;
@@ -255,26 +362,23 @@ json Engine::slice()
     result->summary         = summarize(*result, run.notes());
     result->summary["name"] = file;
     try {
-        view.load_preview(std::shared_ptr<const GCodeProcessorResult>(result, &result->gcode), result->colors);
-        const auto info           = view.preview_info();
-        result->summary["layers"] = info.layer_z.size();
+        keep_layers(result);
+        result->summary["layers"] = view.preview_info().layer_z.size();
     } catch (const std::exception &) {
         result->summary["layers"] = 0;
     }
-    // The viewer has its own copy of the moves, by far the largest part.
-    std::vector<GCodeProcessorResult::MoveVertex>().swap(result->gcode.moves);
-    m_result = result;
-    return result->summary;
+    m_results[shown().id] = result;
+    m_printed             = result;
+    return result_state(m_plate);
 }
 
 void Engine::register_slicing()
 {
-    m_methods["slice"] = [this](const json &) { return slice(); };
-    // Summary of the last slicing, null when the plate changed since.
-    m_methods["result"] = [this](const json &) { return m_result ? m_result->summary : json(nullptr); };
+    // Of the plate shown. Answers at once when nothing changed since the last time.
+    m_methods["slice"]      = [this](const json &) { return slice(); };
+    m_methods["result"]     = [this](const json &) { return result_state(m_plate); };
     m_methods["gcode.save"] = [this](const json &a) {
-        if (!m_result) throw UserError(tr("Please slice the plate first."));
-        fs::copy_file(m_result->gcode_path, a.at("path").get<std::string>(), fs::copy_option::overwrite_if_exists);
+        fs::copy_file(result_shown()->gcode_path, a.at("path").get<std::string>(), fs::copy_option::overwrite_if_exists);
         return json(true);
     };
 }

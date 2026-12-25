@@ -153,7 +153,7 @@ json Engine::presets_state()
     const BoundingBoxf3 &box  = m_volume.bounding_volume();
     json                 area = json::array();
     for (const Vec2d &p : m_volume.printable_area()) area.push_back({p.x(), p.y()});
-    const std::string plate = m_presets->project_config.option("curr_bed_type")->serialize();
+    const std::string plate = (shown().config.has("curr_bed_type") ? shown().config : m_presets->project_config).option("curr_bed_type")->serialize();
     json              plates = json::array();
     const ConfigOptionDef *def = print_config_def.get("curr_bed_type");
     if (def != nullptr && m_presets->printers.get_edited_preset().config.opt_bool("support_multi_bed_types"))
@@ -174,7 +174,7 @@ json Engine::presets_state()
               {"area", area}}},
             {"print", {{"preset", print.name}, {"label", print.alias.empty() ? print.name : print.alias},
                        {"dirty", m_presets->prints.current_is_dirty()},
-                       {"oneByOne", print.config.opt_enum<PrintSequence>("print_sequence") == PrintSequence::ByObject}, // in the order of the objects
+                       {"oneByOne", plate_config().opt_enum<PrintSequence>("print_sequence") == PrintSequence::ByObject}, // in the order of the objects
                        {"ordered", print.config.opt_enum<PrintOrder>("print_order") == PrintOrder::AsObjectList}}},     // each layer too
             {"filaments", filaments},
             {"plate", plate},
@@ -229,6 +229,13 @@ json Engine::config_state(const std::string &type, const json &target)
     const bool        plate   = !target.contains("object") && !target.contains("volume");
     json              values  = json::object();
     for (const std::string &key : edited.config.keys()) values[key] = option_value(*edited.config.option(key));
+    json own = json::array(); // what only the plate shown has
+    if (type == "print")
+        for (const std::string &key : shown().config.keys())
+            if (values.contains(key)) {
+                values[key] = option_value(*shown().config.option(key));
+                own.push_back(key);
+            }
 
     // Changes compared to the saved preset, and to the system preset it comes from.
     json reference = json::object();
@@ -243,7 +250,7 @@ json Engine::config_state(const std::string &type, const json &target)
         GUI::Dialogs dialogs;
         GUI::current_dialogs()        = &dialogs;
         GUI::wxGetApp().preset_bundle = m_presets.get();
-        DynamicPrintConfig config = edited.config; // the rules also adjust values: keep them out of a read
+        DynamicPrintConfig config = plate_config(); // the rules also adjust values: keep them out of a read
         if (!plate) {
             const ModelObject *object = target.contains("volume") ? volume_by_id(target["volume"].get<size_t>())->get_object() : object_by_id(target["object"].get<size_t>());
             config.apply_only(object->config.get(), config.keys(), true);
@@ -258,7 +265,7 @@ json Engine::config_state(const std::string &type, const json &target)
         GUI::current_dialogs() = nullptr;
     }
     return {{"preset", edited.name}, {"system", edited.is_system}, {"values", values}, {"saved", reference},
-            {"overridden", overridden}, {"hidden", hidden}, {"disabled", disabled}};
+            {"overridden", overridden}, {"hidden", hidden}, {"disabled", disabled}, {"own", own}};
 }
 
 // {type, values: {key: value}, index?, answers?: [bool]} -> {messages, changed} or {question}
@@ -303,8 +310,11 @@ json Engine::set_options(const json &args)
         presets.get_edited_preset().config = config;
         presets.update_dirty();
     };
-    if (type == "print") put();
-    else keep_flush(put);
+    if (type == "print") {
+        put();
+        for (const auto &[key, value] : args["values"].items()) shown().config.erase(key); // the plate shown follows, like the others
+    } else
+        keep_flush(put);
     if (type == "printer") after_printer_change();
     return {{"messages", dialogs.messages}, {"changed", changed}};
 }
@@ -318,7 +328,7 @@ void Engine::after_printer_change()
     const auto               *heights = config.option<ConfigOptionFloatsNullable>("extruder_printable_height");
     m_volume = BuildVolume(config.option<ConfigOptionPoints>("printable_area")->values, config.opt_float("printable_height"),
                            areas == nullptr ? std::vector<Pointfs>() : areas->values, heights == nullptr ? std::vector<double>() : heights->values);
-    update_volume_states();
+    update_volume_states(true);
 
     const Preset &printer = m_presets->printers.get_edited_preset();
     const Preset *base    = printer.is_system ? &printer : m_presets->printers.get_preset_parent(printer);
@@ -380,8 +390,10 @@ void Engine::change_printer(const std::string &name)
 
     // The plate decides the bed temperature: start with the one sold with the printer, as the desktop does.
     Preset &printer = m_presets->printers.get_edited_preset();
-    if (printer.config.opt_string("printer_model") != previous_model || !printer.config.opt_bool("support_multi_bed_types"))
+    if (printer.config.opt_string("printer_model") != previous_model || !printer.config.opt_bool("support_multi_bed_types")) {
         m_presets->project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(printer.get_default_bed_type(m_presets.get())));
+        for (Plate &plate : m_plates) plate.config.erase("curr_bed_type");
+    }
     m_printer_chosen = true;
 }
 
@@ -404,8 +416,7 @@ json Engine::session_state()
             {"plate", m_presets->project_config.option("curr_bed_type")->serialize()},
             {"flush", {{"volumes", m_presets->project_config.option<ConfigOptionFloats>("flush_volumes_matrix")->values},
                        {"multipliers", m_presets->project_config.option<ConfigOptionFloats>("flush_multiplier")->values}}},
-            {"tower", {m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front(),
-                       m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front()}}};
+            {"shown", m_plate}}; // for project.open
 }
 
 // Skips what no longer exists instead of failing: profiles change between versions of the app.
@@ -448,10 +459,6 @@ void Engine::restore_session(const json &state)
             if (saved.size() == values.size()) values = saved;
         }
     m_presets->project_config.set_deserialize("curr_bed_type", state.value("plate", m_presets->project_config.option("curr_bed_type")->serialize()), substitutions);
-    if (state.contains("tower")) {
-        m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front() = state["tower"].at(0);
-        m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front() = state["tower"].at(1);
-    }
 }
 
 // What the user changed in the print settings without saving it.
@@ -554,6 +561,7 @@ void Engine::register_presets()
     };
     m_methods["plate.set"] = [this](const json &a) {
         m_presets->project_config.set_deserialize_strict("curr_bed_type", a.at("value").get<std::string>());
+        shown().config.erase("curr_bed_type");
         return presets_state();
     };
     m_methods["preset.save"] = [this](const json &a) {

@@ -154,18 +154,32 @@ double modifier_of(const std::string &name)
 }
 } // namespace
 
-const json *Engine::calibration() const
+const json *Engine::calibration(const Model &model) const
 {
     for (auto it = m_calibrations.rbegin(); it != m_calibrations.rend(); ++it)
-        for (const ModelObject *object : m_model.objects)
+        for (const ModelObject *object : model.objects)
             if (it->objects.count(object->id().id) > 0) return &it->request;
     return nullptr;
+}
+
+void Engine::follow_calibration(const ModelObject &object, const ModelObject &copy)
+{
+    for (Calibration &test : m_calibrations)
+        if (test.objects.count(object.id().id) > 0) test.objects.insert(copy.id().id);
 }
 
 DynamicPrintConfig Engine::full_config() const
 {
     DynamicPrintConfig config = m_presets->full_config(false);
-    const json        *test   = calibration();
+    auto               x = new ConfigOptionFloats(), y = new ConfigOptionFloats();
+    for (const Plate &plate : m_plates) {
+        x->values.push_back(plate.tower.x());
+        y->values.push_back(plate.tower.y());
+    }
+    config.set_key_value("wipe_tower_x", x);
+    config.set_key_value("wipe_tower_y", y);
+    config.apply(shown().config, true);
+    const json *test = calibration();
     if (test == nullptr) return config;
 
     const std::string kind   = (*test)["kind"];
@@ -232,12 +246,17 @@ Calib_Params Engine::calibration_params(const DynamicPrintConfig &config) const
     return params;
 }
 
-void Engine::adopt_calibration(const std::string &text, const std::vector<ModelObject *> &objects)
+void Engine::adopt_calibration(const std::string &text, int plate, const std::vector<ModelObject *> &objects)
 {
     try {
-        json test = checked(json::parse(text));
+        json saved = json::parse(text);
+        if (saved.is_array()) { // one for each plate that has a test
+            const auto mine = std::find_if(saved.begin(), saved.end(), [plate](const json &test) { return test.value("plate", 0) == plate; });
+            if (mine == saved.end()) return;
+            saved = json(*mine);
+        }
+        json test = checked(saved);
         if (test["slot"].get<size_t>() >= m_presets->filament_presets.size()) test["slot"] = 0;
-        const json saved = json::parse(text);
         if (test["kind"] == "flow") {
             test["flow"]      = saved.at("flow").get<double>();
             test["modifiers"] = saved.at("modifiers").get<std::vector<double>>();
@@ -255,7 +274,13 @@ void Engine::start_calibration(const json &args)
     const size_t      slot = test["slot"];
     if (slot >= m_presets->filament_presets.size()) throw UserError("Unknown filament");
 
-    m_model.clear_objects(); // before the settings are read: another test may be there
+    // On a plate of its own. The settings are read once the one before is gone: it had its own.
+    if (calibration() == nullptr && !m_model.objects.empty()) {
+        add_plate(m_plates.size());
+        show_plate(m_plates.size() - 1);
+    }
+    m_model.clear_objects();
+    m_model.plates_custom_gcodes.clear();
     const DynamicPrintConfig config = full_config();
     const double             nozzle = value_of(config, "nozzle_diameter");
     const Vec3d              bed    = m_volume.bounding_volume().size();
@@ -370,7 +395,7 @@ void Engine::start_calibration(const json &args)
     for (const ModelObject *object : added)
         for (const ModelInstance *instance : object->instances)
             if (instance->print_volume_state != ModelInstancePVS_Inside) throw UserError(tr("An object is laid over the boundary of plate or exceeds the height limit.\nPlease solve the problem by moving it totally on or off the plate, and confirming that the height is within the build volume."));
-    if (m_calibrations.size() >= 40) m_calibrations.erase(m_calibrations.begin());
+    if (m_calibrations.size() >= 500) m_calibrations.erase(m_calibrations.begin());
     m_calibrations.push_back(std::move(entry));
 }
 } // namespace sc

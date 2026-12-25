@@ -581,13 +581,16 @@ class Plate(unittest.TestCase):
                 box = scene["objects"][0]["instances"][0]
                 for axis in (0, 1):
                     self.assertAlmostEqual((box["min"][axis] + box["max"][axis]) / 2, 128, places=2)
-        # Everything at once: brought back on the plate.
-        reset()
-        for settings in (False, True):
+        # All of them, each on its own.
+        for method in ("project.open", "model.add"):
             reset()
-            scene = engine("model.add", path=path, settings=settings)["scene"]
-            self.assertEqual(len(scene["objects"]), 3)
-            self.assert_inside(scene)
+            scene = engine(method, path=path, settings=method == "project.open")["scene"]
+            self.assertEqual([(p["name"], p["objects"]) for p in scene["plates"]], [("Socle", 1), ("", 1), ("Écrou & vis", 1)])
+            self.assertEqual(scene["plate"], 0)
+            for index, name in enumerate(("cube-30mm", "tshape", "cube-30mm")):
+                scene = engine("plate.select", plate=index)
+                self.assertEqual([o["name"] for o in scene["objects"]], [name])
+                self.assert_inside(scene)
 
     def test_plates_of_other_files(self):
         self.assertEqual(engine("file.plates", path=str(CUBE)), [])
@@ -614,6 +617,437 @@ class Plate(unittest.TestCase):
         path = f"{work}/out.stl"
         engine("export.stl", path=path)
         self.assertEqual(os.path.getsize(path), 84 + 50 * 12)
+
+
+class Plates(unittest.TestCase):
+    TWO = [{"preset": "Elegoo PLA @EC2", "color": "#E53935"}, {"preset": "Elegoo PLA Matte @EC2", "color": "#FFFFFF"}]
+
+    def setUp(self):
+        reset()
+
+    def tearDown(self):
+        reset()
+
+    def cube(self, size=20):
+        return engine("shape.add", shape="cube", size=size)["objects"][-1]
+
+    def counts(self, scene=None):
+        return [plate["objects"] for plate in (scene or engine("scene"))["plates"]]
+
+    def boxes(self, scene):
+        return [(i["min"], i["max"]) for o in scene["objects"] for i in o["instances"]]
+
+    def test_each_has_its_objects(self):
+        self.cube()
+        scene = engine("plate.add")
+        self.assertEqual((scene["plate"], scene["objects"], self.counts(scene)), (1, [], [1, 0]))
+        engine("shape.add", shape="cone", size=30)
+        scene = engine("duplicate", copies=2)
+        self.assertEqual(self.counts(scene), [1, 3])
+        first = engine("plate.select", plate=0)
+        self.assertEqual((first["plate"], [o["name"] for o in first["objects"]]), (0, ["cube"]))
+        self.assertEqual(engine.pick(*engine.project(128, 128, 20))["object"], first["objects"][0]["id"])
+        with self.assertRaises(EngineError):
+            engine("plate.select", plate=2)
+        # Emptying one does not touch the other; starting again removes both.
+        engine("delete")
+        self.assertEqual(self.counts(), [0, 3])
+        scene = engine("clear")
+        self.assertEqual((scene["plate"], self.counts(scene)), (0, [0]))
+        self.assertEqual(self.counts(engine("undo")), [0, 3])
+
+    def test_changes_of_the_list(self):
+        self.cube()
+        engine("plate.rename", plate=0, name="  Socle ")
+        engine("plate.config", plate=0, key="print_sequence", value="by object")
+        scene = engine("plate.duplicate", plate=0)
+        self.assertEqual((scene["plate"], self.counts(scene)), (1, [1, 1]))
+        self.assertEqual([p["name"] for p in scene["plates"]], ["Socle", ""])
+        self.assertEqual([p["config"] for p in scene["plates"]], [{"print_sequence": "by object"}] * 2)
+        self.assertNotEqual(scene["objects"][0]["id"], engine("plate.select", plate=0)["objects"][0]["id"])
+        engine("plate.add")
+        scene = engine("plate.order", plate=2, to=0)
+        self.assertEqual((scene["plate"], [p["name"] for p in scene["plates"]], self.counts(scene)), (0, ["", "Socle", ""], [0, 1, 1]))
+        self.assertTrue(engine("plate.lock", plate=1, locked=True)["plates"][1]["locked"])
+        engine("plate.select", plate=1)
+        scene = engine("plate.delete", plate=1)
+        self.assertEqual((scene["plate"], self.counts(scene)), (1, [0, 1]))
+        scene = engine("undo")
+        self.assertEqual((scene["plate"], self.counts(scene), scene["plates"][1]["name"], scene["plates"][1]["locked"]), (1, [0, 1, 1], "Socle", True))
+        self.assertEqual(self.counts(engine("redo")), [0, 1])
+        # The last one is emptied instead.
+        engine("plate.delete", plate=0)
+        scene = engine("plate.delete", plate=0)
+        self.assertEqual(self.counts(scene), [0])
+
+    def test_undo_shows_where_it_happened(self):
+        cube = self.cube()
+        engine("plate.add")
+        self.cube()
+        engine("plate.select", plate=0)
+        engine("move", instances=[cube["instances"][0]["id"]], delta=[10, 0, 0])
+        engine("plate.select", plate=1)
+        scene = engine("undo")
+        self.assertEqual((scene["plate"], self.counts(scene)), (0, [1, 1]))
+        self.assertAlmostEqual(scene["objects"][0]["instances"][0]["offset"][0], cube["instances"][0]["offset"][0])
+        engine("plate.select", plate=1)
+        scene = engine("redo")
+        self.assertEqual(scene["plate"], 0)
+        self.assertAlmostEqual(scene["objects"][0]["instances"][0]["offset"][0], cube["instances"][0]["offset"][0] + 10)
+
+    def test_objects_change_plate(self):
+        cube = self.cube()
+        engine("move", delta=[30, 20, 0])
+        engine("paint.begin", kind="support")
+        engine("paint.end")
+        scene = engine("plate.move", instances=[cube["instances"][0]["id"]])
+        self.assertEqual((scene["plate"], self.counts(scene)), (0, [0, 1]))
+        scene = engine("plate.select", plate=1)
+        self.assertEqual(scene["objects"][0]["id"], cube["id"])
+        self.assertAlmostEqual(scene["objects"][0]["instances"][0]["offset"][0], cube["instances"][0]["offset"][0] + 30)  # where it was
+        # Beside what is already there.
+        engine("plate.select", plate=0)
+        other = self.cube()
+        engine("move", delta=[30, 20, 0])
+        engine("plate.move", instances=[other["instances"][0]["id"]], plate=1)
+        (a, b), (c, d) = self.boxes(engine("plate.select", plate=1))
+        self.assertTrue(b[0] <= c[0] or d[0] <= a[0] or b[1] <= c[1] or d[1] <= a[1], ((a, b), (c, d)))
+        # Some of the copies only: they become an object of their own.
+        scene = engine("duplicate", objects=[cube["id"]], copies=2)
+        copies = [i["id"] for i in scene["objects"][0]["instances"]]
+        self.assertEqual(self.counts(engine("plate.move", instances=copies[1:], plate=0)), [2, 2])
+        # No room: refused, and nothing changed.
+        reset()
+        self.cube(250)
+        engine("plate.add")
+        scene = self.cube(100)
+        with self.assertRaisesRegex(EngineError, "no-room"):
+            engine("plate.move", instances=[scene["instances"][0]["id"]], plate=0)
+        self.assertEqual(self.counts(), [1, 1])
+
+    def test_the_rest_goes_on_the_next_plates(self):
+        cube = self.cube(70)
+        scene = engine("duplicate", copies=19)
+        self.assertEqual(scene["note"], "spilled")
+        self.assertEqual((scene["plate"], self.counts(scene)), (0, [9, 9, 2]))
+        for plate in range(3):
+            scene = engine("plate.select", plate=plate)
+            self.assertTrue(all(i["state"] == "inside" for o in scene["objects"] for i in o["instances"]))
+        self.assertEqual(self.counts(engine("undo")), [1])
+        # What is too large for any plate stays beside this one.
+        engine("scale", instances=[cube["instances"][0]["id"]], factor=[5, 1, 1])
+        self.assertEqual(self.counts(engine("arrange")), [1])
+        self.assertEqual(engine("scene")["objects"][0]["instances"][0]["state"], "outside")
+
+    def test_a_new_object_without_room(self):
+        self.cube(250)
+        scene = engine("shape.add", shape="cone", size=60)
+        self.assertEqual((scene["note"], scene["plate"], self.counts(scene)), ("next-plate", 1, [1, 1]))
+        reply = engine("model.add", path=str(CUBE))
+        self.assertEqual((reply["scene"]["plate"], self.counts(reply["scene"])), (1, [1, 2]))
+        engine("plate.select", plate=0)
+        reply = engine("model.add", path=str(CUBE))
+        self.assertEqual((reply["notes"], reply["scene"]["plate"], self.counts(reply["scene"])), (["next-plate"], 1, [1, 1, 2]))
+
+    def test_locked(self):
+        self.cube()
+        before = self.boxes(engine("move", delta=[40, 40, 0]))
+        engine("plate.lock", plate=0, locked=True)
+        for method, more in (("arrange", {}), ("fill", {}), ("plates.arrange", {})):
+            with self.assertRaisesRegex(EngineError, "locked-plate"):
+                engine(method, **more)
+        scene = engine("duplicate", copies=2)
+        self.assertEqual(self.boxes(scene)[0], before[0])
+        engine("plate.add")
+        self.cube()
+        scene = engine("plates.arrange")
+        self.assertEqual(self.counts(scene), [3, 1])
+
+    def test_everything_on_as_few_plates_as_possible(self):
+        for _ in range(4):
+            self.cube(60)
+            engine("plate.add")
+        engine("plate.config", plate=3, key="print_sequence", value="by object")
+        engine("plate.select", plate=3)
+        self.assertEqual(self.counts(), [1, 1, 1, 1, 0])
+        scene = engine("plates.arrange", distance=5)
+        self.assertEqual((scene["plate"], self.counts(scene)), (1, [3, 1]))
+        self.assertNotIn("note", scene)
+        scene = engine("plate.select", plate=0)
+        self.assertTrue(all(i["state"] == "inside" for o in scene["objects"] for i in o["instances"]))
+        self.assertEqual(self.counts(engine("undo")), [1, 1, 1, 1, 0])
+        # Several are needed.
+        reset()
+        self.cube(70)
+        engine("duplicate", copies=8)
+        engine("plate.add")
+        self.cube(70)
+        engine("duplicate", copies=3)
+        scene = engine("plates.arrange")
+        self.assertEqual(self.counts(scene), [9, 4])
+
+    def test_their_own_settings(self):
+        self.cube()
+        engine("plate.add")
+        self.cube()
+        presets = engine("presets")
+        other = next(p["value"] for p in presets["plates"] if p["value"] != presets["plate"])
+        engine("plate.config", plate=1, key="curr_bed_type", value=other)
+        engine("plate.config", plate=1, key="print_sequence", value="by object")
+        now = engine("presets")
+        self.assertEqual((now["plate"], now["print"]["oneByOne"]), (other, True))
+        config = engine("config", type="print")
+        self.assertEqual((config["values"]["print_sequence"], config["own"]), ("by object", ["print_sequence"]))
+        engine("plate.select", plate=0)
+        now = engine("presets")
+        self.assertEqual((now["plate"], now["print"]["oneByOne"]), (presets["plate"], False))
+        self.assertEqual(engine("config", type="print")["own"], [])
+        # Chosen for everything while this plate is shown: its own value gives way.
+        engine("plate.select", plate=1)
+        engine("config.set", type="print", values={"print_sequence": "by layer"})
+        engine("plate.set", value=presets["plate"])
+        self.assertEqual(engine("scene")["plates"][1]["config"], {})
+        self.assertEqual((engine("presets")["plate"], engine("presets")["print"]["oneByOne"]), (presets["plate"], False))
+        with self.assertRaises(EngineError):
+            engine("plate.config", plate=1, key="wall_loops", value=2)
+
+    def test_a_vase_on_one_plate(self):
+        self.cube()
+        engine("plate.duplicate", plate=0)
+        scene = engine("plate.config", plate=1, key="spiral_mode", value=True)
+        self.assertEqual(scene["objects"][0]["config"]["wall_loops"], "1")
+        self.assertIn("wall_loops", engine("shape.add", shape="cone", size=20)["objects"][1]["config"])
+        engine("delete", instances=[engine("scene")["objects"][1]["instances"][0]["id"]])
+        engine("slice")
+        engine("gcode.save", path=f"{work}/vase.gcode")
+        vase = pathlib.Path(f"{work}/vase.gcode").read_text()
+        engine("plate.select", plate=0)
+        self.assertNotIn("wall_loops", engine("scene")["objects"][0]["config"])
+        engine("slice")
+        engine("gcode.save", path=f"{work}/cube.gcode")
+        solid = pathlib.Path(f"{work}/cube.gcode").read_text()
+        self.assertIn("; spiral_mode = 1", vase)
+        self.assertIn("; spiral_mode = 0", solid)
+        self.assertLess(len(vase), len(solid))
+
+    def test_order_of_the_filaments(self):
+        engine("filaments.set", slots=self.TWO + [{"preset": "Elegoo PLA @EC2", "color": "#1E88E5"}])
+        ids = [self.cube(12)["id"] for _ in range(3)]
+        for filament, id in enumerate(ids):
+            engine("extruder", objects=[id], extruder=filament + 1)
+        engine("plate.config", plate=0, key="first_layer_print_sequence", value=[3, 1])
+        scene = engine("plate.config", plate=0, key="other_layers_print_sequence", value=[{"from": 2, "to": 10, "order": [2, 3, 1]}])
+        self.assertEqual(scene["plates"][0]["config"], {"first_layer_print_sequence": [3, 1, 2], "other_layers_print_sequence": [{"from": 2, "to": 10, "order": [2, 3, 1]}]})
+        engine("slice")
+        engine("gcode.save", path=f"{work}/order.gcode")
+        first, second = pathlib.Path(f"{work}/order.gcode").read_text().split(";LAYER_CHANGE")[1:3]
+        seen = lambda text: [int(t) for t in re.findall(r"^T(\d+)", text, flags=re.M)]
+        self.assertEqual(seen(first)[-2:], [0, 1])
+        self.assertEqual(seen(second), [2, 0])  # the second filament is already there
+        # The numbers follow when a filament goes away.
+        scene = engine("filament.remove", slot=1)
+        self.assertEqual(scene["plates"][0]["config"], {"first_layer_print_sequence": [2, 1], "other_layers_print_sequence": [{"from": 2, "to": 10, "order": [2, 1]}]})
+        self.assertEqual(engine("undo")["plates"][0]["config"]["first_layer_print_sequence"], [3, 1, 2])
+        engine("filaments.set", slots=self.TWO[:1])
+        self.assertEqual(engine("scene")["plates"][0]["config"]["first_layer_print_sequence"], [1])
+
+    def test_each_keeps_its_slicing(self):
+        engine("model.add", path=str(CUBE))
+        one = engine("slice")
+        self.assertRegex(one["name"], r"_cube-30mm_Elegoo.*\.gcode$")
+        info, move, lines = engine("preview.info"), engine("preview.move"), engine("preview.gcode", line=1000, count=40)
+        engine("preview.show", on=True)
+        engine.layers(0, 60)
+        before = picture("plates-first")
+        engine("plate.add")
+        self.assertIsNone(engine("result"))
+        self.assertFalse(engine("preview.show", on=True))
+        engine("model.add", path=str(TSHAPE))
+        two = engine("slice")
+        self.assertRegex(two["name"], r"_tshape_plate_2_Elegoo")
+        self.assertNotEqual(one["time"], two["time"])
+        engine("plate.rename", plate=1, name="Support / test")
+        self.assertRegex(engine("result")["name"], r"_tshape_Support _ test_Elegoo")
+        # Back to the first one: its layers are read again from its file.
+        scene = engine("plate.select", plate=0)
+        self.assertEqual([(p["result"]["fresh"], p["result"]["time"]) for p in scene["plates"]], [(True, one["time"]), (True, two["time"])])
+        self.assertEqual(engine("result")["path"], one["path"])
+        self.assertTrue(engine("preview.show", on=True))
+        again = engine("preview.info")
+        self.assertEqual(again["layers"], info["layers"])
+        self.assertEqual([r["name"] for r in again["roles"]], [r["name"] for r in info["roles"]])
+        for a, b in zip(again["roles"], info["roles"]):
+            self.assertAlmostEqual(a["time"], b["time"], delta=max(0.5, b["time"] * 0.01))
+        self.assertEqual(engine("preview.gcode", line=1000, count=40), lines)
+        self.assertEqual(engine("preview.move")["last"], move["last"])
+        engine.layers(0, 60)
+        self.assertEqual(picture("plates-again"), before)
+        # Sliced again at once, when nothing changed.
+        since = time.monotonic()
+        self.assertEqual(engine("slice")["path"], one["path"])
+        self.assertLess(time.monotonic() - since, 0.5)
+
+    def test_what_makes_a_slicing_old(self):
+        fresh = lambda: [p["result"] and p["result"]["fresh"] for p in engine("scene")["plates"]]
+        cube = self.cube()
+        engine("slice")
+        engine("plate.duplicate", plate=0)
+        self.assertEqual(fresh(), [True, None])
+        path = engine("slice")["path"]
+        self.assertEqual(fresh(), [True, True])
+        engine("move", delta=[10, 0, 0])
+        self.assertEqual(fresh(), [True, False])
+        engine("undo")
+        self.assertEqual(fresh(), [True, True])
+        engine("plate.config", plate=1, key="print_sequence", value="by object")
+        self.assertEqual(fresh(), [True, False])
+        engine("plate.config", plate=1, key="print_sequence", value=None)
+        self.assertEqual(fresh(), [True, True])
+        engine("config.set", type="print", values={"wall_loops": 3})
+        self.assertEqual(fresh(), [False, False])
+        engine("config.set", type="print", values={"wall_loops": 2})
+        self.assertEqual(fresh(), [True, True])
+        # The name of a profile changes nothing.
+        engine("config.set", type="print", values={"wall_loops": 3})
+        engine("slice")
+        engine("preset.save", type="print", name="Trois parois")
+        self.addCleanup(engine, "preset.delete", type="print", name="Trois parois")
+        self.assertEqual(fresh(), [False, True])
+        # The files of what was sliced before are gone.
+        self.assertFalse(os.path.exists(path))
+        engine("clear")
+        self.assertEqual([f for f in os.listdir(f"{work}/temp") if f.startswith("sliced-")], [])
+        self.assertIsNotNone(cube)
+
+    def test_there_and_back(self):
+        """Saved as the desktop has them, side by side, then opened again."""
+        engine("filaments.set", slots=self.TWO)
+        cube = self.cube()
+        engine("move", delta=[40, -30, 0])
+        engine("layer.code", z=4.0, type="pause", text="Aimant")
+        engine("plate.rename", plate=0, name="Écrou & vis")
+        engine("plate.lock", plate=0, locked=True)
+        engine("plate.add")
+        for x, y in ((0, 0), (170, 10), (-200, 0), (10, 190), (-20, -300), (400, 400)):  # on the plate, then beside it, on every side
+            self.cube(30)
+            scene = engine("scene")
+            engine("move", instances=[scene["objects"][-1]["instances"][0]["id"]], delta=[128 + x - scene["objects"][-1]["instances"][0]["offset"][0], 128 + y - scene["objects"][-1]["instances"][0]["offset"][1], 0])
+        engine("plate.config", plate=1, key="print_sequence", value="by object")
+        engine("plate.add")
+        engine("shape.add", shape="cone", size=25)
+        part = engine("shape.add", shape="cube", size=10, object=engine("scene")["objects"][0]["id"], type="part")["objects"][0]["volumes"][-1]["id"]
+        engine("extruder", volume=part, extruder=2)
+        engine("tower.move", x=30, y=40)
+        engine("plate.add")
+        engine("shape.add", shape="cylinder", size=25)
+        before = [engine("plate.select", plate=i) for i in range(4)]
+        path = f"{work}/plates.3mf"
+        engine("project.save", path=path)
+        self.assertEqual([(p["name"], p["objects"], pathlib.Path(p["picture"]).read_bytes()[:4]) for p in engine("file.plates", path=path, folder=work)],
+                         [("Écrou & vis", 1, b"\x89PNG"), ("", 6, b"\x89PNG"), ("", 1, b"\x89PNG"), ("", 1, b"\x89PNG")])
+        for how in ({"settings": False, "restore": True, "show": 2}, {"settings": False}, {"settings": True}):
+            engine("clear")
+            scene = engine("project.open", path=path, **how)["scene"]
+            self.assertEqual(scene["plate"], how.get("show", 0))
+            keep = lambda plates: [{k: p[k] for k in ("name", "locked", "objects", "config")} for p in plates]
+            self.assertEqual(keep(scene["plates"]), keep(before[0]["plates"]))
+            for index, old in enumerate(before):
+                scene = engine("plate.select", plate=index)
+                for a, b in zip(self.boxes(scene), self.boxes(old)):
+                    for corner in (0, 1):
+                        for axis in range(3):
+                            self.assertAlmostEqual(a[corner][axis], b[corner][axis], places=2, msg=f"plate {index}, {how}")
+                self.assertEqual([c["text"] for c in scene["layerCodes"]], [c["text"] for c in old["layerCodes"]])
+                if old["tower"]:
+                    self.assertAlmostEqual(scene["tower"]["x"], 30, places=2)
+        # In the file, what lies beside its plate is on none of the others.
+        with zipfile.ZipFile(path) as archive:
+            text = archive.read("Metadata/model_settings.config").decode()
+            root = archive.read("3D/3dmodel.model").decode()
+        self.assertEqual(text.count("<plate>"), 4)
+        places = [[float(v) for v in m.split()][9:11] for m in re.findall(r'<item [^>]*transform="([^"]+)"', root)]
+        self.assertEqual(len(places), 9)
+        stride = 256 * 1.2
+        on = lambda x, y: [c + 2 * r for r in (0, 1) for c in (0, 1) if -10 <= x - c * stride <= 266 and -10 <= y + r * stride <= 266]
+        self.assertEqual([on(*place) for place in places], [[0], [1], [], [], [], [], [], [2], [3]])
+        self.assertIsNotNone(cube)
+
+    def test_added_to_another_project(self):
+        self.cube()
+        engine("plate.duplicate", plate=0)
+        path = f"{work}/pair.3mf"
+        engine("project.save", path=path)
+        engine("clear")
+        self.cube()
+        scene = engine("model.add", path=path, settings=False)["scene"]
+        self.assertEqual((scene["plate"], self.counts(scene)), (1, [1, 1, 1]))
+        engine("undo")
+        engine("plate.add")
+        scene = engine("model.add", path=path, settings=False)["scene"]  # the empty one is used first
+        self.assertEqual((scene["plate"], self.counts(scene)), (1, [1, 1, 1]))
+
+    def test_opening_keeps_what_was_put_aside(self):
+        self.cube()
+        engine("move", delta=[170, 0, 0])
+        before = self.boxes(engine("scene"))
+        path = f"{work}/aside.3mf"
+        engine("project.save", path=path)
+        for how in ({"restore": True}, {}):
+            scene = engine("project.open", path=path, settings=False, **how)["scene"]
+            for a, b in zip(self.boxes(scene)[0], before[0]):
+                self.assertAlmostEqual(a[0], b[0], places=2)
+
+    def test_tests_have_their_own_plate(self):
+        self.cube()
+        scene = engine("calibration.start", kind="temperature", start=230, end=200, slot=0, name="Température")
+        self.assertEqual((scene["plate"], self.counts(scene), scene["calibration"]["kind"]), (1, [1, 1], "temperature"))
+        scene = engine("calibration.start", kind="retraction", start=0, end=2, step=0.1, slot=0, name="Rétraction")  # takes the place of the other test
+        self.assertEqual((scene["plate"], self.counts(scene), scene["calibration"]["kind"]), (1, [1, 1], "retraction"))
+        engine("plate.duplicate", plate=1)
+        self.assertIsNone(engine("plate.select", plate=0)["calibration"])
+        path = f"{work}/tests.3mf"
+        engine("project.save", path=path)
+        engine("clear")
+        engine("project.open", path=path)
+        self.assertEqual([(engine("plate.select", plate=i)["calibration"] or {}).get("kind") for i in range(3)], [None, "retraction", "retraction"])
+
+    def test_filaments_of_every_plate(self):
+        engine("filaments.set", slots=self.TWO)
+        cube = self.cube()
+        engine("extruder", objects=[cube["id"]], extruder=2)
+        engine("plate.add")
+        self.cube()
+        scene = engine("scene")
+        self.assertEqual((scene["usedFilaments"], scene["filamentsInUse"]), ([1], [1, 2]))
+        engine("filaments.set", slots=self.TWO[:1])
+        self.assertEqual(engine("plate.select", plate=0)["objects"][0]["extruder"], 1)
+
+    def test_pictures(self):
+        self.cube(60)
+        engine("plate.add")
+        engine("plate.add")
+        engine("shape.add", shape="cone", size=80)
+        folder = f"{work}/pictures"
+        first = engine("plates.pictures", folder=folder)
+        self.assertEqual([bool(p) for p in first], [True, False, True])
+        self.assertEqual(sorted(os.listdir(folder)), sorted(os.path.basename(p) for p in first if p))
+        images = [pathlib.Path(p).read_bytes() for p in first if p]
+        self.assertNotEqual(*images)
+        if OUTPUT:
+            for index, image in enumerate(images):
+                pathlib.Path(f"{OUTPUT}/plate-picture-{index}.png").write_bytes(image)
+        engine("move", delta=[20, 0, 0])
+        second = engine("plates.pictures", folder=folder)
+        self.assertEqual(second[0], first[0])
+        self.assertNotEqual(second[2], first[2])
+        self.assertEqual(len(os.listdir(folder)), 2)
+
+    def test_most_plates(self):
+        for _ in range(35):
+            engine("plate.add")
+        with self.assertRaisesRegex(EngineError, "too-many-plates"):
+            engine("plate.add")
+        self.assertEqual(len(engine("scene")["plates"]), 36)
 
 
 class View(unittest.TestCase):
@@ -1805,7 +2239,6 @@ class SameAsDesktop(unittest.TestCase):
 
     def compare(self, name, model, printer=None, slots=None, prepare=None, reopen=False, **settings):
         reset()
-        home = os.environ["ELEGOO_SLICER"]
         if printer:
             engine("printer.select", preset=printer)
         if slots:
@@ -1821,15 +2254,22 @@ class SameAsDesktop(unittest.TestCase):
         if reopen:
             self.assertTrue(engine("project.open", path=project)["settings"])
         engine("slice")
+        self.desktop(project, output)
+        self.same(name, f"{output}/plate_1.gcode")
+
+    def desktop(self, project, output):
+        home = os.environ["ELEGOO_SLICER"]
         shutil.rmtree(output, ignore_errors=True)
         os.makedirs(output)
         env = dict(os.environ, LD_LIBRARY_PATH=f"{home}/bin:{home}/lib:{home}/usr/lib")
         done = subprocess.run(["xvfb-run", "-a", f"{home}/bin/elegoo-slicer", "--slice", "0", "--outputdir", output, project],
                               env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
+
+    def same(self, name, desktop):
         path = f"{work}/ours.gcode"
         engine("gcode.save", path=path)
-        ours, official = normalized(pathlib.Path(path).read_text()), normalized(pathlib.Path(f"{output}/plate_1.gcode").read_text())
+        ours, official = normalized(pathlib.Path(path).read_text()), normalized(pathlib.Path(desktop).read_text())
         if OUTPUT:
             pathlib.Path(f"{OUTPUT}/ours-{name}.gcode").write_text("\n".join(ours))
             pathlib.Path(f"{OUTPUT}/official-{name}.gcode").write_text("\n".join(official))
@@ -1887,6 +2327,38 @@ class SameAsDesktop(unittest.TestCase):
             engine("order", object=scene["objects"][2]["id"], to=0)
             engine("arrange", distance=5)
         self.compare("order", CUBE, prepare=prepare, print_sequence="by object")
+
+    def test_several_plates(self):
+        """Each plate with its own settings, its own filaments and its own prime tower."""
+        reset()
+        engine("filaments.set", slots=Plates.TWO)
+        engine("model.add", path=str(CUBE))
+        engine("shape.add", shape="cone", size=30)
+        engine("plate.config", plate=0, key="print_sequence", value="by object")
+        engine("arrange", distance=5)
+        engine("plate.add")
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
+        engine("shape.add", shape="cube", size=12, object=item["id"], type="part")
+        part = engine("scene")["objects"][0]["volumes"][-1]["id"]
+        engine("volume.transform", volume=part, move=[15, 0, 0])
+        engine("extruder", volume=part, extruder=2)
+        engine("tower.move", x=40, y=60)
+        engine("plate.config", plate=1, key="first_layer_print_sequence", value=[2, 1])
+        engine("plate.add")
+        engine("model.add", path=str(TSHAPE))
+        engine("plate.config", plate=2, key="spiral_mode", value=True)
+        # The desktop starts each loop from the corner nearest to its first plate: the same as here on its first row only,
+        # which has three plates when there are five.
+        for size in (10, 12):
+            engine("plate.add")
+            engine("shape.add", shape="cube", size=size)
+        project, output = f"{work}/plates.3mf", f"{work}/official-plates"
+        engine("project.save", path=project)
+        self.desktop(project, output)
+        for plate in range(3):
+            engine("plate.select", plate=plate)
+            engine("slice")
+            self.same(f"plate-{plate + 1}", f"{output}/plate_{plate + 1}.gcode")
 
     def test_purge_by_hand(self):
         def prepare(item):

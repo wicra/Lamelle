@@ -371,7 +371,7 @@ json Engine::postures(const json &args)
 void Engine::apply_plan(const json &plan)
 {
     if (plan.contains("objects") && objects_of(plan).empty()) throw UserError("Unknown object");
-    std::set<const ModelInstance *> turned;
+    std::vector<ModelInstance *> turned;
     for (const json &item : plan.value("turns", json::array())) {
         ModelObject &object = *object_by_id(item.at("object").get<size_t>());
         const Vec3d  up     = to_vec3(item.at("up")).normalized();
@@ -379,7 +379,7 @@ void Engine::apply_plan(const json &plan)
         const Vec3d  side   = object.instances.front()->get_matrix_no_offset().linear().transpose() * up;
         for (ModelInstance *instance : object.instances) {
             stand(*instance, (instance->get_matrix_no_offset().linear().inverse().transpose() * side).normalized());
-            turned.insert(instance);
+            turned.push_back(instance);
         }
         object.layer_height_profile.clear(); // was made for the other posture
     }
@@ -411,7 +411,7 @@ void Engine::apply_plan(const json &plan)
         crowded |= instance->print_volume_state != ModelInstancePVS_Inside;
         for (const ModelInstance *other : instances_of(json::object())) crowded |= other != instance && box.intersects(other->get_object()->instance_bounding_box(*other));
     }
-    if (crowded) arrange(false, 0.);
+    if (crowded) put_aside(shown().locked ? place(turned) : arrange(false, 0.));
 }
 
 // Slices what a plan would give, apart from the plate, which does not change. With supports only if the object needs them.
@@ -431,20 +431,14 @@ json Engine::try_plan(const json &plan)
     {
         struct Borrowed // the plate and the settings, given back whatever happens
         {
-            Engine             &engine;
-            const Model         model;
-            const PrintSettings settings;
-            const double        x, y;
+            Engine        &engine;
+            const Snapshot before;
             ~Borrowed()
             {
-                engine.m_model = model;
+                engine.restore(before);
                 engine.m_note.clear();
-                engine.set_print_settings(settings);
-                engine.m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front() = x;
-                engine.m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front() = y;
             }
-        } borrowed{*this, m_model, print_settings(), m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front(),
-                   m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front()};
+        } borrowed{*this, snapshot("", ALSO_PRINT)};
 
         if (plan.contains("objects")) {
             const std::vector<ModelObject *> only = objects_of(plan);
@@ -472,7 +466,7 @@ json Engine::try_plan(const json &plan)
         for (const ModelObject *object : m_model.objects)
             if (!hanging && !object->instances.empty() && decided.count(object->id().id) == 0)
                 hanging = Shape(*object, *object->instances.front(), view).measure(Vec3d::UnitZ(), overhang_threshold(*object, config)).needs_supports();
-        shot  = view.prepare(scene_volumes(), palette());
+        shot  = view.prepare(scene_volumes(m_model), palette());
         model = m_model;
     }
 
@@ -492,15 +486,9 @@ json Engine::try_plan(const json &plan)
     };
 
     bool             needed = hanging;
-    const fs::path   path   = fs::path(m_temp) / ("trial-" + std::to_string(++m_trials));
-    const fs::path   gcode = path.string() + ".gcode", picture = path.string() + ".png";
+    const std::string path = m_temp + "/trial-" + std::to_string(++m_trials), picture = path + ".png";
     SliceResult      result;
-    result.gcode_path = gcode.string();
-    struct Cleaned
-    {
-        const fs::path &file;
-        ~Cleaned() { boost::system::error_code ignored; fs::remove(file, ignored); }
-    } cleaned{gcode};
+    result.gcode_path = path + ".gcode";
 
     set_supports(hanging);
     run.work(*m_call_lock, [&] {
@@ -514,7 +502,7 @@ json Engine::try_plan(const json &plan)
         }
         print.export_gcode(result.gcode_path, &result.gcode, [](const ThumbnailsParams &) { return ThumbnailsList(); });
         shot.extra.emplace_back(std::make_shared<const indexed_triangle_set>(support_blocks(print)), SUPPORT_COLOR);
-        write_png(view.thumbnail(480, 360, &shot), picture.string());
+        write_png(view.thumbnail(480, 360, &shot), picture);
     });
 
     json   reply   = summarize(result, run.notes());
@@ -531,7 +519,7 @@ json Engine::try_plan(const json &plan)
     reply["contact"]  = contact;
     reply["supports"] = support;
     reply["needed"]   = !needed && !decided.empty() ? json() : json(needed); // null: painted supports need the setting as it is
-    reply["picture"]  = picture.string();
+    reply["picture"]  = picture;
     reply["seconds"]  = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
     reply.erase("path");
     return reply;
