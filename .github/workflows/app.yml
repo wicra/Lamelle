@@ -163,4 +163,8 @@ jobs:
           [ -s notes.md ] || { echo "CHANGELOG.md does not describe $version yet: not published"; exit 0; }
           mv apk/app-arm64-v8a-release.apk "Strate-$version.apk"
           sha256sum "Strate-$version.apk"
-          gh release create "v$version" "Strate-$version.apk" --target "$(git rev-parse HEAD)" --title "Strate $version" --notes-file notes.md
+          # The token of a run cannot tag a commit whose workflows are not those of today. This one holds the same app, unless it changed.
+          target="$(git rev-parse HEAD)"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          if git diff --quiet "$target" "$GITHUB_SHA" -- engine app ':!app/integration_test' CHANGELOG.md; then target="$GITHUB_SHA"; fi
+          gh release create "v$version" "Strate-$version.apk" --target "$target" --title "Strate $version" --notes-file notes.md
