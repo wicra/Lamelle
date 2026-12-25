@@ -12,7 +12,7 @@ import '../state/studio.dart';
 
 /// The 3D view with its gestures.
 ///
-/// One finger turns around, or moves what is selected, or paints. Two fingers slide and zoom.
+/// One finger turns around, or moves what is selected, or turns it by its handles, or paints. Two fingers slide and zoom.
 /// A tap selects, a long press adds to the selection, a double tap frames.
 class PlateView extends StatefulWidget {
   const PlateView({super.key, required this.studio});
@@ -23,7 +23,7 @@ class PlateView extends StatefulWidget {
   State<PlateView> createState() => _PlateViewState();
 }
 
-enum _Action { waiting, orbit, drag, slide, paint, camera, done }
+enum _Action { waiting, handle, orbit, drag, slide, paint, camera, done }
 
 class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMixin {
   Studio get studio => widget.studio;
@@ -113,12 +113,19 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     _fingers[event.pointer] = event.localPosition;
     if (_fingers.length == 1) {
       _start = _last = event.localPosition;
+      if (_editable && studio.handles.take(_start.dx * _scale, _start.dy * _scale)) {
+        _action = _Action.handle;
+        FocusManager.instance.primaryFocus?.unfocus();
+        unawaited(HapticFeedback.selectionClick());
+        return;
+      }
       _action = _Action.waiting;
       _hit = _editable ? view.pick(_start.dx * _scale, _start.dy * _scale) : null;
       _hold?.cancel();
       _hold = Timer(const Duration(milliseconds: 450), _held);
     } else {
       _hold?.cancel();
+      studio.handles.cancel(); // two fingers look around, whatever the first one was doing
       _finish();
       _action = _Action.camera;
       _pinch();
@@ -150,6 +157,8 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       _begin();
     }
     switch (_action) {
+      case _Action.handle:
+        if (studio.handles.move(at.dx * _scale, at.dy * _scale)) unawaited(HapticFeedback.selectionClick());
       case _Action.orbit:
         final by = (at - _last) * _scale;
         // The same movement of the finger turns as much on every screen.
@@ -198,6 +207,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       _tapped(event.localPosition);
       _action = _Action.done;
     }
+    if (_action == _Action.handle && event is PointerCancelEvent) studio.handles.cancel();
     if (_fingers.isEmpty) {
       _finish();
       _action = _Action.done;
@@ -207,6 +217,8 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
   void _finish() {
     if (_action == _Action.drag && _dragBy != (0.0, 0.0)) {
       unawaited(studio.moveSelection(_dragBy.$1, _dragBy.$2));
+    } else if (_action == _Action.handle) {
+      unawaited(studio.handles.drop());
     } else if (_action == _Action.slide) {
       unawaited(studio.emboss.drop());
     } else if (_action == _Action.paint) {
@@ -284,6 +296,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       _resize(constraints.biggest, MediaQuery.devicePixelRatioOf(context));
+      studio.handles.show(_scale);
       return Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _down,

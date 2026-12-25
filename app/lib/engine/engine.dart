@@ -31,6 +31,33 @@ class Hit {
 
 enum Gesture { orbit, pan, zoom }
 
+/// What the handles around the selection are for.
+enum Grip { none, turn, move, size }
+
+/// What a finger does with a handle. [back]: it was for nothing.
+enum HoldPhase { take, move, leave, back }
+
+/// How far a finger brought the handle that it holds.
+class Held {
+  const Held(this.grip, this.axis, this.value, {this.rests = false, this.flat = false});
+
+  final Grip grip;
+  final List<double> axis;
+
+  /// Degrees around the axis, millimetres along it, or how many times larger.
+  final double value;
+
+  /// It stopped there by itself; and there it lies flat, or is in the middle of the plate.
+  final bool rests, flat;
+
+  /// Nothing changed.
+  bool get nothing => switch (grip) {
+    Grip.turn => value.remainder(360).abs() < 1e-6,
+    Grip.size => (value - 1).abs() < 1e-6,
+    _ => value.abs() < 1e-6,
+  };
+}
+
 /// Port of the slicing engine: computations go through [call], touch goes through [view].
 abstract interface class SlicerEngine {
   Future<dynamic> call(String method, [Json arguments = const {}]);
@@ -60,6 +87,13 @@ abstract interface class EngineView {
   (double, double)? onPlane(double x, double y, [double z = 0]);
   (double, double)? project(double x, double y, double z);
   void drag(double dx, double dy, [double dz = 0]);
+
+  /// The handles around the selection. [dp]: pixels of the picture in a logical pixel.
+  void handles(Grip kind, double dp);
+
+  /// A finger takes the handle at this pixel, brings it to another one, and leaves it. What is selected follows on the
+  /// screen, until the engine is told. Nothing when there is no handle there, or not any more.
+  Held? hold(HoldPhase phase, double x, double y);
   bool paint(int phase, double x, double y);
   void showLayers(int first, int last);
   void showMoves(int last);
@@ -226,6 +260,26 @@ class _NativeView implements EngineView {
 
   @override
   void drag(double dx, double dy, [double dz = 0]) => _lib.drag(_handle, dx, dy, dz);
+
+  @override
+  void handles(Grip kind, double dp) => _lib.handles(_handle, kind.index, dp);
+
+  @override
+  Held? hold(HoldPhase phase, double x, double y) => switch (_lib.hold(_handle, phase.index, x, y, _out)) {
+    0 => null,
+    // As they are numbered in the engine: three to turn, two to move, one to size.
+    final id => Held(
+      id < 4
+          ? Grip.turn
+          : id < 10
+          ? Grip.move
+          : Grip.size,
+      [_out[0], _out[1], _out[2]],
+      _out[3],
+      rests: _out[4] != 0,
+      flat: _out[5] != 0,
+    ),
+  };
 
   @override
   bool paint(int phase, double x, double y) => _lib.paint(_handle, phase, x, y) != 0;

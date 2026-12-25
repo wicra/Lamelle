@@ -2,6 +2,12 @@
 
 #include <future>
 
+#ifdef __ANDROID__
+#include <android/native_window.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 #include <boost/log/trivial.hpp>
 
 #include "libslic3r/AABBTreeIndirect.hpp"
@@ -52,34 +58,67 @@ void View::run()
         error = e.what();
         BOOST_LOG_TRIVIAL(error) << "View: " << error;
     }
+#ifdef __ANDROID__
+    setpriority(PRIO_PROCESS, id_t(gettid()), -4); // that of what is on the screen
+#endif
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point ready{};         // for the next picture: some time stays for the rest of the phone
+    Clock::time_point still{};         // when what does not move any more is drawn whole
+    bool              partial = false; // the window does not show everything
+    const auto        busy    = [this] { return m_quit || !m_jobs.empty(); };
+
     std::unique_lock<std::mutex> lock(m_queue_mutex);
     while (true) {
-        m_wake.wait(lock, [&] { return m_quit || !m_jobs.empty() || (m_dirty && renderer && renderer->has_window()); });
         while (!m_jobs.empty()) {
             Job job = std::move(m_jobs.front());
             m_jobs.pop_front();
             lock.unlock();
+            // A job that never runs breaks its promise and on_gl() reports it.
             if (renderer) job(*renderer);
-            else {
-                // A job that never runs breaks its promise and on_gl() reports it.
-                job = nullptr;
-            }
+            job = nullptr;
             lock.lock();
         }
         if (m_quit) break;
-        if (m_dirty && renderer && renderer->has_window()) {
+        if (!renderer || !renderer->has_window()) {
+            m_wake.wait(lock, busy);
+            continue;
+        }
+        const Clock::time_point now = Clock::now();
+        if (m_dirty && now < ready) {
+            m_wake.wait_until(lock, ready, busy);
+        } else if (m_dirty) {
             m_dirty = false;
             lock.unlock();
             const Frame frame = build_frame();
             renderer->free_unused_meshes(frame);
-            renderer->draw_window(frame);
+            partial = renderer->draw_window(frame);
             bool animating;
             {
                 std::lock_guard<std::mutex> state(m_state_mutex);
-                animating = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_camera_since).count() < ANIMATION_SECONDS;
+                m_speed   = renderer->speed();
+                animating = std::chrono::duration<double>(Clock::now() - m_camera_since).count() < ANIMATION_SECONDS;
             }
+            const Clock::time_point done = Clock::now();
+            still = done + std::chrono::milliseconds(140);
+            ready = std::max(now + std::chrono::milliseconds(7), done + (done - now) / 5);
             lock.lock();
             if (animating) m_dirty = true;
+        } else if (partial && now < still) {
+            m_wake.wait_until(lock, still, [&] { return busy() || m_dirty; });
+        } else if (partial) {
+            lock.unlock();
+            const bool all = renderer->draw_window_whole(build_frame(), [&] {
+                std::lock_guard<std::mutex> guard(m_queue_mutex);
+                return busy() || m_dirty;
+            });
+            {
+                std::lock_guard<std::mutex> state(m_state_mutex);
+                m_speed = renderer->speed();
+            }
+            lock.lock();
+            if (all) partial = false;
+        } else {
+            m_wake.wait(lock, [&] { return busy() || m_dirty; });
         }
     }
 }
@@ -130,20 +169,39 @@ int64_t View::revision()
 
 bool View::attach_window(void *native_window, int width, int height)
 {
-    bool ok = false;
-    try {
-        on_gl([&](Renderer &renderer) {
-            if (native_window == nullptr) {
-                renderer.detach();
-                ok = true;
-            } else
-                ok = renderer.attach(native_window);
+    if (native_window == nullptr) {
+        auto done = std::make_shared<std::promise<void>>();
+        auto gone = done->get_future();
+        post([done](Renderer &renderer) {
+            renderer.detach();
+            done->set_value();
         });
-    } catch (const std::exception &) {
-        return false;
+        done.reset();
+        // Drawing may itself be waiting for the main thread to show its last picture. Then it finds the window gone by itself.
+        return gone.wait_for(std::chrono::milliseconds(120)) == std::future_status::ready;
     }
-    if (ok && native_window != nullptr) resize(width, height);
-    return ok;
+#ifdef __ANDROID__
+    ANativeWindow_acquire(static_cast<ANativeWindow *>(native_window));
+    const std::shared_ptr<void> window(native_window, [](void *kept) { ANativeWindow_release(static_cast<ANativeWindow *>(kept)); });
+#else
+    void *const window = native_window;
+#endif
+    post([window, width, height](Renderer &renderer) {
+#ifdef __ANDROID__
+        renderer.attach(window.get(), width, height);
+#else
+        renderer.attach(window, width, height);
+#endif
+    });
+    resize(width, height);
+    return true;
+}
+
+Speed View::speed()
+{
+    // Without a job, which would stop the picture being drawn.
+    std::lock_guard<std::mutex> lock(m_state_mutex);
+    return m_speed;
 }
 
 void View::resize(int width, int height)
@@ -171,7 +229,7 @@ bool View::read(int width, int height, uint8_t *rgba)
         on_gl([&](Renderer &renderer) {
             const Frame frame = build_frame();
             if (!renderer.has_window()) renderer.free_unused_meshes(frame);
-            const std::vector<uint8_t> pixels = renderer.draw_offscreen(frame, width, height);
+            const std::vector<uint8_t> pixels = renderer.draw_offscreen(frame, width, height, m_read_segments);
             const size_t               row    = size_t(width) * 4;
             for (int y = 0; y < height; ++y) std::copy_n(pixels.data() + size_t(height - 1 - y) * row, row, rgba + size_t(y) * row);
         });
@@ -371,7 +429,7 @@ void View::set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> pa
         m_palette    = std::move(next.palette);
         m_ray_meshes = std::move(rays);
         m_live_paint.clear();
-        m_drag = Vec3d::Zero();
+        forget_hold();
         m_slid = 0;
         for (auto it = m_selection.begin(); it != m_selection.end();)
             if (std::none_of(m_volumes.begin(), m_volumes.end(), [&](const Volume &v) { return v.source.instance_id == *it; })) it = m_selection.erase(it);
@@ -387,8 +445,8 @@ void View::set_selection(std::set<size_t> instances, size_t part)
         std::lock_guard<std::mutex> lock(m_state_mutex);
         m_selection = std::move(instances);
         m_part      = part;
-        m_drag      = Vec3d::Zero();
         m_slid      = 0;
+        forget_hold();
     }
     touch();
 }
@@ -480,7 +538,13 @@ ColorRGBA View::color_of(const std::vector<ColorRGBA> &palette, int extruder)
 Transform3d View::shown_at(const Volume &volume) const
 {
     if (m_slid != 0 && volume.source.volume_id == m_slid) return volume.source.world * m_slide;
-    return in_hand(volume) ? Geometry::translation_transform(m_drag) * volume.source.world : volume.source.world;
+    if (!in_hand(volume)) return volume.source.world;
+    const Vec3d pivot = pivot_of(volume);
+    const auto  lift  = m_lift.find(volume.source.instance_id);
+    Transform3d result = Transform3d::Identity();
+    result.linear()      = m_shape;
+    result.translation() = pivot + m_drag - m_shape * pivot + Vec3d(0., 0., lift == m_lift.end() ? 0. : lift->second);
+    return result * volume.source.world;
 }
 
 Frame View::build_frame()
@@ -509,7 +573,8 @@ Frame View::build_frame()
         if (selected) {
             BoundingBoxf3 box = volume.box;
             if (source.volume_id == m_slid) box = source.mesh->transformed_bounding_box(world);
-            else box.translate(m_drag);
+            else if (m_shape == Matrix3d::Identity()) box.translate(m_drag);
+            else box = (source.hull ? source.hull : source.mesh)->transformed_bounding_box(world);
             boxes[source.instance_id].merge(box);
         }
         Frame::Item item;
@@ -592,6 +657,27 @@ Frame View::build_frame()
         item.model = world.matrix().cast<float>();
         (over ? frame.over : mark.color.a() < 1.f ? frame.transparent : frame.opaque).push_back(std::move(item));
     }
+    if (m_paint_kind == PaintKind::None) {
+        // Held, it goes all the way around, with where it may rest. The others are out of the way then.
+        auto add = [&](const Handle &handle, bool whole, ColorRGBA color) {
+            Frame::Item item;
+            const auto [mesh, where] = handle.shape(m_dp * frame.camera.mm_per_pixel_at(handle.center), whole);
+            item.key   = mesh;
+            item.mesh  = mesh.get();
+            item.model = where.matrix().cast<float>();
+            item.color = color;
+            frame.over.push_back(std::move(item));
+        };
+        if (m_holding) {
+            Handle handle = m_holding->handle();
+            if (handle.kind == HandleKind::Turn) handle.towards = Eigen::AngleAxisd(Geometry::deg2rad(m_held.value), handle.axis) * handle.towards;
+            else if (handle.kind == HandleKind::Move) handle.center += handle.axis * m_held.value;
+            else handle.radius *= m_held.value;
+            add(handle, handle.kind == HandleKind::Turn, m_held.rests ? ColorRGBA(1.f, 0.80f, 0.20f, 1.f) : handle.color());
+        } else {
+            for (const Handle &handle : handles(frame.camera)) add(handle, false, handle.color());
+        }
+    }
     if (m_tower_visible) {
         Frame::Item tower;
         tower.key   = m_unit_cube;
@@ -616,13 +702,17 @@ void View::show_preview(bool on)
     touch();
 }
 
-void View::load_preview(std::shared_ptr<const GCodeProcessorResult> gcode, std::vector<std::string> colors)
+void View::load_preview(GCodeProcessorResult &gcode, std::vector<std::string> colors)
 {
+    const libvgcode::Viewer *shown = nullptr;
+    on_gl([&](Renderer &renderer) { shown = &renderer.viewer(); });
+    // Here, and without the drawing thread. The viewer only tells this function from its brothers.
+    libvgcode::GCodeInputData data = libvgcode::convert(gcode, colors, {}, *shown);
+    std::vector<GCodeProcessorResult::MoveVertex>().swap(gcode.moves);
     on_gl([&](Renderer &renderer) {
-        libvgcode::Viewer        &viewer = renderer.viewer();
-        libvgcode::GCodeInputData data   = libvgcode::convert(*gcode, colors, {}, viewer);
+        libvgcode::Viewer       &viewer = renderer.viewer();
+        const libvgcode::Palette tools  = data.tools_colors;
         viewer.reset();
-        const libvgcode::Palette tools = data.tools_colors;
         viewer.load(std::move(data));
         viewer.set_tool_colors(tools);
         viewer.set_color_print_colors(tools);

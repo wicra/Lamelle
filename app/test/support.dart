@@ -49,6 +49,12 @@ class TestDevice extends DesktopDevice {
     return true;
   }
 
+  /// The last times the app stopped, as Android tells them.
+  List<Map<String, Object?>> stops = [];
+
+  @override
+  Future<Map<String, dynamic>> troubles() async => {...await super.troubles(), 'stops': stops};
+
   /// Mobile data; what the user allowed; whether the phone installs by itself at night; what it answers to an installation.
   bool paid = false, allowed = false, quiet = false;
   Future<String?> Function(String path)? installer;

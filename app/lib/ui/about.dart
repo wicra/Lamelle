@@ -65,6 +65,13 @@ class AboutPage extends StatelessWidget {
                 onTap: () => openPage<void>(context, const UpdatesPage()),
               ),
             ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: Icon(Icons.healing, color: context.colors.primary),
+              title: const Text('Lenteur, blocage, arrêt ?'),
+              subtitle: const Text('Partager un rapport : le téléphone, sa vitesse et les derniers arrêts de l’app, jamais vos fichiers'),
+              onTap: studio.troubles.share,
+            ),
             const SizedBox(height: 12),
             const Text('Découpe vos modèles directement sur le téléphone, sans serveur ni compte.'),
             const SizedBox(height: 20),

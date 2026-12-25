@@ -438,11 +438,7 @@ class SlicingProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final studio = context.studio;
-    final step = studio.reading
-        ? 'Lecture du G-code'
-        : studio.step.isEmpty
-        ? 'Préparation'
-        : studio.step;
+    final step = studio.reading ?? (studio.step.isEmpty ? 'Préparation' : studio.step);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
       child: Row(
@@ -455,7 +451,7 @@ class SlicingProgress extends StatelessWidget {
                 Text('${(studio.progress * 100).floor()} %', style: context.texts.titleMedium!.copyWith(fontWeight: FontWeight.w700)),
                 Text(
                   switch (studio.series) {
-                    (:final at, :final of) when of > 1 => '${studio.reading ? 'Fichier' : 'Plateau'} $at sur $of · $step',
+                    (:final at, :final of) when of > 1 => '${studio.reading == null ? 'Plateau' : 'Fichier'} $at sur $of · $step',
                     _ => step,
                   },
                   maxLines: 1,

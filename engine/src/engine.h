@@ -68,6 +68,16 @@ SC_API void sc_view_drag(sc_engine *engine, double dx, double dy, double dz);
  * where it was last. Commit with the "emboss.place" method, or put it back with part 0. */
 SC_API int sc_view_slide(sc_engine *engine, int64_t instance, int64_t part, double from_x, double from_y, double x, double y, double *out);
 
+/* The handles around what is selected. kind: 0 none, 1 to turn it, 2 to move it, 3 to size it. dp: pixels of the picture in one of
+ * the units in which the app draws, which have the same size on all the phones. */
+SC_API void sc_view_handles(sc_engine *engine, int kind, double dp);
+/* Which one is at a pixel, 0 when there is none: 1 to 3 turn around X, Y and Z, 4 and 5 move along X and Y, 10 sizes. */
+SC_API int sc_view_grip(sc_engine *engine, double x, double y);
+/* A finger with a handle, on the screen only. phase: 0 takes the one at this pixel, 1 moves, 2 lets go, 3 puts everything back.
+ * out: its axis[3], then the degrees around it, the mm along it or how many times larger, 1 when it rests there by itself, and 1 when
+ * a face lies flat there. Returns the handle, or 0 when there is none any more. Commit with "rotate", "move" or "scale". */
+SC_API int sc_view_hold(sc_engine *engine, int phase, double x, double y, double *out);
+
 /* Painting with the finger, between "paint.begin" and "paint.end". phase: 0 down, 1 move, 2 up. */
 SC_API int sc_view_paint(sc_engine *engine, int phase, double x, double y);
 

@@ -266,7 +266,7 @@ void main() {
     final long = write('long.gcode', unknownFile(layers: 900, lines: 600));
     phone.device.picked = [(path: long.path, name: 'long.gcode')];
     await tester.tap(find.text('Ouvrir un fichier'));
-    await phone.until(() => studio.reading && studio.percent > 0);
+    await phone.until(() => studio.reading != null && studio.percent > 0);
     expect(find.text('Lecture du G-code'), findsOneWidget);
     await phone.tap('Annuler');
     expect((studio.scene.isBlank, studio.stage, studio.slicing), (true, Stage.prepare, false));

@@ -37,6 +37,9 @@ abstract interface class Device {
   /// Shows a page in the web browser. False when there is none.
   Future<bool> browse(Uri address);
 
+  /// Which phone this is, and what it remembers of the last times the app stopped, see `Troubles`.
+  Future<Map<String, dynamic>> troubles();
+
   // ---- The next version of the app, see `Updates`
 
   /// Whether the connection of the moment may cost money.
@@ -107,6 +110,9 @@ class AndroidDevice implements Device {
   }
 
   @override
+  Future<Map<String, dynamic>> troubles() async => await _channel.invokeMapMethod<String, dynamic>('troubles') ?? const {};
+
+  @override
   Future<bool> metered() async => await _channel.invokeMethod<bool>('metered') ?? true;
 
   @override
@@ -172,6 +178,15 @@ class DesktopDevice implements Device {
 
   @override
   Future<bool> browse(Uri address) async => (await Process.run('xdg-open', ['$address'])).exitCode == 0;
+
+  @override
+  Future<Map<String, dynamic>> troubles() async => {
+    'phone': 'PC',
+    'android': Platform.operatingSystemVersion,
+    'chip': '',
+    'memory': 0,
+    'stops': const <Object>[],
+  };
 
   @override
   Future<bool> metered() async => false;

@@ -3,6 +3,8 @@
 #include <EGL/eglext.h>
 
 #include <array>
+#include <chrono>
+#include <cstring>
 #include <set>
 #include <stdexcept>
 
@@ -20,6 +22,12 @@
 
 namespace sc {
 namespace {
+// How many segments of the layers are drawn while the view moves, from what the last pictures took in milliseconds.
+constexpr size_t SEGMENTS = 150000, SEGMENTS_LEAST = 30000, SEGMENTS_MOST = 1200000;
+constexpr double GOAL = 9., SLOW = 13., FAST = 6.;
+// How long the GPU is kept at a time for the whole picture.
+constexpr double PART = 10.;
+
 // The light setup of the desktop application, evaluated per pixel with flat normals.
 const char *MESH_VS = R"(#version 300 es
 precision highp float;
@@ -209,8 +217,13 @@ Renderer::Renderer()
         m_config = nullptr;
     }
     if (m_config == nullptr) throw std::runtime_error("OpenGL ES 3 is not available");
-    const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-    m_context              = eglCreateContext(m_display, m_config, EGL_NO_CONTEXT, version);
+    // The interface goes first when both want the GPU.
+    const char          *known    = eglQueryString(m_display, EGL_EXTENSIONS);
+    const bool           priority = known != nullptr && std::strstr(known, "EGL_IMG_context_priority") != nullptr;
+    std::vector<EGLint>  wishes   = {EGL_CONTEXT_CLIENT_VERSION, 3};
+    if (priority) wishes.insert(wishes.end(), {EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_LOW_IMG});
+    wishes.push_back(EGL_NONE);
+    m_context = eglCreateContext(m_display, m_config, EGL_NO_CONTEXT, wishes.data());
     const EGLint size[]    = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
     m_small                = eglCreatePbufferSurface(m_display, m_config, size);
     if (m_context == EGL_NO_CONTEXT || !eglMakeCurrent(m_display, m_small, m_small, m_context)) throw std::runtime_error("Could not start OpenGL ES 3");
@@ -219,6 +232,8 @@ Renderer::Renderer()
     // libvgcode expects "3.2 ..." while OpenGL ES reports "OpenGL ES 3.2 ...".
     std::string gl_version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
     BOOST_LOG_TRIVIAL(info) << "View: " << gl_version << ", " << reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+    m_speed.gpu = std::string(reinterpret_cast<const char *>(glGetString(GL_RENDERER))) + ", " + gl_version;
+    m_speed.segments = SEGMENTS;
     if (const size_t digit = gl_version.find_first_of("0123456789"); digit != std::string::npos) gl_version = gl_version.substr(digit);
     m_viewer.init(gl_version);
 
@@ -248,10 +263,17 @@ Renderer::~Renderer()
     }
 }
 
-bool Renderer::attach(void *native_window)
+bool Renderer::attach(void *native_window, int width, int height)
 {
     detach();
+#ifdef __ANDROID__
+    (void) width, (void) height;
     m_window = eglCreateWindowSurface(m_display, m_config, reinterpret_cast<EGLNativeWindowType>(native_window), nullptr);
+#else
+    (void) native_window;
+    const EGLint size[] = {EGL_WIDTH, std::max(1, width), EGL_HEIGHT, std::max(1, height), EGL_NONE};
+    m_window            = eglCreatePbufferSurface(m_display, m_config, size);
+#endif
     if (m_window == EGL_NO_SURFACE || !eglMakeCurrent(m_display, m_window, m_window, m_context)) {
         BOOST_LOG_TRIVIAL(error) << "View: could not use the window, EGL error " << eglGetError();
         detach();
@@ -516,7 +538,7 @@ void Renderer::draw_items(const std::vector<Frame::Item> &items, const Frame &fr
     glBindVertexArray(0);
 }
 
-void Renderer::draw(const Frame &frame, int width, int height)
+bool Renderer::draw(const Frame &frame, int width, int height, const Layers &layers)
 {
     glViewport(0, 0, width, height);
     glDisable(GL_SCISSOR_TEST);
@@ -551,9 +573,11 @@ void Renderer::draw(const Frame &frame, int width, int height)
         std::copy_n(view.data(), 16, v.data());
         std::copy_n(projection.data(), 16, p.data());
         glEnable(GL_CULL_FACE);
-        m_viewer.render(v, p);
+        const bool more = !layers || layers(v, p);
+        if (!layers) m_viewer.render(v, p);
         glDisable(GL_CULL_FACE);
         glBindVertexArray(0);
+        if (!more) return false;
     }
     draw_items(frame.opaque, frame, view, projection);
 
@@ -608,17 +632,98 @@ void Renderer::draw(const Frame &frame, int width, int height)
         glClear(GL_DEPTH_BUFFER_BIT);
         draw_items(frame.over, frame, view, projection);
     }
+    return true;
 }
 
-void Renderer::draw_window(const Frame &frame)
+bool Renderer::swap()
 {
-    if (m_window == EGL_NO_SURFACE) return;
+    if (eglSwapBuffers(m_display, m_window)) return true;
+    // Android took the window back: it will give another one.
+    BOOST_LOG_TRIVIAL(warning) << "View: the window is gone, EGL error " << eglGetError();
+    detach();
+    return false;
+}
+
+double Renderer::wait_for_gpu()
+{
+    const auto   start = std::chrono::steady_clock::now();
+    const GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (fence == nullptr) {
+        glFinish();
+    } else {
+        // Never for ever: a driver in trouble must not take this thread with it.
+        for (int i = 0; i < 40 && glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 50000000) == GL_TIMEOUT_EXPIRED; ++i) {}
+        glDeleteSync(fence);
+    }
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+void Renderer::learn(size_t drawn, double milliseconds)
+{
+    size_t &most = m_speed.segments;
+    if (milliseconds > SLOW && drawn > SEGMENTS_LEAST)
+        most = std::max(SEGMENTS_LEAST, size_t(double(std::min(drawn, most)) * std::clamp(GOAL / milliseconds, 0.35, 0.85)));
+    else if (milliseconds < FAST && drawn > most * 2 / 3)
+        most = std::min(SEGMENTS_MOST, most + most / 3);
+}
+
+bool Renderer::draw_window(const Frame &frame)
+{
+    if (m_window == EGL_NO_SURFACE) return false;
     EGLint width = 0, height = 0;
     eglQuerySurface(m_display, m_window, EGL_WIDTH, &width);
     eglQuerySurface(m_display, m_window, EGL_HEIGHT, &height);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    bool   light = false;
+    size_t drawn = 0;
+    if (frame.gcode) {
+        m_viewer.set_budget(m_speed.segments);
+        light = m_viewer.is_light();
+        drawn = light ? m_speed.segments : m_viewer.get_shown_segments_count();
+    }
+    const auto start = std::chrono::steady_clock::now();
     draw(frame, width, height);
-    eglSwapBuffers(m_display, m_window);
+    if (!swap()) return false;
+    wait_for_gpu();
+    const double taken = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    if (frame.gcode) learn(drawn, taken);
+    m_speed.width   = width;
+    m_speed.height  = height;
+    m_speed.last    = taken;
+    m_speed.longest = std::max(m_speed.longest, taken);
+    ++m_speed.pictures;
+    if (light) ++m_speed.light;
+    return light;
+}
+
+bool Renderer::draw_window_whole(const Frame &frame, const std::function<bool()> &stop)
+{
+    if (m_window == EGL_NO_SURFACE) return true;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    const auto start  = std::chrono::steady_clock::now();
+    const bool all    = draw(frame, m_speed.width, m_speed.height, [&](const libvgcode::Mat4x4 &view, const libvgcode::Mat4x4 &projection) {
+        const size_t count = m_viewer.get_shown_segments_count();
+        for (size_t first = 0; first < count || first == 0;) {
+            const size_t part = m_rate == 0. ? SEGMENTS_LEAST : std::clamp(size_t(m_rate * PART), SEGMENTS_LEAST, SEGMENTS_MOST);
+            const auto   from = std::chrono::steady_clock::now();
+            m_viewer.render_part(view, projection, first, part);
+            wait_for_gpu();
+            const double taken = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+            if (first + part <= count) m_rate = double(part) / std::max(taken, 0.1);
+            first += part;
+            if (stop()) return false;
+        }
+        return true;
+    });
+    if (!all) {
+        ++m_speed.stopped;
+        return false;
+    }
+    if (!swap()) return true;
+    wait_for_gpu();
+    m_speed.whole_last = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    ++m_speed.whole;
+    return true;
 }
 
 void Renderer::release(Target &target)
@@ -633,7 +738,7 @@ void Renderer::release(Target &target)
     target = Target();
 }
 
-std::vector<uint8_t> Renderer::draw_offscreen(const Frame &frame, int width, int height)
+std::vector<uint8_t> Renderer::draw_offscreen(const Frame &frame, int width, int height, size_t segments)
 {
     if (m_target.width != width || m_target.height != height) {
         release(m_target);
@@ -660,6 +765,7 @@ std::vector<uint8_t> Renderer::draw_offscreen(const Frame &frame, int width, int
         m_target.height = height;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, m_target.fbo);
+    if (frame.gcode) m_viewer.set_budget(segments);
     draw(frame, width, height);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, m_target.fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_target.resolve_fbo);

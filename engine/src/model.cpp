@@ -1,6 +1,7 @@
 // The plate: loading, placing and editing models.
 #include "util.hpp"
 
+#include <chrono>
 #include <fstream>
 
 #include <boost/algorithm/string.hpp>
@@ -225,6 +226,9 @@ std::vector<SceneVolume> Engine::scene_volumes(const Model &model) const
                 item.extruder    = std::max(1, volume->extruder_id());
                 item.printable   = instance->printable;
                 item.outside     = instance->print_volume_state != ModelInstancePVS_Inside;
+                item.pivot       = instance->get_offset();
+                item.drops       = instance->auto_drop;
+                item.hull        = volume->get_convex_hull_shared_ptr();
                 if (volume->emboss_shape) {
                     item.stamp  = instance->get_matrix() * place_of(*volume);
                     item.inlaid = volume->is_modifier() && item.extruder != extruder_of(*object);
@@ -565,10 +569,31 @@ Model Engine::read_shapes(const std::string &path, json &notes)
 {
     Model loaded;
     try {
-        if (boost::iends_with(path, ".step") || boost::iends_with(path, ".stp")) // turned into triangles as finely as the desktop does by default
-            loaded = Model::read_from_step(path, LoadStrategy::LoadModel, nullptr, nullptr, nullptr, 0.003, 0.5, false);
-        else
+        if (boost::iends_with(path, ".step") || boost::iends_with(path, ".stp")) {
+            Work       work(*this);
+            using Clock = std::chrono::steady_clock;
+            const Clock::time_point start = Clock::now();
+            Clock::time_point       since = start;
+            double                  told  = 0.;
+            const auto follow = [&](int stage, int current, int total, bool &stop) {
+                const double done = stage == LOAD_STEP_STAGE_READ_FILE ? 90. * current / total : stage == LOAD_STEP_STAGE_GET_SOLID ? 90. + 8. * current / total : 98.;
+                const auto   now  = Clock::now();
+                if (done > told) {
+                    told  = done;
+                    since = now;
+                }
+                // The surfaces are mended without a word, for about as long as all that came before: it still has to be seen to work.
+                const double silent = std::chrono::duration<double>(now - since).count(), before = std::chrono::duration<double>(since - start).count();
+                work.percent(told + std::max(0., 55. - told) * (1. - std::exp(-silent / std::max(1., 1.5 * before))));
+                stop = m_stop;
+            };
+            // Turned into triangles as finely as the desktop does by default.
+            loaded = Model::read_from_step(path, LoadStrategy::LoadModel, follow, nullptr, nullptr, 0.003, 0.5, false);
+            if (m_stop) throw CanceledException();
+        }        else
             loaded = Model::read_from_file(path, nullptr, nullptr, LoadStrategy::LoadModel);
+    } catch (const CanceledException &) {
+        throw;
     } catch (const std::exception &e) {
         if (!boost::iends_with(path, ".stl") || !read_small_binary_stl(path, loaded)) throw unreadable(e);
     }
@@ -822,21 +847,47 @@ void Engine::set_own_option(ModelConfig &target, const std::string &key, const j
 }
 
 // All the plates side by side, as the desktop has them. Those with a G-code are not in a project: it is a file of its own.
-void Engine::save_project(const std::string &path)
+// All that a project file holds, on its own: it can be written while the plates change.
+struct Engine::Project
+{
+    Model                      all;
+    DynamicPrintConfig         config;
+    std::vector<PlateData>     plates;
+    std::vector<ThumbnailData> pictures;
+    std::vector<Preset>        presets;
+
+    bool write(const std::string &path)
+    {
+        StoreParams params;
+        params.path   = path.c_str();
+        params.model  = &all;
+        params.config = &config;
+        for (PlateData &plate : plates) params.plate_data_list.push_back(&plate);
+        for (Preset &preset : presets) params.project_presets.push_back(&preset);
+        for (ThumbnailData &picture : pictures) params.thumbnail_data.push_back(&picture);
+        params.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::SkipAuxiliary;
+        return store_bbs_3mf(params);
+    }
+};
+
+// Nothing when no plate can be in a project.
+std::shared_ptr<Engine::Project> Engine::project()
 {
     std::vector<size_t> kept;
     for (size_t i = 0; i < m_plates.size(); ++i)
         if (!m_plates[i].file) kept.push_back(i);
-    if (kept.empty()) throw UserError("only-gcode");
+    if (kept.empty()) return nullptr;
     update_volume_states();
     place_tower_inside();
-    const PlateGrid              grid(BoundingBoxf(m_volume.printable_area()), int(kept.size()));
-    DynamicPrintConfig           config = m_presets->full_config_secure();
-    auto                         tower_x = new ConfigOptionFloats(), tower_y = new ConfigOptionFloats();
-    Model                        all;
-    std::vector<PlateData>       plates(kept.size());
-    std::vector<ThumbnailData *> pictures;
-    json                         beside = json::array(), tests = json::array();
+    auto                    result = std::make_shared<Project>();
+    Model                  &all    = result->all;
+    DynamicPrintConfig     &config = result->config;
+    std::vector<PlateData> &plates = result->plates;
+    config                         = m_presets->full_config_secure();
+    plates.resize(kept.size());
+    const PlateGrid grid(BoundingBoxf(m_volume.printable_area()), int(kept.size()));
+    auto            tower_x = new ConfigOptionFloats(), tower_y = new ConfigOptionFloats();
+    json            beside = json::array(), tests = json::array();
     for (size_t p = 0; p < kept.size(); ++p) {
         const Plate &plate = m_plates[kept[p]];
         const Model &model = model_of(kept[p]);
@@ -867,8 +918,8 @@ void Engine::save_project(const std::string &path)
             tests.push_back(*test);
             tests.back()["plate"] = p;
         }
-        pictures.push_back(&picture_of(kept[p]).image);
-        if (pictures.back()->is_valid()) plates[p].plate_thumbnail.set(1, 1); // only tells the writer to name the file of the picture
+        result->pictures.push_back(picture_of(kept[p]).image);
+        if (result->pictures.back().is_valid()) plates[p].plate_thumbnail.set(1, 1); // only tells the writer to name the file of the picture
     }
     config.set_key_value("wipe_tower_x", tower_x);
     config.set_key_value("wipe_tower_y", tower_y);
@@ -880,15 +931,26 @@ void Engine::save_project(const std::string &path)
     if (!tests.empty()) all.model_info->metadata_items[CALIBRATION_KEY] = tests.dump();
     if (!beside.empty()) all.model_info->metadata_items[BESIDE_KEY] = beside.dump();
 
-    StoreParams params;
-    params.path   = path.c_str();
-    params.model  = &all;
-    params.config = &config;
-    for (PlateData &plate : plates) params.plate_data_list.push_back(&plate);
-    params.project_presets = m_presets->get_current_project_embedded_presets();
-    params.thumbnail_data  = pictures;
-    params.strategy        = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::SkipAuxiliary;
-    if (!store_bbs_3mf(params)) throw UserError(tr("Failed to save the project."));
+    for (const Preset *preset : m_presets->get_current_project_embedded_presets()) result->presets.push_back(*preset);
+    return result;
+}
+
+void Engine::save_project(const std::string &path)
+{
+    const std::shared_ptr<Project> all = project();
+    if (!all) throw UserError("only-gcode");
+    if (!all->write(path)) throw UserError(tr("Failed to save the project."));
+}
+
+// Behind the rest, for the next time.
+void Engine::keep_project(const std::string &path, bool empty)
+{
+    m_keeper.keep([path, all = empty ? nullptr : project()] {
+        if (all) return all->write(path);
+        boost::system::error_code error;
+        fs::remove(path, error);
+        return !error;
+    });
 }
 
 Engine::Method Engine::edit(const char *name, std::function<void(const json &)> action, unsigned also)
@@ -1089,6 +1151,13 @@ void Engine::register_model()
         save_project(a.at("path"));
         return json(true);
     };
+    // Answers before it is written. The former file stays until the new one is whole. empty: there is nothing to keep, nor a file.
+    m_methods["project.keep"] = [this](const json &a) {
+        keep_project(a.at("path"), a.value("empty", false));
+        return json(true);
+    };
+    // Waits until it is written, and tells whether it is.
+    m_methods["project.kept"] = [this](const json &) { return json(m_keeper.wait()); };
     // As model.add, in place of the whole project. restore: the one of the last time, with the plate to show
     m_methods["project.open"] = [this](const json &a) {
         const Snapshot before = snapshot("");

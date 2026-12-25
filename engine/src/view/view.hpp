@@ -22,7 +22,9 @@
 #include "libslic3r/Model.hpp"
 
 #include "camera.hpp"
+#include "handles.hpp"
 #include "look.hpp"
+#include "speed.hpp"
 
 namespace sc {
 using namespace Slic3r;
@@ -48,6 +50,10 @@ struct SceneVolume
     std::optional<Transform3d>          stamp; // a text or a drawing: where it is on the surface, which it looks away from
     bool                                inlaid = false; // it is level with the object, in another colour
     std::array<PaintSource, 4>          paint;
+    // To turn it or to change its size: what stays in place then, whether it falls back on the plate, and what is around it.
+    Vec3d                               pivot = Vec3d::Zero();
+    bool                                drops = true;
+    std::shared_ptr<const TriangleMesh> hull;
 };
 
 struct Pick
@@ -91,9 +97,13 @@ public:
     void stop();
 
     // ---- output
+    // Called by the main thread of the app: does not wait for the drawing. Null takes the window back.
     bool    attach_window(void *native_window, int width, int height);
     void    resize(int width, int height);
+    // segments: of the layers, at most. 0: all of them.
     bool    read(int width, int height, uint8_t *rgba);
+    void    set_read_segments(size_t segments) { m_read_segments = segments; }
+    Speed   speed();
     int64_t revision();
     // Bottom row first, as the desktop application stores it.
     ThumbnailData thumbnail(int width, int height, const Shot *shot = nullptr);
@@ -128,6 +138,22 @@ public:
     void set_wipe_tower(bool visible, const Vec3d &size, const Transform3d &placement);
 
     void drag(const Vec3d &delta);
+    // What the finger takes to turn, move or size the selection. dp: pixels of the picture in one of the units in which the app draws.
+    void set_handles(HandleKind kind, double dp);
+    // The one at a pixel, 0 when there is none.
+    int  grip(double x, double y);
+    struct Hold
+    {
+        int   id = 0;
+        Vec3d axis = Vec3d::Zero();
+        Held  held; // degrees around the axis, mm along it, or how many times larger
+    };
+    // A finger takes the one at this pixel, then moves: the selection follows, on the screen only and until the next scene. id 0:
+    // there is nothing to hold any more.
+    Hold take(double x, double y);
+    Hold hold(double x, double y);
+    // back: it was for nothing.
+    void let_go(bool back);
     // A text or a drawing goes where a pixel meets the matter of its object, on the screen only and until the next scene.
     // False when there is none. Without a part, all is back where it was.
     bool slide(size_t instance, size_t part, const Vec2d &from, const Vec2d &to, Pick &out);
@@ -139,7 +165,8 @@ public:
 
     // ---- preview
     void show_preview(bool on);
-    void load_preview(std::shared_ptr<const GCodeProcessorResult> gcode, std::vector<std::string> colors);
+    // Takes the moves: the view keeps them in its own way.
+    void load_preview(GCodeProcessorResult &gcode, std::vector<std::string> colors);
     void clear_preview();
     struct PreviewInfo
     {
@@ -201,6 +228,7 @@ private:
     bool                    m_quit  = false;
     bool                    m_dirty = false;
     std::atomic<int64_t>    m_revision{0};
+    std::atomic<size_t>     m_read_segments{0};
 
     // ---- everything below is protected by m_state_mutex
     struct RayMesh;
@@ -214,9 +242,15 @@ private:
     // What the finger moves: the part worked on, or whole objects.
     bool         in_hand(const Volume &volume) const { return m_selection.count(volume.source.instance_id) != 0 && (m_part == 0 || volume.source.volume_id == m_part); }
     Transform3d  shown_at(const Volume &volume) const;
+    Vec3d        pivot_of(const Volume &volume) const { return m_part == 0 ? volume.source.pivot : Vec3d(volume.source.world.translation()); }
+    std::vector<Handle> handles(const Camera &camera) const;
+    void         find_rests(const Handle &handle);
+    void         drop();
+    void         forget_hold();
     // What a pixel meets first among these parts. One of rank 2 comes before those of rank 1, even behind them; 0 is not there.
     bool         cast(const Camera &camera, double x, double y, Pick &out, const std::function<int(const Volume &)> &rank);
 
+    Speed                                 m_speed;
     std::mutex                            m_state_mutex;
     Camera                                m_camera, m_camera_from;
     std::chrono::steady_clock::time_point m_camera_since{};
@@ -230,6 +264,13 @@ private:
     std::set<size_t>                      m_selection;
     size_t                                m_part = 0;
     Vec3d                                 m_drag = Vec3d::Zero();
+    Matrix3d                              m_shape = Matrix3d::Identity(); // turned or sized by a handle, around the pivot of each
+    std::map<size_t, double>              m_lift;                         // then on the plate again, for each instance
+    HandleKind                            m_handles = HandleKind::None;
+    double                                m_dp      = 1.;
+    std::optional<Holding>                m_holding;
+    Held                                  m_held;
+    std::vector<Rest>                     m_rests;
     size_t                                m_slid = 0; // the part that slides, and by how much in its own coordinates
     Transform3d                           m_slide = Transform3d::Identity();
     std::vector<Mark>                     m_marks;

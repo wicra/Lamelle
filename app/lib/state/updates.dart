@@ -275,7 +275,7 @@ class Updates extends ChangeNotifier {
   /// Whether the phone lets the app install its versions. [ask] opens the page where the user decides: Android may then stop the app.
   Future<bool> allowed({bool ask = false}) async {
     if (!ask) return _studio.device.mayInstall();
-    await _studio.saveNow();
+    await _studio.saveNow(whole: true);
     await _remember({'installing': newer?.version});
     final may = await _studio.device.mayInstall(ask: true);
     await _remember({'installing': null});
@@ -310,7 +310,7 @@ class Updates extends ChangeNotifier {
         ready = false;
         throw const UpdateException('Le téléphone a effacé le fichier pour faire de la place. Téléchargez-le de nouveau.');
       }
-      await _studio.saveNow();
+      await _studio.saveNow(whole: true);
       reason = await _studio.device.install(_file(release).path, usual: usual);
       if (reason == 'invalid') {
         await _file(release).delete();

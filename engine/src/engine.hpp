@@ -21,6 +21,7 @@
 #include "libslic3r/calib.hpp"
 
 #include "view/view.hpp"
+#include "workers.hpp"
 
 namespace sc {
 using json = nlohmann::json;
@@ -228,7 +229,10 @@ private:
     json           object_config_state(ModelConfig &config);
     ModelConfig   &config_target(const json &args);
     void           set_own_option(ModelConfig &target, const std::string &key, const json &value);
+    struct Project;
+    std::shared_ptr<Project> project();
     void           save_project(const std::string &path);
+    void           keep_project(const std::string &path, bool empty);
 
     // ---- placing (transform.cpp)
     ModelInstance *instance_showing(const ModelVolume &volume, const json &args);
@@ -412,6 +416,7 @@ private:
 
     mutable std::recursive_mutex  m_mutex;
     std::unique_lock<std::recursive_mutex> *m_call_lock = nullptr;
+    Workers                                 m_workers;
     std::string                   m_resources, m_data, m_temp;
 
     AppConfig                     m_app_config;
@@ -436,6 +441,18 @@ private:
     std::atomic<int>              m_percent{-1};
     mutable std::mutex            m_status_mutex;
     std::string                   m_status;
+    // A long work that is not a slicing: how far it is, and it can be stopped.
+    struct Work
+    {
+        Engine &engine;
+        Humble  behind;
+        explicit Work(Engine &engine);
+        ~Work();
+        void percent(double done);
+        // Throws when nobody wants it any more.
+        void at(double part);
+    };
+    Keeper                        m_keeper;
 
     struct Painter;
     struct PainterDeleter { void operator()(Painter *painter) const; };

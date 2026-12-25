@@ -8,6 +8,9 @@ import 'studio.dart';
 /// What the app can put on the plate.
 const modelFormats = 'STL, STEP, 3MF, OBJ, AMF, SVG';
 
+/// What CAD programs draw: exact surfaces, not triangles.
+final solidFile = RegExp(r'\.(step|stp)$', caseSensitive: false);
+
 /// What it opens to look at and to print, already sliced. The binary one is there to be explained.
 final gcodeFile = RegExp(r'\.(gcode|gco|g|bgcode)$', caseSensitive: false);
 

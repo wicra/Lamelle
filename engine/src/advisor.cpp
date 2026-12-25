@@ -10,7 +10,7 @@
 #include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/Geometry.hpp"
 #include "libslic3r/Layer.hpp"
-#include "libslic3r/MinAreaBoundingBox.hpp"
+#include "libslic3r/Geometry/ConvexHull.hpp"
 #include "libslic3r/Tesselate.hpp"
 
 namespace fs = boost::filesystem;
@@ -25,6 +25,36 @@ constexpr double HANGING       = 60.;  // an object with more than this hanging 
 constexpr double EDGE          = 2.;   // on less than this, it stands on an edge or a corner
 constexpr size_t SAMPLES       = 12000;
 const ColorRGBA  SUPPORT_COLOR(0.36f, 0.80f, 0.47f, 1.f);
+
+// The smallest rectangle around points. MinAreaBoundigBox crashes when they are all at the same place, or in line.
+struct SmallestBox
+{
+    Vec2d  size  = Vec2d::Zero(); // mm, the longest side first
+    double angle = 0.;            // of one of its sides
+};
+
+SmallestBox smallest_box(Points points)
+{
+    SmallestBox   best;
+    const Polygon hull = Geometry::convex_hull(std::move(points));
+    double        least = std::numeric_limits<double>::max();
+    for (size_t i = 0; i < hull.points.size(); ++i) {
+        const Vec2d side = (hull.points[(i + 1) % hull.points.size()] - hull.points[i]).cast<double>();
+        if (side.squaredNorm() < 1.) continue;
+        const Vec2d along = side.normalized(), across(-along.y(), along.x());
+        Vec2d       low = Vec2d::Constant(std::numeric_limits<double>::max()), high = -low;
+        for (const Point &point : hull.points) {
+            const Vec2d at = point.cast<double>(), seen(at.dot(along), at.dot(across));
+            low  = low.cwiseMin(seen);
+            high = high.cwiseMax(seen);
+        }
+        const Vec2d size = (high - low) * SCALING_FACTOR;
+        if (size.x() * size.y() >= least) continue;
+        least = size.x() * size.y();
+        best  = {Vec2d(size.maxCoeff(), size.minCoeff()), std::atan2(along.y(), along.x())};
+    }
+    return best;
+}
 
 struct Side
 {
@@ -171,12 +201,7 @@ public:
         // Seen from above.
         const Matrix3f flat = Eigen::Quaternionf().setFromTwoVectors(up, Vec3f::UnitZ()).toRotationMatrix();
         auto           seen = [&flat](const Vec3f &p) { const Vec3f q = flat * p; return Point::new_scale(q.x(), q.y()); };
-        auto           box  = [](const Points &points) {
-            if (points.size() < 3) return Vec2d(0., 0.);
-            const MinAreaBoundigBox around(points);
-            const double            a = unscaled(double(around.width())), b = unscaled(double(around.height()));
-            return Vec2d(std::max(a, b), std::min(a, b));
-        };
+        auto           box  = [](Points points) { return smallest_box(std::move(points)).size; };
         Points outline;
         for (const Vec3f &p : m_outline.empty() ? m_points : m_outline) outline.push_back(seen(p));
         const Vec2d size = box(outline);
@@ -287,9 +312,8 @@ void stand(ModelInstance &instance, const Vec3d &up)
     };
     turn(Eigen::Quaterniond().setFromTwoVectors(up, Vec3d::UnitZ()));
     const Polygon outline = instance.get_object()->convex_hull_2d(instance.get_matrix());
-    if (outline.points.size() >= 3)
-        if (const double angle = std::remainder(MinAreaBoundigBox(outline, MinAreaBoundigBox::pcConvex).angle_to_X(), PI / 2.); std::abs(angle) > radians(0.5))
-            turn(Eigen::Quaterniond(Eigen::AngleAxisd(angle, Vec3d::UnitZ())));
+    if (const double angle = std::remainder(-smallest_box(outline.points).angle, PI / 2.); std::abs(angle) > radians(0.5))
+        turn(Eigen::Quaterniond(Eigen::AngleAxisd(angle, Vec3d::UnitZ())));
     instance.get_object()->invalidate_bounding_box();
     instance.get_object()->ensure_on_bed();
 }

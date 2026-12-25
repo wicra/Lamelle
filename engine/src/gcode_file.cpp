@@ -289,27 +289,11 @@ bool recall(SliceResult &result)
 
 Engine::GcodeFile Engine::read_gcode(const std::string &path, GCodeProcessorResult &gcode)
 {
-    struct Work // its progress, and what must be as before whatever happens
+    struct Reading : Work // with what must be as before whatever happens
     {
-        Engine               &engine;
         CNumericLocalesSetter numbers;
-        explicit Work(Engine &engine) : engine(engine)
-        {
-            std::lock_guard<std::mutex> lock(engine.m_status_mutex);
-            engine.m_stop    = false;
-            engine.m_percent = 0;
-            engine.m_status.clear();
-        }
-        ~Work()
-        {
-            engine.m_percent               = -1;
-            GCodeProcessor::s_IsBBLPrinter = engine.m_presets->is_bbl_vendor();
-        }
-        void at(double part)
-        {
-            if (engine.m_stop) throw CanceledException();
-            engine.m_percent = std::clamp(int(part * 100.), 0, 99);
-        }
+        using Work::Work;
+        ~Reading() { GCodeProcessor::s_IsBBLPrinter = engine.m_presets->is_bbl_vendor(); }
     } work(*this);
 
     std::string block;

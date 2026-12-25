@@ -1,0 +1,177 @@
+Reading a STEP file: how far it is while it is read and turned into solids, and it can be stopped at any time. Nothing is printed,
+an exception of OpenCASCADE is an error and not the end of the application, and small files do not wait half a second.
+
+diff --git a/STEP.cpp b/STEP.cpp
+--- a/STEP.cpp
++++ b/STEP.cpp
+@@ -441,6 +441,48 @@ void Step::update_process(int load_stage, int current, int total, bool& cancel)
+     }
+ }
+ 
++namespace {
++// A file that tells how much of it was read, and that ends at once when nobody wants it any more.
++class CountedFile : public std::filebuf
++{
++public:
++    CountedFile(const std::string &path, const std::atomic<bool> &stop) : m_stop(stop)
++    {
++        open(path, std::ios::in | std::ios::binary);
++        if (is_open()) m_size = std::max<double>(1., double(pubseekoff(0, std::ios::end, std::ios::in)));
++        pubseekpos(0, std::ios::in);
++    }
++    double part() const { return std::min(1., double(m_read) / m_size); }
++
++protected:
++    int_type underflow() override
++    {
++        if (m_stop) return traits_type::eof();
++        const int_type next = std::filebuf::underflow();
++        m_read += size_t(egptr() - gptr());
++        return next;
++    }
++    std::streamsize xsgetn(char *to, std::streamsize count) override
++    {
++        if (m_stop) return 0;
++        const std::streamsize read = std::filebuf::xsgetn(to, count);
++        m_read += size_t(read);
++        return read;
++    }
++
++private:
++    const std::atomic<bool> &m_stop;
++    std::atomic<size_t>      m_read{0};
++    double                   m_size = 1.;
++};
++
++struct QuietIndicator : StepProgressIncdicator // the other one prints thousands of lines
++{
++    using StepProgressIncdicator::StepProgressIncdicator;
++    void Show(const Message_ProgressScope &, const Standard_Boolean) override {}
++};
++} // namespace
++
+ Step::Step_Status Step::load()
+ {
+     if (!StepPreProcessor::isUtf8File(m_path.c_str()) && m_utf8Fn) {
+@@ -448,16 +490,18 @@ Step::Step_Status Step::load()
+         return Step_Status::LOAD_ERROR;
+     }
+     std::atomic<bool> stop_load_flag = false;
+-    Handle(StepProgressIncdicator) incdicator = new StepProgressIncdicator(stop_load_flag);
+-    bool task_result = false;
+-    bool cb_cancel = false;
+-    int progress = 0;
++    Handle(StepProgressIncdicator) incdicator = new QuietIndicator(stop_load_flag);
++    CountedFile file(m_path, stop_load_flag);
++    std::atomic<bool> task_result = false;
++    std::atomic<bool> cb_cancel = false;
++    std::atomic<int> progress = 0;
+     bool load_result = false;
+     auto task = new boost::thread(Slic3r::create_thread([&]() -> void {
+-
++        try {
+         STEPCAFControl_Reader reader;
+         reader.SetNameMode(true);
+-        IFSelect_ReturnStatus stat = reader.ReadFile(m_path.c_str());
++        std::istream stream(&file);
++        IFSelect_ReturnStatus stat = reader.ChangeReader().ReadStream(m_path.c_str(), stream);
+         if (cb_cancel) return;
+         progress = 3;
+         if (stat != IFSelect_RetDone || !reader.Transfer(m_doc, incdicator->Start())) {
+@@ -479,11 +523,19 @@ Step::Step_Status Step::load()
+         progress = 10;
+         load_result = true;
+         task_result = true;
++        } catch (...) { // would end the application
++            load_result = false;
++            task_result = true;
++        }
+     }));
+     while (!task_result) {
+-        boost::this_thread::sleep_for(boost::chrono::milliseconds(200));
+-        update_process(LOAD_STEP_STAGE_READ_FILE, progress, 10, cb_cancel);
+-        if (cb_cancel) {
++        boost::this_thread::sleep_for(boost::chrono::milliseconds(20));
++        const int stage = progress;
++        const double inside = stage == 0 ? 2.5 * file.part() : stage == 3 ? 6.5 * std::clamp(double(incdicator->GetPosition()), 0., 1.) : 0.;
++        bool cancel = false;
++        update_process(LOAD_STEP_STAGE_READ_FILE, int(100. * (stage == 6 ? 9.5 : std::min(stage + inside, 9.5))), 1000, cancel);
++        if (cancel) {
++            cb_cancel = true;
+             stop_load_flag.store(true);
+             if (task) {
+                 if (task->joinable()) {
+@@ -515,18 +567,20 @@ Step::Step_Status Step::mesh(Model* model,
+                              double angle_defletion/*= 0.5*/)
+ 
+ {
+-    bool task_result = false;
+-    bool cb_cancel = false;
+-    float progress = .0;
++    std::atomic<bool> task_result = false;
++    std::atomic<bool> cb_cancel = false;
++    std::atomic<bool> failed = false;
++    std::atomic<float> progress = .0;
+     std::atomic<int> meshed_solid_num = 0;
+     std::vector<NamedSolid> namedSolids;
+-    float progress_2 = .0;
++    std::atomic<float> progress_2 = .0;
+     ModelObject* new_object = model->add_object();
+     const char* last_slash = strrchr(m_path.c_str(), DIR_SEPARATOR);
+     new_object->name.assign((last_slash == nullptr) ? m_path.c_str() : last_slash + 1);
+     new_object->input_file = m_path.c_str();
+ 
+     auto task = new boost::thread(Slic3r::create_thread([&]() -> void {
++        try {
+         TDF_LabelSequence topLevelShapes;
+         m_shape_tool->GetFreeShapes(topLevelShapes);
+         unsigned int id{ 1 };
+@@ -636,28 +690,34 @@ Step::Step_Status Step::mesh(Model* model,
+             }
+         }
+         task_result = true;
++        } catch (...) { // would end the application
++            failed = true;
++            task_result = true;
++        }
+     }));
+ 
+     while (!task_result) {
+-        boost::this_thread::sleep_for(boost::chrono::milliseconds(300));
++        boost::this_thread::sleep_for(boost::chrono::milliseconds(20));
++        bool cancel = false;
+         if (progress_2 > 0) {
+             // third progress
+-            update_process(LOAD_STEP_STAGE_GET_MESH, static_cast<int>(progress_2 * 100), 100, cb_cancel);
++            update_process(LOAD_STEP_STAGE_GET_MESH, static_cast<int>(progress_2 * 100), 100, cancel);
+         }else {
+             if (meshed_solid_num.load()) {
+                 // second progress
+                 int meshed_solid = meshed_solid_num.load();
+-                update_process(LOAD_STEP_STAGE_GET_SOLID, static_cast<int>((float)meshed_solid / namedSolids.size() * 10) + 10, 20, cb_cancel);
++                update_process(LOAD_STEP_STAGE_GET_SOLID, static_cast<int>((float)meshed_solid / namedSolids.size() * 10) + 10, 20, cancel);
+             } else {
+                 if (progress > 0) {
+                     // first progress
+-                    update_process(LOAD_STEP_STAGE_GET_SOLID, static_cast<int>(progress * 10), 20, cb_cancel);
++                    update_process(LOAD_STEP_STAGE_GET_SOLID, static_cast<int>(progress * 10), 20, cancel);
+                 }
+             }
+         }
+         
+         
+-        if (cb_cancel) {
++        if (cancel) {
++            cb_cancel = true;
+             if (task) {
+                 if (task->joinable()) {
+                     task->join();
+@@ -675,7 +735,7 @@ Step::Step_Status Step::mesh(Model* model,
+     }
+ 
+     //BBS: no valid shape from the step, delete the new object as well
+-    if (new_object->volumes.size() == 0) {
++    if (failed || new_object->volumes.size() == 0) {
+         model->delete_object(new_object);
+         return Step_Status::MESH_ERROR;
+     }

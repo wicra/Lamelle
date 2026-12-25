@@ -126,6 +126,18 @@ void Engine::register_preview()
         const int width = a.at("width"), height = a.at("height");
         return json(write_png(shown().file ? view.layers_picture(shown().file->box, width, height) : view.thumbnail(width, height), a.at("path")));
     };
+    // How fast the window is drawn, for who has to tell why it is not.
+    m_methods["view.speed"] = [this](const json &) {
+        const Speed speed = view.speed();
+        return json({{"gpu", speed.gpu}, {"width", speed.width}, {"height", speed.height}, {"pictures", speed.pictures}, {"light", speed.light},
+                     {"whole", speed.whole}, {"stopped", speed.stopped}, {"segments", speed.segments}, {"last", speed.last},
+                     {"longest", speed.longest}, {"wholeLast", speed.whole_last}});
+    };
+    // Where the pictures are read instead of shown in a window: how many segments of the layers they have at most, 0 for all.
+    m_methods["view.segments"] = [this](const json &a) {
+        view.set_read_segments(a.at("most"));
+        return json(true);
+    };
     m_methods["view.look"] = [this](const json &a) {
         view.look(a.at("direction"));
         return json(true);

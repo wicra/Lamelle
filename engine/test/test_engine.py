@@ -1180,6 +1180,209 @@ class View(unittest.TestCase):
             engine("view.margins")
 
 
+class Handles(unittest.TestCase):
+    """What a finger takes around the selection to turn it, move it or size it."""
+
+    SIZE = 900, 1200
+
+    def setUp(self):
+        reset()
+        engine("view.margins")
+        engine("view.look", direction="iso")
+        self.addCleanup(lambda: (engine.hold(3), engine.handles("")))
+
+    def add(self, shape="cube", size=(40, 30, 20)):
+        scene = engine("shape.add", shape=shape, size=10)
+        item = scene["objects"][-1]["instances"][0]
+        now = [b - a for a, b in zip(item["min"], item["max"])]
+        engine("scale", instances=[item["id"]], by=[a / b for a, b in zip(size, now)])
+        return item["id"]
+
+    def show(self, kind, *instances):
+        engine("view.select", instances=list(instances))
+        engine.handles(kind)
+        engine("view.frame", selection=True)
+        engine.picture()
+        time.sleep(0.35)
+        engine.picture()
+
+    def grips(self):
+        """The middle of what the finger reaches of each one."""
+        found = {}
+        for y in range(0, self.SIZE[1], 10):
+            for x in range(0, self.SIZE[0], 10):
+                if (grip := engine.grip(x, y)):
+                    found.setdefault(grip, []).append((x, y))
+        return {grip: tuple(sum(c) / len(at) for c in zip(*at)) for grip, at in found.items()}
+
+    def placed(self, instance):
+        return next(i for o in engine("scene")["objects"] for i in o["instances"] if i["id"] == instance)
+
+    def turn_until(self, grip, wanted):
+        """A finger that takes a handle and pulls it around until this answers yes."""
+        x, y = self.grips()[grip]
+        self.assertEqual(engine.hold(0, x, y)["handle"], grip)
+        for radius in range(6, 700, 6):
+            for way in range(0, 360, 15):
+                held = engine.hold(1, x + radius * math.cos(math.radians(way)), y + radius * math.sin(math.radians(way)))
+                if wanted(held):
+                    return held
+        self.fail("never there")
+
+    def test_which_ones(self):
+        self.assertEqual(self.grips(), {})
+        box = self.add()
+        self.show("turn", box)
+        self.assertEqual(set(self.grips()), {1, 2, 3})
+        self.show("move", box)
+        self.assertEqual(set(self.grips()), {4, 5})
+        self.show("size", box)
+        self.assertEqual(set(self.grips()), {10})
+        engine.handles("")
+        self.assertEqual(self.grips(), {})
+        self.show("turn")
+        self.assertEqual(self.grips(), {}, "nothing is selected")
+        self.assertIsNone(engine.hold(0, 450, 600))
+        self.assertIsNone(engine.hold(1, 460, 600))
+
+    def test_always_within_reach(self):
+        """Neither lost behind a small object, nor outside of the screen around a large one, nor one over the other."""
+        for size in ((3, 3, 3), (40, 30, 20), (10, 10, 200), (240, 240, 5)):
+            for look in ("iso", "top", "front", "left"):
+                with self.subTest(size=size, look=look):
+                    reset()
+                    box = self.add(size=size)
+                    engine("view.look", direction=look)
+                    self.show("turn", box)
+                    grips = self.grips()
+                    self.assertGreaterEqual(len(grips), 2)
+                    for x, y in grips.values():
+                        self.assertTrue(20 < x < 880 and 20 < y < 1180, grips)
+
+    def test_the_screen_shows_what_it_will_be(self):
+        """The same picture while the finger holds it, and once the engine has done it."""
+        def shown(name):
+            engine.handles("")
+            engine.picture()
+            return picture(name)
+
+        def far(a, b):
+            return sum(abs(x - y) > 12 for x, y in zip(a[::97], b[::97])) / len(a[::97])
+
+        for kind, grip, method, wanted in (
+            ("turn", 1, "rotate", lambda h: 30 < h["value"] < 40), ("turn", 2, "rotate", lambda h: -80 < h["value"] < -60),
+            ("turn", 3, "rotate", lambda h: 20 < h["value"] < 40), ("move", 4, "move", lambda h: h["value"] > 15),
+            ("move", 5, "move", lambda h: h["value"] < -15), ("size", 10, "scale", lambda h: 1.2 < h["value"] < 1.4),
+        ):
+            with self.subTest(kind=kind, grip=grip):
+                reset()
+                one, two = self.add(), self.add("cylinder", (20, 20, 45))
+                engine("arrange")
+                chosen = [one] if grip % 2 else [one, two]
+                self.show(kind, *chosen)
+                before = engine.picture()
+                held = self.turn_until(grip, wanted)
+                engine.hold(2)
+                live = shown(f"{kind}-{grip}-live")
+                self.assertGreater(far(before, live), 0.003)
+                by = held["value"]
+                engine(method, instances=chosen, **({"axis": held["axis"], "angle": by} if method == "rotate" else
+                                                    {"delta": [a * by for a in held["axis"]]} if method == "move" else {"by": [by] * 3}))
+                self.assertLess(far(live, shown(f"{kind}-{grip}-done")), 0.0005)
+                self.assertAlmostEqual(self.placed(one)["min"][2], 0, places=3)
+                engine("undo")
+                engine.handles(kind)
+                self.assertLess(far(before, engine.picture()), 0.0005)
+
+    def test_rests(self):
+        """It stops where a face lies flat, and every eighth of a turn; elsewhere at whole degrees."""
+        wedge = f"{work}/wedge.stl"  # a slope of 35 degrees
+        low = 40 * math.tan(math.radians(35))
+        points = [(0, 0, 0), (40, 0, 0), (40, 30, 0), (0, 30, 0), (0, 0, low), (0, 30, low)]
+        faces = [(0, 2, 1), (0, 3, 2), (0, 1, 4), (3, 5, 2), (0, 4, 5), (0, 5, 3), (1, 2, 5), (1, 5, 4)]
+        write_stl(wedge, [[points[i] for i in f] for f in faces])
+        item = engine("model.add", path=wedge)["scene"]["objects"][0]["instances"][0]["id"]
+        self.show("turn", item)
+        x, y = self.grips()[2]
+        engine.hold(0, x, y)
+        rests, others = {}, set()
+        for by in range(-900, 900):
+            held = engine.hold(1, x + by / 2, y - by / 8)
+            (rests.__setitem__(round(held["value"], 3), held["flat"]) if held["rests"] else others.add(held["value"]))
+        engine.hold(3)
+        self.assertIn(145, [round(abs(v)) for v, flat in rests.items() if flat])
+        self.assertTrue(rests[90.0] and rests[-90.0] is not None and 0.0 in rests, rests)
+        self.assertTrue(all(value == round(value) for value in others), others)
+        slope = next(v for v, flat in rests.items() if flat and round(abs(v)) == 145)
+        engine("rotate", instances=[item], axis=[0, 1, 0], angle=slope)
+        placed = self.placed(item)
+        self.assertAlmostEqual(placed["max"][0] - placed["min"][0], math.hypot(40, low), places=2)  # it lies on its slope
+
+    def test_the_grip_follows_the_finger(self):
+        box = self.add()
+        engine("view.look", direction="top")
+        self.show("turn", box)
+        middle, (x, y) = engine.project(128, 128, 0), self.grips()[3]
+        start, radius = math.atan2(y - middle[1], x - middle[0]), math.hypot(x - middle[0], y - middle[1])
+        engine.hold(0, x, y)
+        for step in range(0, 451, 5):  # more than a whole turn, at another distance
+            angle = start - math.radians(step)
+            held = engine.hold(1, middle[0] + 1.3 * radius * math.cos(angle), middle[1] + 1.3 * radius * math.sin(angle))
+            self.assertAlmostEqual(held["value"], step, delta=6)
+        self.assertEqual(held["axis"], [0, 0, 1])
+        self.assertEqual(held["value"], 450)
+        engine.hold(3)
+        self.show("move", box)
+        x, y = self.grips()[4]
+        far = engine.project(128 + 37, 128, 0)[0] - engine.project(128, 128, 0)[0]
+        engine.hold(0, x, y)
+        self.assertAlmostEqual(engine.hold(1, x + far, y + 200)["value"], 37 * engine.hold(1, x + far, y)["axis"][0], delta=0.6)
+
+    def test_put_back(self):
+        box = self.add()
+        self.show("turn", box)
+        before = engine.picture()
+        self.turn_until(1, lambda h: abs(h["value"]) > 40)
+        self.assertNotEqual(before, engine.picture())
+        engine.hold(3)
+        self.assertEqual(before, engine.picture())
+        # What changes meanwhile takes it out of the hand.
+        x, y = self.grips()[3]
+        self.assertIsNotNone(engine.hold(0, x, y))
+        engine("rotate", instances=[box], axis=[0, 0, 1], angle=30)
+        self.assertIsNone(engine.hold(1, x + 90, y))
+
+    def test_a_part(self):
+        box = self.add(size=(60, 60, 20))
+        scene = engine("scene")["objects"][0]
+        part = engine("shape.add", object=scene["id"], type="negative", shape="cylinder", name="hole")["volume"]
+        engine("view.select", instances=[box], volume=part)
+        engine.handles("turn")
+        engine("view.frame", selection=True)
+        time.sleep(0.35)
+        engine.picture()
+        held = self.turn_until(1, lambda h: h["value"] == 90)
+        engine.hold(2)
+        engine.handles("")
+        live = engine.picture()
+        engine("rotate", volume=part, axis=held["axis"], angle=90)
+        done = engine.picture()
+        self.assertLess(sum(abs(x - y) > 12 for x, y in zip(live[::97], done[::97])) / len(live[::97]), 0.0005)
+
+    def test_not_while_painting_nor_on_the_layers(self):
+        box = self.add()
+        self.show("turn", box)
+        engine("paint.begin", instance=box, kind="seam")
+        self.assertEqual(self.grips(), {})
+        engine("paint.end")
+        engine("view.select", instances=[box])
+        self.assertEqual(set(self.grips()), {1, 2, 3})
+        engine("slice")
+        engine("preview.show", on=True)
+        self.assertEqual(self.grips(), {})
+        engine("preview.show", on=False)
+
+
 class Cutting(unittest.TestCase):
     """In two pieces, and what holds them together again."""
 

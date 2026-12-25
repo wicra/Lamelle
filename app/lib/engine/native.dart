@@ -40,6 +40,10 @@ class EngineLibrary {
             'sc_view_project',
           ),
       drag = lib.lookupFunction<Void Function(Handle, Double, Double, Double), void Function(Handle, double, double, double)>('sc_view_drag'),
+      handles = lib.lookupFunction<Void Function(Handle, Int32, Double), void Function(Handle, int, double)>('sc_view_handles'),
+      hold = lib.lookupFunction<Int32 Function(Handle, Int32, Double, Double, Pointer<Double>), int Function(Handle, int, double, double, Pointer<Double>)>(
+        'sc_view_hold',
+      ),
       paint = lib.lookupFunction<Int32 Function(Handle, Int32, Double, Double), int Function(Handle, int, double, double)>('sc_view_paint'),
       layers = lib.lookupFunction<Void Function(Handle, Int32, Int32), void Function(Handle, int, int)>('sc_view_layers'),
       moves = lib.lookupFunction<Void Function(Handle, Int64), void Function(Handle, int)>('sc_view_moves');
@@ -61,6 +65,8 @@ class EngineLibrary {
   final int Function(Handle, double, double, double, Pointer<Double>) unproject;
   final int Function(Handle, double, double, double, Pointer<Double>) project;
   final void Function(Handle, double, double, double) drag;
+  final void Function(Handle, int, double) handles;
+  final int Function(Handle, int, double, double, Pointer<Double>) hold;
   final int Function(Handle, int, double, double) paint;
   final void Function(Handle, int, int) layers;
   final void Function(Handle, int) moves;

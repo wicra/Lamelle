@@ -193,6 +193,7 @@ void Engine::Run::work(std::unique_lock<std::recursive_mutex> &lock, const std::
         explicit Unlocked(std::unique_lock<std::recursive_mutex> &held) : lock(held) { lock.unlock(); }
         ~Unlocked() { lock.lock(); }
     } unlocked(lock);
+    const Humble behind;
     try {
         job();
     } catch (const CanceledException &) {
@@ -293,9 +294,7 @@ void Engine::forget_results()
 
 void Engine::keep_layers(const std::shared_ptr<SliceResult> &result)
 {
-    view.load_preview(std::shared_ptr<const GCodeProcessorResult>(result, &result->gcode), result->colors);
-    // The viewer has its own copy of the moves, by far the largest part.
-    std::vector<GCodeProcessorResult::MoveVertex>().swap(result->gcode.moves);
+    view.load_preview(result->gcode, result->colors);
     if (const auto before = m_layers.lock(); before && before != result) std::vector<size_t>().swap(before->gcode.lines_ends);
     m_layers = result;
 }
@@ -393,6 +392,9 @@ json Engine::slice()
     }
     m_results[shown().id] = result;
     m_printed             = result;
+    // What was computed makes the next slicing shorter, but it is large.
+    if (memory_now().tight()) m_print->clear();
+    return_memory();
     return result_state(m_plate);
 }
 

@@ -1,5 +1,6 @@
 // OpenGL ES 3 drawing. Every method runs on the view's drawing thread.
 #pragma once
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -13,6 +14,7 @@
 
 #include "camera.hpp"
 #include "look.hpp"
+#include "speed.hpp"
 #include "libslic3r/Color.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/TriangleMesh.hpp"
@@ -58,12 +60,19 @@ public:
     Renderer();
     ~Renderer();
 
-    bool attach(void *native_window);
+    // Without a window system, a picture in memory of this size stands for the window: only its speed can be seen.
+    bool attach(void *native_window, int width, int height);
     void detach();
     bool has_window() const { return m_window != EGL_NO_SURFACE; }
-    void draw_window(const Frame &frame);
-    // Bottom row first.
-    std::vector<uint8_t> draw_offscreen(const Frame &frame, int width, int height);
+    // As much as the GPU can draw while the view moves, one picture at a time: the rest of the phone uses it too. True when it is
+    // not everything.
+    bool draw_window(const Frame &frame);
+    // Everything, in several times. False when stopped meanwhile: the window keeps its last picture.
+    bool draw_window_whole(const Frame &frame, const std::function<bool()> &stop);
+    // Bottom row first. segments: how many of the layers at most, 0: everything.
+    std::vector<uint8_t> draw_offscreen(const Frame &frame, int width, int height, size_t segments = 0);
+
+    const Speed &speed() const { return m_speed; }
 
     void set_bed(const BedData &bed);
     void free_unused_meshes(const Frame &frame);
@@ -87,7 +96,12 @@ private:
     void   release(Gpu &gpu);
     void   release(Target &target);
     GLuint program(const char *vertex, const char *fragment);
-    void   draw(const Frame &frame, int width, int height);
+    // layers: draws those of the G-code, and tells whether to go on.
+    using Layers = std::function<bool(const libvgcode::Mat4x4 &view, const libvgcode::Mat4x4 &projection)>;
+    bool   draw(const Frame &frame, int width, int height, const Layers &layers = {});
+    bool   swap();
+    double wait_for_gpu(); // milliseconds
+    void   learn(size_t drawn, double milliseconds);
     void   draw_bed(const Frame &frame, const Matrix4f &matrix);
     void   draw_items(const std::vector<Frame::Item> &items, const Frame &frame, const Matrix4f &view, const Matrix4f &projection);
     void   draw_lines(const std::vector<Vec3f> &points, const Matrix4f &matrix, const ColorRGBA &color);
@@ -109,5 +123,7 @@ private:
     std::vector<Vec3f> m_bed_grid, m_bed_grid_bold;
 
     libvgcode::Viewer m_viewer;
+    Speed             m_speed;
+    double            m_rate = 0.; // segments drawn in a millisecond
 };
 } // namespace sc

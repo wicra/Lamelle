@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -31,7 +32,7 @@ Future<Studio> startStudio(Device device) async {
   final stamp = File('${folders.data}/engine.stamp');
   final archive = await rootBundle.load(_resources);
   final bytes = archive.buffer.asUint8List(archive.offsetInBytes, archive.lengthInBytes);
-  final version = md5.convert(bytes).toString();
+  final version = await Isolate.run(() => md5.convert(bytes).toString()); // large: the first screen would stand still
   String? zip;
   if (!stamp.existsSync() || stamp.readAsStringSync() != version) {
     if (target.existsSync()) await target.delete(recursive: true);
@@ -91,6 +92,10 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.hidden) unawaited(_studio?.remember() ?? Future.value());
   }
+
+  /// Another app needs room, or this one is not on the screen any more: Android stops the largest first.
+  @override
+  void didHaveMemoryPressure() => unawaited(_studio?.lighten() ?? Future.value());
 
   @override
   void didChangePlatformBrightness() => unawaited(_studio?.followTheme() ?? Future.value());

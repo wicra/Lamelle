@@ -65,6 +65,16 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
     register_preview();
     m_methods["version"] = [](const json &) { return json({{"engine", SLIC3R_VERSION}, {"name", SLIC3R_APP_NAME}}); };
 
+    // trim: gives back what can be computed again.
+    m_methods["memory"] = [this](const json &a) {
+        if (a.value("trim", false) && !m_slicing) {
+            if (m_print) m_print->clear();
+            return_memory();
+        }
+        const Memory now = memory_now();
+        return json({{"used", now.used}, {"available", now.available}, {"total", now.total}, {"tight", now.tight()}});
+    };
+
     // Left by an app that was stopped.
     std::vector<fs::path> old;
     for (const auto &file : fs::directory_iterator(temp))
@@ -94,9 +104,11 @@ json Engine::call(const std::string &method, const json &args)
 {
     const auto found = m_methods.find(method);
     if (found == m_methods.end()) throw std::runtime_error("Unknown method: " + method);
-    std::unique_lock<std::recursive_mutex> lock(m_mutex);
-    m_call_lock = &lock;
-    return found->second(args);
+    return m_workers.run([&] {
+        std::unique_lock<std::recursive_mutex> lock(m_mutex);
+        m_call_lock = &lock;
+        return found->second(args);
+    });
 }
 
 int Engine::progress(std::string &text) const
@@ -111,6 +123,24 @@ void Engine::cancel()
     std::lock_guard<std::mutex> lock(m_status_mutex);
     m_stop = true;
     if (m_running != nullptr) m_running->cancel();
+}
+
+Engine::Work::Work(Engine &engine) : engine(engine)
+{
+    std::lock_guard<std::mutex> lock(engine.m_status_mutex);
+    engine.m_stop    = false;
+    engine.m_percent = 0;
+    engine.m_status.clear();
+}
+
+Engine::Work::~Work() { engine.m_percent = -1; }
+
+void Engine::Work::percent(double done) { engine.m_percent = std::clamp(int(done), 0, 99); }
+
+void Engine::Work::at(double part)
+{
+    if (engine.m_stop) throw CanceledException();
+    percent(part * 100.);
 }
 } // namespace sc
 
@@ -284,6 +314,27 @@ int sc_view_project(sc_engine *handle, double x, double y, double z, double *out
 }
 
 void sc_view_drag(sc_engine *handle, double dx, double dy, double dz) { handle->engine->view.drag(Slic3r::Vec3d(dx, dy, dz)); }
+void sc_view_handles(sc_engine *handle, int kind, double dp) { handle->engine->view.set_handles(sc::HandleKind(std::clamp(kind, 0, 3)), dp); }
+int  sc_view_grip(sc_engine *handle, double x, double y)
+{
+    return guarded([&] { return handle->engine->view.grip(x, y); }, 0);
+}
+int sc_view_hold(sc_engine *handle, int phase, double x, double y, double *out)
+{
+    return guarded([&] {
+        sc::View &view = handle->engine->view;
+        if (phase >= 2) {
+            view.let_go(phase == 3);
+            return 0;
+        }
+        const sc::View::Hold now = phase == 0 ? view.take(x, y) : view.hold(x, y);
+        for (int i = 0; i < 3; ++i) out[i] = now.axis[i];
+        out[3] = now.held.value;
+        out[4] = now.held.rests ? 1. : 0.;
+        out[5] = now.held.flat ? 1. : 0.;
+        return now.id;
+    }, 0);
+}
 int  sc_view_paint(sc_engine *handle, int phase, double x, double y)
 {
     return guarded([&] { return handle->engine->paint_stroke(phase, x, y) ? 1 : 0; }, 0);

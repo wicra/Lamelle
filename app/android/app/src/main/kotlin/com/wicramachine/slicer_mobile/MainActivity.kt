@@ -122,6 +122,7 @@ class MainActivity : FlutterActivity() {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("address")!!)).addCategory(Intent.CATEGORY_BROWSABLE))
                 result.success(null)
             }
+            "troubles" -> inBackground(result) { Troubles.tell(applicationContext) }
             "metered" -> result.success(getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
             "install.allowed" ->
                 if (call.argument<Boolean>("ask") == true) ask(ALLOW, Updater.permission(this), result) else result.success(Updater.mayInstall(this))

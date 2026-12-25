@@ -1,0 +1,17 @@
+The moves of a G-code are given to who asked for the slicing instead of being copied: a phone may not have room for both.
+
+diff --git a/GCode.cpp b/GCode.cpp
+index 02dbd82..5694ef4 100644
+--- a/GCode.cpp
++++ b/GCode.cpp
+@@ -2193,7 +2193,10 @@ void GCode::do_export(Print* print, const char* path, GCodeProcessorResult* resu
+ //    DoExport::update_print_estimated_times_stats(m_processor, print->m_print_statistics);
+     DoExport::update_print_estimated_stats(m_processor, m_writer.extruders(), print->m_print_statistics, print->config());
+     if (result != nullptr) {
++        // The result has only a copy, that would hold twice what takes most of the memory.
++        std::vector<GCodeProcessorResult::MoveVertex> moves = std::move(m_processor.result().moves);
+         *result = std::move(m_processor.extract_result());
++        result->moves = std::move(moves);
+         // set the filename to the correct value
+         result->filename = path;
+     }

@@ -13,12 +13,14 @@ import 'calibration.dart';
 import 'cut.dart';
 import 'ears.dart';
 import 'emboss.dart';
+import 'handles.dart';
 import 'heights.dart';
 import 'intake.dart';
 import 'measure.dart';
 import 'plates.dart';
 import 'printers.dart';
 import 'settings.dart';
+import 'troubles.dart';
 import 'updates.dart';
 import 'watch.dart';
 
@@ -168,6 +170,8 @@ class Studio extends ChangeNotifier {
 
   /// The next version of the app.
   late final Updates updates = Updates(this);
+  late final Troubles troubles = Troubles(this);
+  late final Handles handles = Handles(this);
 
   /// A file is on its way to a printer.
   bool sending = false;
@@ -345,7 +349,18 @@ class Studio extends ChangeNotifier {
     return saveNow();
   }
 
-  Future<void> saveNow() {
+  /// Gives back the memory of what can be computed again.
+  Future<void> lighten() async {
+    if (!slicing && !advisor.running) await engine.call('memory', {'trim': true});
+  }
+
+  /// Without [whole], the project may still be on its way to the file: the app must live on for some time.
+  Future<void> saveNow({bool whole = false}) async {
+    await _save();
+    if (whole && await engine.call('project.kept') != true) debugPrint('Not saved: the project');
+  }
+
+  Future<void> _save() {
     return _saving ??= () async {
       try {
         prefs['session'] = await engine.call('session');
@@ -354,12 +369,7 @@ class Studio extends ChangeNotifier {
           for (final (i, plate) in scene.plates.indexed)
             if (plate.file case final file?) {'at': i, 'name': file.name, 'file': file.path.split('/').last},
         ];
-        if (!scene.hasProject) {
-          if (File(_autosave).existsSync()) await File(_autosave).delete();
-        } else if (_changed) {
-          await engine.call('project.save', {'path': '$_autosave.new.3mf'});
-          await File('$_autosave.new.3mf').rename(_autosave);
-        }
+        if (_changed) await engine.call('project.keep', {'path': _autosave, 'empty': !scene.hasProject});
         _changed = false;
         await _writePrefs();
       } catch (e) {
@@ -573,7 +583,9 @@ class Studio extends ChangeNotifier {
           if (ready.isNotEmpty) sliced.addAll(await _slicedIn(file, ready));
           if (ready.isNotEmpty && ready.length == chosen.length) continue;
         }
-        reply = await engine.call('model.add', {'path': file.path, 'name': file.name, 'settings': blank, 'plate': plate}) as Json;
+        final read = await _read(file, {'path': file.path, 'name': file.name, 'settings': blank, 'plate': plate});
+        if (read == null) continue;
+        reply = read;
       } on EngineException catch (e) {
         told.add('${file.name} : ${words(e.message)}');
         failed = true;
@@ -606,6 +618,29 @@ class Studio extends ChangeNotifier {
     await _lookAt([for (final o in here.take(20)) o.id], decided: decided);
   });
 
+  /// Adds a file. What a CAD program made takes a while to become triangles: one sees how far it is, and may give up, which answers null.
+  Future<Json?> _read(PickedFile file, Json how) async {
+    Future<Json> add() async => await engine.call('model.add', how) as Json;
+    if (!solidFile.hasMatch(file.name) || await File(file.path).length() < _long) return add();
+    reading = 'Lecture de la pièce';
+    EngineException? wrong;
+    final reply = await _following(() async {
+      try {
+        return await add();
+      } on EngineException catch (e) {
+        if (e.canceled) rethrow;
+        wrong = e;
+        return null;
+      }
+    }, saying: 'Lecture de ${file.name}');
+    reading = null;
+    if (wrong case final e?) throw e;
+    return reply;
+  }
+
+  /// Bytes from which the reading of a [solidFile] is felt.
+  static const _long = 1500000;
+
   /// The G-codes of these plates, in an archive that the desktop made of what it sliced.
   Future<List<PickedFile>> _slicedIn(PickedFile file, List<FilePlate> plates) async {
     final files = await engine.call('zip.extract', {
@@ -622,7 +657,7 @@ class Studio extends ChangeNotifier {
   Future<List<String>> _openSliced(List<PickedFile> files) async {
     final wrong = <String>[];
     var opened = false;
-    reading = true;
+    reading = 'Lecture du G-code';
     await _following(() async {
       for (final (i, file) in files.indexed) {
         series = (at: i + 1, of: files.length);
@@ -641,7 +676,7 @@ class Studio extends ChangeNotifier {
       }
       return true;
     }, saying: 'Lecture du G-code');
-    reading = false;
+    reading = null;
     series = null;
     if (opened) {
       await show(Stage.preview);
@@ -981,7 +1016,8 @@ class Studio extends ChangeNotifier {
   double get progress => series == null ? percent / 100 : (series!.at - 1 + percent / 100) / series!.of;
 
   /// The engine reads a G-code: like slicing, it takes a while and can be stopped.
-  bool reading = false;
+  /// What it does then, or null.
+  String? reading;
 
   Future<T?> _slicing<T>(Future<T> Function() work) => _following(work, saying: 'Découpe en cours', done: 'Découpe terminée');
 

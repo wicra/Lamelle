@@ -19,6 +19,7 @@ import 'export.dart';
 import 'file_choice.dart';
 import 'filaments_view.dart';
 import 'gcode_bar.dart';
+import 'handle_label.dart';
 import 'look_sheet.dart';
 import 'object_tools.dart';
 import 'objects_sheet.dart';
@@ -175,8 +176,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
       _studio.welcome = null;
       WidgetsBinding.instance.addPostFrameCallback((_) => _studio.notify(text, error: true));
     }
+    unawaited(_tellTrouble());
     _studio.updates.tell = _tellUpdate;
     WidgetsBinding.instance.addPostFrameCallback((_) => _studio.updates.begin());
+  }
+
+  /// The app stopped by itself the last time: who made it can only mend what they are told.
+  Future<void> _tellTrouble() async {
+    final stop = await _studio.troubles.look();
+    if (stop == null || !mounted) return;
+    _studio.notify(
+      '${stop.kind.text} la dernière fois. Un rapport aide à corriger : il décrit le téléphone, jamais vos fichiers.',
+      error: true,
+      action: (label: 'Partager', onTap: _studio.troubles.share),
+    );
   }
 
   @override
@@ -233,12 +246,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
             children: [
               const SingleChildScrollView(child: _ViewButtons()),
               Expanded(
-                child: _several
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
-                        child: Align(alignment: Alignment.topCenter, child: PlateSwitch()),
-                      )
-                    : const SizedBox.shrink(),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Column(
+                    children: [
+                      if (_several) const Padding(padding: EdgeInsets.only(bottom: 8), child: PlateSwitch()),
+                      const HandleLabel(),
+                    ],
+                  ),
+                ),
               ),
               if (preview)
                 ListenableBuilder(

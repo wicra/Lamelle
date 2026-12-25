@@ -147,7 +147,9 @@ target_link_libraries(slic3r_cgal PUBLIC admesh libigl mcut boost_libs Eigen3::E
 # Model.hpp includes OpenCASCADE's headers everywhere, but only two files use them: the others see shims/occt.
 if (ENGINE_STEP)
     list(REMOVE_ITEM _sources "${S}/Model.cpp")
-    add_library(slic3r_step STATIC "${S}/Model.cpp" "${S}/Format/STEP.cpp")
+    patched_copy("${S}/Format/STEP.cpp" "${CMAKE_BINARY_DIR}/generated/step-progress" patches/step-progress.patch)
+    set_source_files_properties("${CMAKE_BINARY_DIR}/generated/step-progress/STEP.cpp" PROPERTIES INCLUDE_DIRECTORIES "${S}/Format")
+    add_library(slic3r_step STATIC "${S}/Model.cpp" "${CMAKE_BINARY_DIR}/generated/step-progress/STEP.cpp")
     target_compile_definitions(slic3r_step PRIVATE USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
     target_include_directories(slic3r_step BEFORE PRIVATE ${OpenCASCADE_INCLUDE_DIR} ${_engine_includes} "${DEPS_INCLUDE_DIR}")
     # A static OpenCASCADE does not tell which of its libraries needs which.
@@ -155,12 +157,13 @@ if (ENGINE_STEP)
     set_source_files_properties(src/desktop_only.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_WITH_STEP)
 endif ()
 
-list(REMOVE_ITEM _sources "${S}/GCode/GCodeProcessor.cpp")
+list(REMOVE_ITEM _sources "${S}/GCode/GCodeProcessor.cpp" "${S}/GCode.cpp")
+patched_copy("${S}/GCode.cpp" "${CMAKE_BINARY_DIR}/generated/gcode-export" patches/gcode-export.patch)
 patched_copy("${S}/GCode/GCodeProcessor.cpp" "${CMAKE_BINARY_DIR}/generated/gcode-processor" patches/gcode-processor.patch)
 set(_reader "${CMAKE_BINARY_DIR}/generated/gcode-processor/GCodeProcessor.cpp")
 set_source_files_properties("${_reader}" PROPERTIES INCLUDE_DIRECTORIES "${S}/GCode")
 
-add_library(slic3r STATIC ${_sources} "${_reader}" src/desktop_only.cpp src/nanosvg.cpp "${ELEGOO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp")
+add_library(slic3r STATIC ${_sources} "${_reader}" "${CMAKE_BINARY_DIR}/generated/gcode-export/GCode.cpp" src/desktop_only.cpp src/nanosvg.cpp "${ELEGOO_DIR}/src/slic3r/Utils/ColorSpaceConvert.cpp")
 target_compile_definitions(slic3r PUBLIC USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
 target_include_directories(slic3r PUBLIC ${_engine_includes} "${DEPS_INCLUDE_DIR}")
 target_link_libraries(slic3r PUBLIC Eigen3::Eigen admesh libigl libnest2d miniz slic3r_cgal
@@ -197,12 +200,15 @@ else ()
 endif ()
 
 add_library(slicer_engine SHARED
-    src/advisor.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/emboss.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/gcode_file.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/tower.cpp src/transform.cpp
-    src/gui/gui_shim.cpp src/view/renderer.cpp src/view/view.cpp
+    src/advisor.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/emboss.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/gcode_file.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/tower.cpp src/transform.cpp src/workers.cpp
+    src/gui/gui_shim.cpp src/view/renderer.cpp src/view/handles.cpp src/view/hold.cpp src/view/view.cpp
     "${_gui}/ConfigManipulation.cpp" "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp")
 target_compile_definitions(slicer_engine PRIVATE ENABLE_OPENGL_ES)
 target_include_directories(slicer_engine BEFORE PRIVATE "${_fake}" src "${_gui}")
 target_link_libraries(slicer_engine PRIVATE slic3r libvgcode ${EGL_LIB})
+target_precompile_headers(slicer_engine PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/upstream.hpp>")
+set_source_files_properties(src/gui/gui_shim.cpp src/i18n.cpp src/workers.cpp src/android.cpp "${_gui}/ConfigManipulation.cpp"
+    "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 if (ANDROID)
     target_sources(slicer_engine PRIVATE src/android.cpp)
     target_link_libraries(slicer_engine PRIVATE android log)

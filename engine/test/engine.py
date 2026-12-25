@@ -34,6 +34,10 @@ class Engine:
         lib.sc_view_drag.argtypes = [p, d, d, d]
         lib.sc_view_slide.argtypes = [p, ctypes.c_int64, ctypes.c_int64, d, d, d, d, ctypes.POINTER(d)]
         lib.sc_view_paint.argtypes = [p, i, d, d]
+        lib.sc_view_handles.argtypes = [p, i, d]
+        lib.sc_view_grip.argtypes = [p, d, d]
+        lib.sc_view_hold.argtypes = [p, i, d, d, ctypes.POINTER(d)]
+        lib.sc_view_window.argtypes = [p, p, i, i]
         lib.sc_view_layers.argtypes = [p, i, i]
         lib.sc_view_moves.argtypes = [p, ctypes.c_int64]
         for folder in (data, temp):
@@ -96,6 +100,17 @@ class Engine:
 
     def paint(self, phase, x, y):
         return bool(self.lib.sc_view_paint(self.handle, phase, x, y))
+
+    def handles(self, kind, dp=2.0):
+        self.lib.sc_view_handles(self.handle, ["", "turn", "move", "size"].index(kind), dp)
+
+    def grip(self, x, y):
+        return self.lib.sc_view_grip(self.handle, x, y)
+
+    def hold(self, phase, x=0, y=0):
+        out = (ctypes.c_double * 6)()
+        found = self.lib.sc_view_hold(self.handle, phase, x, y, out)
+        return {"handle": found, "axis": out[0:3], "value": out[3], "rests": out[4] == 1, "flat": out[5] == 1} if found else None
 
     def drag(self, x, y, z=0.0):
         self.lib.sc_view_drag(self.handle, x, y, z)
