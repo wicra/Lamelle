@@ -609,6 +609,12 @@ class Step(unittest.TestCase):
                 result = engine("model.add", path=path)
                 item = result["scene"]["objects"][-1]
                 self.assertEqual(item["name"], "Boîte")
+                if extension == "step": # alone, so in the middle
+                    for low, high, middle in zip(item["instances"][0]["min"], item["instances"][0]["max"], (128, 128, 10)):
+                        self.assertAlmostEqual((low + high) / 2, middle, delta=0.05)
+                else: # beside the first
+                    a, b = (o["instances"][0] for o in result["scene"]["objects"])
+                    self.assertTrue(any(a["max"][i] < b["min"][i] or b["max"][i] < a["min"][i] for i in (0, 1)))
                 self.assertEqual([part["openEdges"] for part in item["volumes"]], [0, 0])
                 box = item["instances"][0]
                 for low, high, wanted in zip(box["min"], box["max"], (30, 20, 20)):

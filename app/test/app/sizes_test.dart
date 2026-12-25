@@ -18,7 +18,11 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final phone = await Phone.ready(tester, folder, size: size);
     final studio = phone.studio;
-    await phone.tap(find.byTooltip('Ajouter un filament'));
+    // The line of the filaments slides when it is too long.
+    final add = find.byTooltip('Ajouter un filament');
+    if (add.hitTestable().evaluate().isEmpty) await tester.drag(find.textContaining('mm · '), const Offset(-250, 0));
+    await phone.wait(400);
+    await phone.tap(add);
     await phone.shoot('70-$name-empty');
     await phone.tap('Formes');
     await phone.shoot('70-$name-add');
@@ -50,7 +54,7 @@ void main() {
     await phone.tap('Imprimer');
     await phone.back();
     await phone.back();
-    expect(find.text('Découper'), findsOneWidget);
+    expect(find.text('Aperçu'), findsOneWidget); // nothing changed
     await phone.stop();
   }
 

@@ -55,6 +55,26 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
+  testWidgets('opens a drawing of a CAD software, or says that it cannot', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    final broken = File('${folder.path}/broken.step')..writeAsStringSync('ISO-10303-21; nothing else');
+    phone.device.picked = [(path: broken.path, name: 'Abîmé.step')];
+    await phone.tap('Ouvrir un fichier');
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(studio.scene.isEmpty, true);
+    phone.device.picked = [(path: '${Directory.current.path}/test/fixtures/peg.step', name: 'Équerre.STEP')];
+    await phone.tap('Ouvrir un fichier');
+    expect(studio.scene.objects.single.name, 'Équerre');
+    expect([for (final part in studio.scene.objects.single.volumes) part.name], ['Plate', 'Peg']);
+    await phone.shoot('62-step');
+    await studio.select({});
+    await phone.wait();
+    await phone.tap('Découper');
+    expect(studio.result!.layers, 100);
+    await phone.stop();
+  }, skip: noEngine != false);
+
   testWidgets('opens the chosen plate of a project of the desktop', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;

@@ -1,7 +1,7 @@
 name: slicer_mobile
 description: Slicer for Elegoo printers that works entirely on the phone.
 publish_to: none
-version: 0.9.0+1
+version: 0.10.0+2
 
 environment:
   sdk: ^3.14.4
@@ -25,3 +25,5 @@ flutter:
   assets:
     # Made by engine/scripts/pack-resources.sh, not committed.
     - assets/engine/
+    # The licences of what is inside the engine: index.json names the texts of each component.
+    - assets/licenses/

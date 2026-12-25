@@ -1,0 +1,83 @@
+{
+  "ElegooSlicer, OrcaSlicer, Bambu Studio, PrusaSlicer, Slic3r": [
+    "AGPL-3.0"
+  ],
+  "OpenCASCADE 7.6.0": [
+    "LGPL-2.1",
+    "OCCT-exception"
+  ],
+  "CGAL 5.6.3": [
+    "GPL-3.0",
+    "LGPL-3.0"
+  ],
+  "mcut": [
+    "mcut",
+    "GPL-3.0"
+  ],
+  "ADMesh": [
+    "GPL-2.0"
+  ],
+  "libnest2d": [
+    "libnest2d"
+  ],
+  "libnoise": [
+    "LGPL-2.1"
+  ],
+  "Eigen 5.0.1": [
+    "MPL-2.0"
+  ],
+  "libigl": [
+    "MPL-2.0"
+  ],
+  "Boost 1.84.0": [
+    "BSL-1.0"
+  ],
+  "Clipper, Clipper2 (Angus Johnson)": [
+    "BSL-1.0"
+  ],
+  "oneTBB 2021.5.0": [
+    "Apache-2.0"
+  ],
+  "cereal 1.3.0": [
+    "cereal"
+  ],
+  "libjpeg-turbo 3.0.1": [
+    "jpeg"
+  ],
+  "NLopt 2.5.0": [
+    "nlopt"
+  ],
+  "libpng 1.6.35": [
+    "png"
+  ],
+  "zlib 1.2.13": [
+    "zlib"
+  ],
+  "Anti-Grain Geometry": [
+    "agg"
+  ],
+  "Expat": [
+    "expat"
+  ],
+  "earcut.hpp": [
+    "earcut"
+  ],
+  "miniz": [
+    "miniz"
+  ],
+  "Qhull": [
+    "qhull"
+  ],
+  "NanoSVG": [
+    "nanosvg"
+  ],
+  "libtess": [
+    "glu-libtess"
+  ],
+  "unordered_dense, fast_float, JSON for Modern C++, semver.c, QOI": [
+    "MIT"
+  ],
+  "Sarabun": [
+    "OFL"
+  ]
+}

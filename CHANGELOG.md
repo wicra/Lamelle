@@ -1,5 +1,28 @@
 # Nouveautés
 
+## 0.10.0
+
+**Plus simple**
+- Un accueil qui propose d'ouvrir un fichier, une forme ou un projet récent ; ajout d'objets et liste des objets du plateau.
+- Les réglages essentiels d'abord : qualité, remplissage, parois, supports, adhérence. Tous les autres restent à côté.
+- Apparence claire, sombre, ou comme le téléphone. Boutons plus grands, noms lus par TalkBack, très grandes polices.
+- L'app dit ce qui ne va pas et propose le remède : ajouter les supports qui manquent, ranger un objet qui dépasse.
+
+**Plus complet**
+- Fichiers **STEP** et SVG. Choix du plateau dans un projet 3MF qui en contient plusieurs.
+- Pause, changement de filament ou G-code à la couche choisie, depuis l'aperçu.
+- Imprimante : suivi en direct depuis l'accueil, caméra, lumière, vitesse, et reprise des bobines en place dans le projet.
+- L'heure de fin, si l'impression est lancée maintenant.
+
+**Corrigé**
+- Découper de nouveau un plateau inchangé donnait un G-code vide.
+- L'aperçu montrait les objets au lieu des couches après une deuxième découpe, et pouvait se fermer sur une erreur.
+- L'app restait bloquée quand Android recréait son écran, par exemple après un changement de fond d'écran.
+
+**À savoir**
+- Pas encore essayée sur un vrai téléphone, ni avec une vraie impression : surveillez la première.
+- Pas d'envoi à la première Centauri Carbon. Par Home Assistant, 100 Mo de G-code au plus.
+
 ## 0.9.0
 
 Première version à installer. Android 9 ou plus récent, téléphones et tablettes 64 bits.

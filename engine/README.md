@@ -25,6 +25,8 @@ scripts/pack-resources.sh $W/elegooslicer $W/resources   # also writes $W/resour
 ENGINE_LIB=$W/engine/libslicer_engine.so ENGINE_RESOURCES=$W/resources python3 test/test_engine.py
 ```
 
+OpenCASCADE, for STEP files, is by far the longest library to build. `-DENGINE_STEP=OFF` leaves it out.
+
 Set `ELEGOO_SLICER=/opt/slicer` (installed by `scripts/install-desktop.sh`) to also run the
 comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to keep the pictures of the 3D view.
 
@@ -35,13 +37,14 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/engine.h` | C API: `sc_call(method, json)` for everything that computes, `sc_view_*` for touch and drawing. |
 | `src/presets.cpp` | Printers, filaments, print settings, user presets, limits and linked settings. |
 | `src/model.cpp` | Plate: import, move, cut, arrange, orient, repair, undo, 3MF projects. |
+| `src/plates.cpp` | One plate of a project that has several, as `PartPlateList` of the desktop. |
 | `src/paint.cpp` | Painting supports, seam, colours and fuzzy skin with the finger. |
 | `src/text.cpp` | Text raised from an object or carved into it. |
 | `src/calibration.cpp` | Test prints that tune a filament. |
 | `src/slicing.cpp`, `src/preview.cpp` | Slicing, statistics, thumbnails, layer preview. |
 | `src/view/` | OpenGL ES 3 view on its own thread, camera, picking. |
 | `src/gui/` | Stands in for wxWidgets so that `ConfigManipulation.cpp` of the desktop compiles unchanged. |
-| `src/desktop_only.cpp`, `shims/` | Replace OpenCASCADE, OpenVDB, OpenSSL... Not available: STEP files. |
+| `src/desktop_only.cpp`, `shims/` | Replace OpenVDB, OpenSSL... and the headers of OpenCASCADE where they are not needed. |
 | `patches/` | Applied to a copy in the build folder. The upstream sources are never modified. |
 | `scripts/extract-ui.py` | Reads the pages and groups of settings out of `Tab.cpp`, so the app shows them in the same order. |
 

@@ -9,6 +9,7 @@ import 'brand.dart';
 import 'engine/engine.dart';
 import 'platform.dart';
 import 'state/studio.dart';
+import 'ui/about.dart';
 import 'ui/home.dart';
 import 'ui/theme.dart';
 import 'ui/welcome.dart';
@@ -16,6 +17,7 @@ import 'ui/widgets.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  registerEngineLicenses();
   runApp(SlicerApp(start: () => startStudio(Platform.isAndroid ? AndroidDevice() : DesktopDevice())));
 }
 

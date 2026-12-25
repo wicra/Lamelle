@@ -553,7 +553,9 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
                           ChoiceChip(
                             label: Text(speed.label),
                             selected: s.speed == speed,
-                            onSelected: _acting || s.speed == speed ? null : (_) => _act(() => _link.setSpeed(speed)),
+                            onSelected: (_) {
+                              if (!_acting && s.speed != speed) _act(() => _link.setSpeed(speed));
+                            },
                           ),
                       ],
                     ),

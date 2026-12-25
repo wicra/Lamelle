@@ -360,7 +360,7 @@ json Engine::add_file(const std::string &path, const std::string &given_name, bo
     Model                     loaded;
     try {
         if (is_step) // turned into triangles as finely as the desktop does by default
-            loaded = Model::read_from_step(path, LoadStrategy::AddDefaultInstances, nullptr, nullptr, nullptr, 0.003, 0.5, false);
+            loaded = Model::read_from_step(path, LoadStrategy::LoadModel, nullptr, nullptr, nullptr, 0.003, 0.5, false);
         else
             loaded = Model::read_from_file(path, &config, &substitutions, LoadStrategy::LoadModel | LoadStrategy::LoadConfig, &plates, &project_presets, &is_project, &version);
     } catch (const std::exception &e) {

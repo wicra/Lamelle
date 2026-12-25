@@ -1,8 +1,22 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import 'widgets.dart';
+
+/// Flutter only knows the licences of the Dart packages: adds those of the engine.
+void registerEngineLicenses() => LicenseRegistry.addLicense(() async* {
+  const folder = 'assets/licenses';
+  final index = jsonDecode(await rootBundle.loadString('$folder/index.json')) as Map<String, dynamic>;
+  for (final MapEntry(key: component, value: texts) in index.entries) {
+    for (final name in texts as List) {
+      yield LicenseEntryWithLineBreaks([component], await rootBundle.loadString('$folder/$name.txt'));
+    }
+  }
+});
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});

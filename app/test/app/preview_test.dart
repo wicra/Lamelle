@@ -142,7 +142,8 @@ void main() {
     await studio.edit('move', {
       'delta': [130, 0, 0],
     });
-    await phone.tap(Icons.close);
+    await studio.select({}); // the message has a cross too
+    await phone.wait();
     expect(find.text('Un objet dépasse du plateau.'), findsOneWidget);
     await tester.tap(find.text('Découper'));
     await phone.wait(1200);
