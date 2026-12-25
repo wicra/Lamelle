@@ -22,6 +22,9 @@
 **Plus rapide à l'ouverture**
 - Une pièce qui vient de s'ouvrir se manipule tout de suite. Le conseil sur sa posture se cherche en arrière-plan, et s'efface devant ce que vous faites.
 
+**Couper une pièce peinte, sans attendre**
+- Couper, séparer ou réunir une pièce peinte est bien plus rapide quand la peinture couvre de grandes faces : jusqu'à dix fois dans nos essais.
+
 **Corrigé**
 - La barre de peinture tient à l'écran avec de grandes lettres, et ses tailles se tapent au clavier.
 - Ouvrir un G-code avec le téléphone couché, ou sur un petit écran, pouvait afficher une erreur à la place des couches.
@@ -29,6 +32,7 @@
 - « Fusionner les parties » fermait l'app quand un modificateur avait absorbé la dernière partie pleine de l'objet.
 - Ajouter une pièce fermait l'app quand une autre, sur le plateau, était devenue trop petite pour avoir un contour.
 - Convertir par erreur une pièce en mètres pouvait bloquer l'app sans fin (« Séparer en objets », peinture). Elle refuse maintenant de dépasser 10 m, et le dit.
+- Un champ laissé vide dans un réglage pouvait bloquer tous les calculs suivants : l'ancienne valeur reste.
 - « Couches variables » fermait l'app quand l'objet avait une tranche de hauteur réglée sans hauteur de couche à elle.
 
 ## 0.11.0

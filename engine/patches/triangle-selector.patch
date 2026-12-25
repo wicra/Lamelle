@@ -1,0 +1,80 @@
+Cutting, splitting or joining a painted piece carries the painting over. All that was already cut out of a facet was gone through again
+for each painted triangle: minutes for a large face. It is done once in a while instead. The result is the same, but for a few triangles
+of some hundredths of a millimetre where two colours meet.
+
+--- a/TriangleSelector.cpp
++++ b/TriangleSelector.cpp
+@@ -2484,6 +2484,45 @@
+         // Restore existing painting first, if given
+         target_selector.deserialize(existing_painting->get(), false);
+     }
++
++    // What select_patch() does, but equal triangles are only put together again once there are many: that goes through all those of a
++    // facet, for each of the painted triangles that fall on it.
++    std::vector<int>  touched;
++    std::vector<bool> is_touched(target_selector.m_orig_size_indices, false);
++    size_t            most = 0;
++    const auto put_together = [&]() {
++        for (const int facet : touched) {
++            target_selector.remove_useless_children(facet);
++            is_touched[facet] = false;
++        }
++        touched.clear();
++        if (2 * target_selector.m_invalid_triangles > int(target_selector.m_triangles.size()))
++            target_selector.garbage_collect();
++        most = 2 * (target_selector.m_triangles.size() - size_t(target_selector.m_invalid_triangles)) + 50000;
++    };
++    put_together();
++    std::vector<int> done; // for one painted triangle: a few facets
++    const auto select = [&](int facet_start, EnforcerBlockerType state) {
++        std::vector<int> facets_to_check{ facet_start };
++        for (size_t i = 0; i < facets_to_check.size(); ++i) {
++            const int facet = facets_to_check[i];
++            if (std::find(done.begin(), done.end(), facet) != done.end())
++                continue;
++            done.push_back(facet);
++            if (!target_selector.m_triangles[facet].valid() ||
++                !target_selector.select_triangle_recursive(facet, target_selector.m_neighbors[facet], state, true, true))
++                continue;
++            if (!is_touched[facet]) {
++                is_touched[facet] = true;
++                touched.push_back(facet);
++            }
++            for (const int neighbor : target_selector.m_neighbors[facet]) {
++                if (neighbor >= 0 && target_selector.m_cursor->is_facet_visible(neighbor, target_selector.m_face_normals))
++                    facets_to_check.push_back(neighbor);
++            }
++        }
++    };
++
+     for (auto tri_ref : painted_triangles) {
+         const Triangle& tri = tri_ref.get();
+         const Vec3f& pv0    = source_selector.m_vertices[tri.verts_idxs[0]].v;
+@@ -2499,6 +2538,10 @@
+         pt_bbox.min() -= Eigen::Vector3f::Constant(TriangleCursor::tolerance);
+         pt_bbox.max() += Eigen::Vector3f::Constant(TriangleCursor::tolerance);
+ 
++        done.clear();
++        target_selector.m_cursor = TriangleCursor::build_cursor(source_selector, tri);
++        target_selector.set_edge_limit(std::min(std::sqrt(target_selector.m_cursor->radius_sqr) / 5.f, 0.05f));
++
+         AABBTreeIndirect::traverse(target_tree, AABBTreeIndirect::intersecting(pt_bbox), [&](const AABBTreeIndirect::Tree3f::Node& node) -> bool {
+             size_t face_idx = node.idx;
+             if (face_idx >= target_mesh.its.indices.size())
+@@ -2514,12 +2557,14 @@
+ 
+             if (TriangleCursor::check_normal(norm_b, -norm_a) && check_overlap(pv0, pv1, pv2, ta, tb, tc)) {
+                 // Paint this face
+-                target_selector.select_patch(face_idx, TriangleCursor::build_cursor(source_selector, tri), tri.get_state(),
+-                                             Transform3d::Identity(), true, 0.f, true);
++                select(int(face_idx), tri.get_state());
+             }
+             return true; // continue traversal
+         });
++        if (target_selector.m_triangles.size() - size_t(target_selector.m_invalid_triangles) > most)
++            put_together();
+     }
++    put_together();
+ 
+     return target_selector.serialize();
+ }
