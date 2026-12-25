@@ -296,11 +296,18 @@ class Studio extends ChangeNotifier {
 
   Future<void> _writePrefs() => writeJson(_prefsFile, prefs);
 
-  /// Never leaves half a file.
-  static Future<void> writeJson(File file, Object? json) async {
-    final next = File('${file.path}.new');
-    await next.writeAsString(jsonEncode(json), flush: true);
-    await next.rename(file.path);
+  static Future<void> _writing = Future.value();
+
+  /// Never leaves half a file. One at a time, in order: two at once would take the same temporary file from each other.
+  static Future<void> writeJson(File file, Object? json) {
+    final text = jsonEncode(json);
+    final done = _writing.then((_) async {
+      final next = File('${file.path}.new');
+      await next.writeAsString(text, flush: true);
+      await next.rename(file.path);
+    });
+    _writing = done.catchError((_) {});
+    return done;
   }
 
   /// The printers of the user, see `printers.dart`.

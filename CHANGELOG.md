@@ -28,6 +28,12 @@
 - Dans les trois directions, et inclinée. La coupe se voit pendant qu'on la règle.
 - Les moitiés tiennent ensemble : tenons, chevilles à part, clips ou queue d'aronde. L'app choisit la taille et la place ; un doigt en ajoute ou en enlève.
 
+**Percer, assembler, mesurer**
+- « Parties » : percer un trou, ajouter de la matière, donner ses propres réglages à une zone, y forcer ou y interdire les supports. Avec une forme de l'app ou celle d'un fichier, placée au millimètre depuis le coin de l'objet.
+- « Combiner » deux objets ou deux parties : réunir, soustraire, ou garder ce qu'ils ont en commun.
+- « Mesurer » au doigt : arêtes, trous, faces, et l'écart ou l'angle entre deux. Une mesure se corrige, et l'objet prend la bonne taille.
+- « Plus » : remplacer un objet par une nouvelle version de son fichier sans perdre ses réglages, lisser, alléger, changer l'unité d'un fichier fait en pouces.
+
 **Vos profils du PC**
 - « Mes profils » : importer ceux du PC (archive ZIP, fichier JSON, configuration ElegooSlicer ou OrcaSlicer), les renommer, les supprimer, les renvoyer vers le PC.
 - Changer de profil, de filament ou d'imprimante ne perd plus vos réglages sans le demander : l'app dit lesquels, et propose de les garder.

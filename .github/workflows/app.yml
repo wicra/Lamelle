@@ -49,6 +49,9 @@ jobs:
     needs: [checks, engine, resources]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    env:
+      PHONE: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+      PHONE_LOG: /tmp/phone.log
     defaults:
       run: { working-directory: app }
     steps:
@@ -110,7 +113,7 @@ jobs:
           profile: pixel_6
           ram-size: 2560M
           disable-animations: true
-          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: ${{ env.PHONE }} > ${{ env.PHONE_LOG }} 2>&1
           working-directory: app
           script: bash integration_test/run.sh
       - if: always()

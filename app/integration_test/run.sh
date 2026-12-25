@@ -1,31 +1,74 @@
 #!/usr/bin/env bash
 # Runs the app test on the connected phone or emulator, with pictures of the screen and the log in build/emulator. First:
 # flutter build apk --debug --target integration_test/app_test.dart
+# In the CI, PHONE has the options of the emulator, and PHONE_LOG what it says.
 set -uo pipefail
 out=build/emulator
 mkdir -p "$out"
-adb root # the test of the update writes in the folder of the app
-adb wait-for-device
-adb shell settings put global hide_error_dialogs 1 # those of the other apps, on a slow machine
-adb logcat -c
-adb logcat -v time > "$out/logcat.txt" &
-log=$!
+
+prepare() {
+  timeout 60 adb root # the test of the update writes in the folder of the app
+  timeout 120 adb wait-for-device
+  adb shell settings put global hide_error_dialogs 1 # those of the other apps, on a slow machine
+  adb logcat -c
+  adb logcat -v time >> "$out/logcat.txt" &
+  log=$!
+}
+
+# The emulator itself dies now and then on these busy machines. Only then, and only once, a test starts again on a new one: what
+# fails on a phone that lives fails for good.
+reborn() {
+  [ -n "${PHONE:-}" ] && [ "$(timeout 20 adb get-state 2>/dev/null)" != device ] || return 1
+  echo "---- The emulator died. Its last words:"
+  tail -30 "$PHONE_LOG"
+  uptime && free -m && df -h / | tail -1
+  sudo -n dmesg 2>/dev/null | tail -5
+  pkill -f qemu-system
+  sleep 3
+  # shellcheck disable=SC2086
+  "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test $PHONE -wipe-data >> "$PHONE_LOG" 2>&1 &
+  timeout 300 adb wait-for-device || return 1
+  for _ in $(seq 100); do
+    [ "$(timeout 20 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+    sleep 3
+  done
+  for scale in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $scale 0.0; done
+  prepare
+  echo "---- The same test on a new one"
+}
+
+try() {
+  "$@" && return
+  local status=$?
+  reborn && { "$@"; return; }
+  return $status
+}
+
+debug_build() {
+  timeout -k 20 600 flutter drive --driver test_driver/integration_test.dart --use-application-binary build/app/outputs/flutter-apk/app-debug.apk \
+    -d "$(adb devices | awk 'NR == 2 { print $1 }')"
+}
+
+# The app that people install is compiled and shrunk differently: its first screen needs the engine and its profiles.
+release=build/app/outputs/flutter-apk/app-x86_64-release.apk
+release_build() {
+  timeout -k 20 900 python3 integration_test/release.py "$release" && timeout -k 20 600 python3 integration_test/update.py "$release"
+}
+
+prepare
 (
   n=0
   while sleep 3; do
-    adb exec-out screencap -p > "$out/$(printf '%03d' $n).png" || true
+    timeout 20 adb exec-out screencap -p > "$out/$(printf '%03d' $n).png" 2>/dev/null || true
     n=$((n + 1))
   done
 ) &
 shots=$!
-# Neither may wait for ever: the pictures and the log say more than a job that was cut.
-timeout -k 20 600 flutter drive --driver test_driver/integration_test.dart --use-application-binary build/app/outputs/flutter-apk/app-debug.apk \
-  -d "$(adb devices | awk 'NR == 2 { print $1 }')"
+# None may wait for ever: the pictures and the log say more than a job that was cut.
+try debug_build
 status=$?
-# The app that people install is compiled and shrunk differently: its first screen needs the engine and its profiles.
-release=build/app/outputs/flutter-apk/app-x86_64-release.apk
 if [ $status -eq 0 ] && [ -f "$release" ]; then
-  timeout -k 20 900 python3 integration_test/release.py "$release" && timeout -k 20 600 python3 integration_test/update.py "$release"
+  try release_build
   status=$?
   sleep 4 # one more picture
 fi
@@ -37,6 +80,7 @@ if [ $status -ne 0 ]; then
   echo "---- What the machine under it says"
   free -m
   sudo -n dmesg 2>/dev/null | grep -iE 'out of memory|oom|segfault|qemu' | tail -20
+  [ -f "${PHONE_LOG:-}" ] && tail -30 "$PHONE_LOG"
 fi
 # The pictures, small enough for the log: "sed" the lines between the marks, then "base64 -d".
 if python3 -m pip install --quiet --break-system-packages pillow 2>/dev/null || python3 -c 'import PIL'; then
