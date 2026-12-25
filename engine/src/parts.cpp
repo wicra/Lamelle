@@ -12,17 +12,24 @@ namespace sc {
 namespace {
 constexpr size_t MOST_TRIANGLES = 2000000; // that smoothing may lead to
 
-TriangleMesh primitive(const std::string &shape, double size)
+// In a box of this size, or only as wide for those that keep their proportions.
+TriangleMesh primitive(const std::string &shape, const Vec3d &size)
 {
-    if (shape == "cube") return make_cube(size, size, size);
-    if (shape == "cylinder") return make_cylinder(size / 2, size);
-    if (shape == "cone") return make_cone(size / 2, size);
-    if (shape == "sphere") return make_sphere(size / 2, PI / 60);
-    if (shape == "pyramid") return make_pyramid(float(size), float(size));
-    if (shape == "torus") return make_torus(size / 2, size / 6);
-    if (shape == "disc") return make_cylinder(size / 2, 0.2);
+    if (!(size.minCoeff() > 1e-3 && size.maxCoeff() < 1e5)) throw UserError(tr("Invalid value"));
+    if (shape == "cube") return make_cube(size.x(), size.y(), size.z());
+    if (shape == "cylinder") return make_cylinder(size.x() / 2, size.z());
+    if (shape == "cone") return make_cone(size.x() / 2, size.z());
+    if (shape == "sphere") return make_sphere(size.x() / 2, PI / 60);
+    if (shape == "pyramid") return make_pyramid(float(size.x()), float(size.z()));
+    if (shape == "torus") return make_torus(size.x() / 2, size.x() / 6);
+    if (shape == "disc") return make_cylinder(size.x() / 2, 0.2);
     throw UserError("Unknown shape: " + shape);
 }
+
+// Those that go through something when they are taken away from it.
+bool bores(const std::string &shape) { return shape == "cube" || shape == "cylinder"; }
+
+Vec3d size_in(const json &size) { return size.is_array() ? to_vec3(size) : Vec3d::Constant(size.get<double>()); }
 
 TriangleMesh placed(const TriangleMesh &mesh, const Transform3d &matrix)
 {
@@ -302,27 +309,49 @@ void Engine::replace_shape(const json &a)
 
 void Engine::register_parts()
 {
+    // {shape, size: a number or [width, depth, height]} or {path}: on the plate, or in an {object} as a part of this {type}
     m_methods["shape.add"] = edit("Add shape", [this](const json &a) {
-        const std::string shape = a.at("shape");
+        const std::string shape = a.value("shape", std::string()), name = a.value("name", shape);
         if (!a.contains("object")) {
             ModelObject *object = m_model.add_object();
-            object->name        = a.value("name", shape);
-            object->add_volume(primitive(shape, a.value("size", 20.)))->name = object->name;
+            object->name        = name;
+            ModelVolume *volume = object->add_volume(primitive(shape, size_in(a.value("size", json(20.)))));
+            volume->name        = name;
+            volume->source.is_from_builtin_objects = true;
             object->config.set("extruder", 1);
             place_new({object});
             return;
         }
-        // A part, modifier, support blocker... in the middle of an object, straight on the plate whatever way this one is turned.
-        ModelObject         *object = object_by_id(a["object"].get<size_t>());
-        const Transform3d    there  = object->instances.front()->get_matrix();
-        const BoundingBoxf3  box    = object->instance_bounding_box(0);
-        const double         usual  = std::clamp(std::min(box.size().x(), box.size().y()) / 2., 5., 60.);
-        TriangleMesh         mesh   = primitive(shape, a.value("size", usual));
+        // Straight on the plate, whatever way the object is turned. at: its middle there. Else on top of the object when it
+        // adds to it, or in the middle of it.
+        ModelObject          *object = object_by_id(a["object"].get<size_t>());
+        const Transform3d     there  = object->instances.front()->get_matrix();
+        const BoundingBoxf3   box    = object->instance_bounding_box(0);
+        const Vec3d           room   = box.size();
+        const ModelVolumeType type   = volume_type(a.value("type", std::string("modifier")));
+        const bool            solid = type == ModelVolumeType::MODEL_PART, hole = type == ModelVolumeType::NEGATIVE_VOLUME;
+        TriangleMesh          mesh;
+        if (a.contains("path")) {
+            json notes = json::array();
+            for (const ModelObject *source : read_shapes(a["path"], notes).objects) mesh.merge(source->instances.empty() ? source->raw_mesh() : source->mesh());
+            if (mesh.empty()) throw UserError(tr("The supplied file couldn't be read because it's empty"));
+            if (!notes.empty()) m_note = notes.front();
+        } else if (a.contains("size"))
+            mesh = primitive(shape, size_in(a["size"]));
+        else {
+            const double least = std::min(room.x(), room.y());
+            Vec3d        size  = Vec3d::Constant(std::round(hole ? std::clamp(least / 4., 2., 20.) : std::clamp(least / 2., 5., 60.)));
+            if (hole && bores(shape)) size.z() = room.z() + 2.; // right through
+            mesh = primitive(shape, size);
+        }
         mesh.translate(-mesh.bounding_box().center().cast<float>());
-        ModelVolume *volume = object->add_volume(std::move(mesh), volume_type(a.value("type", std::string("modifier"))));
-        volume->name        = a.value("name", shape);
-        volume->set_transformation(there.inverse() * Geometry::translation_transform(box.center()));
-        if (volume->is_model_part()) volume->config.set("extruder", 0);
+        Vec3d at = a.contains("at") ? to_vec3(a["at"]) : box.center();
+        if (solid && !a.contains("at")) at.z() = box.max.z() + mesh.bounding_box().size().z() / 2.;
+        ModelVolume *volume = object->add_volume(std::move(mesh), type);
+        volume->name        = name;
+        volume->source.is_from_builtin_objects = !a.contains("path");
+        volume->set_transformation(there.inverse() * Geometry::translation_transform(at));
+        if (solid) volume->config.set("extruder", 0);
         object->sort_volumes(true);
         m_added_volume = volume->id().id;
         settle(*object);

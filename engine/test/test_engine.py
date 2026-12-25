@@ -943,7 +943,7 @@ class Plates(unittest.TestCase):
         engine("plate.config", plate=1, key="print_sequence", value="by object")
         engine("plate.add")
         engine("shape.add", shape="cone", size=25)
-        part = engine("shape.add", shape="cube", size=10, object=engine("scene")["objects"][0]["id"], type="part")["objects"][0]["volumes"][-1]["id"]
+        part = engine("shape.add", shape="cube", size=10, object=engine("scene")["objects"][0]["id"], type="part", at=[128, 128, 12])["objects"][0]["volumes"][-1]["id"]
         engine("extruder", volume=part, extruder=2)
         engine("tower.move", x=30, y=40)
         engine("plate.add")
@@ -1723,7 +1723,9 @@ class Parts(unittest.TestCase):
         self.instance = self.item["instances"][0]["id"]
 
     def part(self, shape="cube", size=10, kind="part", **place):
-        reply = engine("shape.add", shape=shape, size=size, object=self.item["id"], type=kind)
+        """In the middle of the first part, or beside."""
+        at = self.center(engine("scene")["objects"][0]["volumes"][0])
+        reply = engine("shape.add", shape=shape, size=size, object=self.item["id"], type=kind, at=at)
         made = reply["volume"]
         return self.of(engine("move", volume=made, **place) if place else reply, made)
 
@@ -1785,6 +1787,36 @@ class Parts(unittest.TestCase):
                 if not turned:
                     self.about(self.size(back), [10, 10, 10])
 
+    def test_a_part_is_added_where_it_is_of_use(self):
+        """What takes away goes right through, what adds stands on top, what changes settings is in the middle."""
+        add = lambda **more: self.of(engine("shape.add", object=self.item["id"], **more))
+        middle = self.center(self.item["instances"][0])
+        hole = add(shape="cylinder", type="negative")
+        self.about(self.size(hole), [5, 5, 22])
+        self.about(self.center(hole), middle)
+        self.assertTrue(hole["round"])
+        ball = add(shape="sphere", type="negative")
+        self.about(self.size(ball), [5, 5, 5], places=1)
+        self.assertFalse(ball["round"])
+        self.about(self.center(add(shape="cube", type="blocker")), middle)
+        file = add(path=str(CUBE), name="Cube 30", type="modifier")
+        self.about(self.size(file), [30, 30, 30])
+        self.about(self.center(file), middle)
+        self.about(self.center(add(shape="cube", type="part", size=4, at=[120, 130, 18])), [120, 130, 18])
+        boss = add(shape="cylinder", type="part", size=[6, 6, 4], name="Plot")
+        self.about(self.size(boss), [6, 6, 4])
+        self.about(boss["min"][2:], [20])
+        self.assertEqual(boss["name"], "Plot")
+        # Round as long as it stands and has one diameter.
+        self.assertTrue(self.of(engine("scale", volume=boss["id"], by=[2, 2, 1]), boss["id"])["round"])
+        self.assertFalse(self.of(engine("scale", volume=boss["id"], by=[2, 1, 1]), boss["id"])["round"])
+        self.assertFalse(self.of(engine("rotate", volume=hole["id"], axis=[1, 0, 0], angle=90), hole["id"])["round"])
+        self.assertFalse(self.item["instances"][0]["round"])
+        self.assertTrue(engine("shape.add", shape="cone", size=[20, 20, 30])["objects"][-1]["instances"][0]["round"])
+        for wrong in ({"shape": "cube", "size": 0}, {"shape": "cube", "size": [10, -1, 10]}, {"shape": "vase"}, {"path": "/nothing.stl"}):
+            with self.assertRaises(EngineError, msg=str(wrong)):
+                add(type="part", **wrong)
+
     def test_an_object_grows_along_the_plate(self):
         engine("scale", instances=[self.instance], by=[2, 1, 1])
         turned = engine("rotate", instances=[self.instance], axis=[0, 0, 1], angle=90)["objects"][0]["instances"][0]
@@ -1840,7 +1872,7 @@ class Parts(unittest.TestCase):
             with self.assertRaisesRegex(EngineError, "no-overlap"):
                 engine("boolean", operation=operation, volume=first, **{"with": far["id"]})
         with self.assertRaisesRegex(EngineError, "nothing-left"):
-            engine("boolean", operation="difference", volume=self.part(size=4, delta=[-30, 0, 0])["id"], **{"with": first})
+            engine("boolean", operation="difference", volume=self.part(size=4)["id"], **{"with": first})
         with self.assertRaises(EngineError):
             engine("boolean", operation="union", volume=first, **{"with": first})
         engine("undo"), engine("undo")
@@ -2065,7 +2097,7 @@ class Filaments(unittest.TestCase):
 
     def test_parts_and_paint(self):
         item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
-        part = engine("shape.add", shape="cube", size=6, object=item["id"], type="part")["objects"][0]["volumes"][-1]["id"]
+        part = engine("shape.add", shape="cube", size=6, object=item["id"], type="part", at=[128, 128, 15])["objects"][0]["volumes"][-1]["id"]
         engine("extruder", volume=part, extruder=3)
         engine("range.put", object=item["id"], **{"from": 2, "to": 6})
         engine("paint.begin", kind="color")
@@ -2175,7 +2207,7 @@ class Purge(unittest.TestCase):
     def test_less_is_wasted(self):
         engine("filaments.set", slots=[self.BLACK, self.WHITE])
         item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
-        engine("shape.add", shape="cube", size=10, object=item["id"], type="part")
+        engine("shape.add", shape="cube", size=10, object=item["id"], type="part", at=[128, 128, 15])
         part = engine("scene")["objects"][0]["volumes"][-1]["id"]
         engine("move", volume=part, delta=[14, 14, 12])
         engine("extruder", volume=part, extruder=2)
@@ -2433,6 +2465,7 @@ class Measuring(unittest.TestCase):
         self.assertEqual(wall["kind"], "wall")
         about = self.one(wall)
         self.assertAlmostEqual(about["diameter"], 20, places=2)
+        self.assertFalse(about["hollow"])
         self.assertLess(math.dist(about["center"][:2], (128, 128)), 0.01)
         picture("measure-wall")
         # Stretched, it is no longer round: nothing pretends it is.
@@ -2774,7 +2807,7 @@ class SameAsDesktop(unittest.TestCase):
         engine("arrange", distance=5)
         engine("plate.add")
         item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
-        engine("shape.add", shape="cube", size=12, object=item["id"], type="part")
+        engine("shape.add", shape="cube", size=12, object=item["id"], type="part", at=[128, 128, 15])
         part = engine("scene")["objects"][0]["volumes"][-1]["id"]
         engine("move", volume=part, delta=[15, 0, 0])
         engine("extruder", volume=part, extruder=2)
@@ -2798,7 +2831,7 @@ class SameAsDesktop(unittest.TestCase):
 
     def test_purge_by_hand(self):
         def prepare(item):
-            engine("shape.add", shape="cube", size=12, object=item["id"], type="part")
+            engine("shape.add", shape="cube", size=12, object=item["id"], type="part", at=[128, 128, 15])
             part = engine("scene")["objects"][0]["volumes"][-1]["id"]
             engine("move", volume=part, delta=[15, 0, 0])
             engine("extruder", volume=part, extruder=2)

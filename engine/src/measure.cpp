@@ -347,6 +347,7 @@ json Engine::measure(const json &args)
             const Vec3d center = origin + wall->center + (wall->ball ? 0. : (at - wall->center).dot(wall->axis)) * wall->axis;
             about["diameter"]  = 2. * wall->radius;
             about["center"]    = to_json(center);
+            about["hollow"]    = (solid->corner(touch.facet, 0) - wall->center).dot(solid->normals[size_t(touch.facet)].cast<double>()) < 0.;
             return Found{wall->ball ? SurfaceFeature(center) : SurfaceFeature(Type::Circle, center, wall->axis, std::nullopt, wall->radius), about, {}, wall->ball ? wall->radius : 0.};
         }
         const int             plane = solid->plane_of(touch.facet);

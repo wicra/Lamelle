@@ -129,6 +129,7 @@ json Engine::scene()
                                {"max", to_json(box.max)},
                                {"scale", to_json(volume->get_scaling_factor())},
                                {"square", square_to_plate(world.linear())},
+                               {"round", round_on_plate(volume->mesh(), world.linear())},
                                {"triangles", volume->mesh().facets_count()},
                                {"openEdges", stats.open_edges},
                                {"supportPainted", volume->is_fdm_support_painted()},
@@ -150,6 +151,7 @@ json Engine::scene()
                                  {"min", to_json(box.min)},
                                  {"max", to_json(box.max)},
                                  {"square", square_to_plate(instance->get_matrix().linear())},
+                                 {"round", object->volumes.size() == 1 && round_on_plate(object->volumes.front()->mesh(), instance->get_matrix().linear() * object->volumes.front()->get_matrix().linear())},
                                  {"printable", instance->printable},
                                  {"state", instance_state(instance->print_volume_state)}});
         }

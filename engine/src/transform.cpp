@@ -35,6 +35,24 @@ bool square_to_plate(const Matrix3d &world)
     return true;
 }
 
+// A cylinder or a cone that stands: it has a diameter. Only simple shapes are looked at.
+bool round_on_plate(const TriangleMesh &mesh, const Matrix3d &world)
+{
+    if (mesh.its.vertices.size() > 2000 || mesh.its.vertices.size() < 9) return false;
+    std::vector<Vec2d> points;
+    BoundingBoxf       box;
+    for (const Vec3f &vertex : mesh.its.vertices) {
+        points.push_back((world * vertex.cast<double>()).head<2>());
+        box.merge(points.back());
+    }
+    const double radius = box.size().x() / 2., play = radius * 1e-3;
+    if (radius <= 0. || std::abs(box.size().y() / 2. - radius) > play) return false;
+    return std::all_of(points.begin(), points.end(), [&](const Vec2d &p) {
+        const double far = (p - box.center()).norm();
+        return far < play || std::abs(far - radius) < play;
+    });
+}
+
 // The copy in which a part is seen: {instance}, or the first one.
 ModelInstance *Engine::instance_showing(const ModelVolume &volume, const json &args)
 {

@@ -11,6 +11,7 @@ bool                    of_part(const std::string &key);
 bool                    of_object(const std::string &key);
 // transform.cpp
 bool                    square_to_plate(const Matrix3d &world);
+bool                    round_on_plate(const TriangleMesh &mesh, const Matrix3d &world);
 // parts.cpp
 const char             *volume_type(ModelVolumeType type);
 ModelVolumeType         volume_type(const std::string &name);
