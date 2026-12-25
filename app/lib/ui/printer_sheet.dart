@@ -6,7 +6,7 @@ import '../state/settings.dart';
 import '../state/watch.dart';
 import 'filaments_view.dart';
 import 'printers_view.dart';
-import 'settings_view.dart';
+import 'profiles_view.dart';
 import 'theme.dart';
 import 'welcome.dart';
 import 'widgets.dart';

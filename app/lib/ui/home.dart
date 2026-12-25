@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../state/intake.dart';
 import '../state/preview_model.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
@@ -13,6 +14,7 @@ import 'add_sheet.dart';
 import 'advisor_sheet.dart';
 import 'calibration_view.dart';
 import 'export.dart';
+import 'file_choice.dart';
 import 'filaments_view.dart';
 import 'object_tools.dart';
 import 'objects_sheet.dart';
@@ -21,8 +23,8 @@ import 'plate_view.dart';
 import 'preview_view.dart';
 import 'printer_sheet.dart';
 import 'printers_view.dart';
+import 'profiles_view.dart';
 import 'projects_view.dart';
-import 'settings_view.dart';
 import 'start_card.dart';
 import 'widgets.dart';
 
@@ -34,11 +36,11 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver implements FileQuestions {
   late final Studio _studio = context.readStudio;
   late final _preview = PreviewModel(_studio);
   late final StreamSubscription<Notice> _notices;
-  late final _files = _studio.device.opened.listen((file) => _studio.addFiles([file]));
+  late final _files = _studio.device.opened.listen((file) => _studio.intake.open([file]));
 
   /// The settings stay open beside the plate on wide screens.
   static const _wide = 900.0;
@@ -63,6 +65,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
+  @override
+  Future<int?> whichPlate(String file, List<FilePlate> plates) async =>
+      mounted ? openSheet<int>(context, PlateChoice(name: file, plates: plates), height: .8) : null;
+
+  @override
+  Future<List<ArchiveFile>?> whichModels(String file, List<ArchiveFile> models) async =>
+      mounted ? openSheet<List<ArchiveFile>>(context, ModelsChoice(name: file, models: models), height: .8) : null;
+
+  @override
+  Future<bool> replaceProfiles(List<String> names) async {
+    final text = names.length == 1
+        ? 'Vous avez déjà un profil « ${names.single} ». Le remplacer par celui du fichier ?'
+        : 'Vous avez déjà ${names.length} de ces profils : ${names.map((n) => '« $n »').join(', ')}. Les remplacer par ceux du fichier ?';
+    return mounted && (await confirm(context, text, title: 'Remplacer vos profils ?', yes: 'Remplacer', no: 'Garder les miens') ?? false);
+  }
+
   Size _panelSize = Size.zero;
   Timer? _sized;
 
@@ -85,7 +103,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _files;
     WidgetsBinding.instance.addObserver(this);
     _watch(true);
-    _studio.choosePlateOf = (name, plates) async => mounted ? openSheet<int>(context, PlateChoice(name: name, plates: plates), height: .8) : null;
+    _studio.intake.questions = this;
     if (_studio.offerLink) {
       _studio.offerLink = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -119,7 +137,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _watch(false);
-    _studio.choosePlateOf = null;
+    _studio.intake.questions = null;
     _sized?.cancel();
     _notices.cancel();
     _files.cancel();
@@ -317,6 +335,8 @@ class _Menu extends StatelessWidget {
             await exportFile(studio, 'export.stl', 'stl', studio.projectName.isEmpty ? 'plateau' : studio.projectName);
           case 'printers':
             await openPage<void>(context, const PrintersPage());
+          case 'profiles':
+            await openPage<void>(context, const ProfilesPage());
           case 'calibration':
             await openPage<void>(context, const CalibrationPage());
           case 'theme':
@@ -334,6 +354,7 @@ class _Menu extends StatelessWidget {
         item('stl', Icons.view_in_ar, 'Partager en STL', enabled: !empty),
         const PopupMenuDivider(),
         item('printers', Icons.print_outlined, 'Mes imprimantes'),
+        item('profiles', Icons.bookmarks_outlined, 'Mes profils'),
         item('calibration', Icons.straighten, 'Calibrer un filament'),
         item('theme', Icons.contrast, 'Apparence'),
         item('about', Icons.info_outline, 'À propos'),

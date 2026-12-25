@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../engine/models.dart';
+import 'profiles_view.dart';
 import 'widgets.dart';
 
 /// Choice of the printer: the first screen, and later from the plate.
@@ -45,6 +46,10 @@ class _PrinterChoiceState extends State<PrinterChoice> {
       if (picked == null) return;
       preset = picked;
     }
+    await _take(preset);
+  }
+
+  Future<void> _take(String preset) async {
     if (!mounted) return;
     setState(() => _choosing = true);
     await widget.onChosen(preset);
@@ -60,42 +65,75 @@ class _PrinterChoiceState extends State<PrinterChoice> {
 
   @override
   Widget build(BuildContext context) {
-    final models = [...context.studio.printers]..sort((a, b) => _rank(a) != _rank(b) ? _rank(a) - _rank(b) : a.name.compareTo(b.name));
+    final studio = context.studio;
+    final models = [...studio.printers]..sort((a, b) => _rank(a) != _rank(b) ? _rank(a) - _rank(b) : a.name.compareTo(b.name));
+    // The profiles the user made come first.
+    final own = studio.firstRun ? const <OwnPrinter>[] : studio.presets.ownPrinters;
     if (_choosing) return const Center(child: CircularProgressIndicator());
     return GridView.builder(
       padding: const EdgeInsets.all(16),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 210, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 172),
-      itemCount: models.length,
-      itemBuilder: (context, i) => Material(
-        color: context.colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => _choose(models[i]),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
-                Expanded(
-                  child: models[i].cover.isEmpty
-                      ? const Icon(Icons.print_outlined, size: 56)
-                      : Image.file(File(models[i].cover), cacheWidth: 360, errorBuilder: (_, _, _) => const Icon(Icons.print_outlined, size: 56)),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  models[i].name.replaceFirst('Elegoo ', ''),
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      itemCount: own.length + models.length,
+      itemBuilder: (context, i) {
+        if (i >= own.length) {
+          final model = models[i - own.length];
+          return _PrinterCard(cover: model.cover, name: model.name.replaceFirst('Elegoo ', ''), onTap: () => _choose(model));
+        }
+        final p = own[i];
+        return _PrinterCard(
+          cover: models.where((m) => m.name == p.model).firstOrNull?.cover ?? '',
+          name: p.preset,
+          detail: '${p.model.replaceFirst('Elegoo ', '')} · ${p.nozzle.replaceFirst('.', ',')}',
+          onTap: () => _take(p.preset),
+        );
+      },
     );
   }
+}
+
+class _PrinterCard extends StatelessWidget {
+  const _PrinterCard({required this.cover, required this.name, this.detail, required this.onTap});
+
+  final String cover, name;
+  final String? detail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: context.colors.surfaceContainerLow,
+    borderRadius: BorderRadius.circular(16),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Expanded(
+              child: cover.isEmpty
+                  ? const Icon(Icons.print_outlined, size: 56)
+                  : Image.file(File(cover), cacheWidth: 360, errorBuilder: (_, _, _) => const Icon(Icons.print_outlined, size: 56)),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              name,
+              maxLines: detail == null ? 2 : 1,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            if (detail != null)
+              Text(
+                detail!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class WelcomePage extends StatelessWidget {
@@ -132,8 +170,7 @@ class PrinterPage extends StatelessWidget {
       child: PrinterChoice(
         onChosen: (preset) async {
           final navigator = Navigator.of(context);
-          await context.readStudio.choosePrinter(preset);
-          navigator.pop();
+          if (await changePrinter(context, preset)) navigator.pop();
         },
       ),
     ),

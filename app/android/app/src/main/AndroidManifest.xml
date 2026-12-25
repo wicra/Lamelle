@@ -57,6 +57,7 @@
                 <data android:mimeType="application/x-tgif" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
+                <data android:mimeType="application/json" />
                 <data android:mimeType="application/step" />
                 <data android:mimeType="image/svg+xml" />
             </intent-filter>

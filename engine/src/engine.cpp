@@ -46,6 +46,7 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
     m_app_config.set_section(AppConfig::SECTION_FILAMENTS, filaments);
 
     register_presets();
+    register_profiles();
     register_model();
     register_cut();
     register_paint();

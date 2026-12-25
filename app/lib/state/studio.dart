@@ -11,7 +11,9 @@ import '../platform.dart';
 import 'advisor.dart';
 import 'calibration.dart';
 import 'cut.dart';
+import 'intake.dart';
 import 'printers.dart';
+import 'settings.dart';
 import 'watch.dart';
 
 enum Stage { prepare, preview }
@@ -86,6 +88,9 @@ typedef SavedProject = ({String path, String name, DateTime date, int bytes});
 
 typedef Notice = ({String text, bool error});
 
+/// What becomes of the changes of a profile when another one is chosen.
+enum Changes { dropped, kept }
+
 /// Everything the screens show, and every action of the user on the plate.
 class Studio extends ChangeNotifier {
   Studio(this.engine, this.device, this.folders);
@@ -127,6 +132,9 @@ class Studio extends ChangeNotifier {
 
   /// The object about to be cut.
   late final CutModel cut = CutModel(this);
+
+  /// Opens the files the user chooses, or that other apps give.
+  late final Intake intake = Intake(this);
 
   /// What could be better in the objects just added. Said until the user answers, or slices.
   ({String text, bool gain})? hint;
@@ -295,6 +303,18 @@ class Studio extends ChangeNotifier {
     return null;
   }
 
+  /// Something only the user knows, needed in the middle of an action: the app does not look busy meanwhile.
+  Future<T> ask<T>(Future<T> Function() question) async {
+    _running--;
+    notifyListeners();
+    try {
+      return await question();
+    } finally {
+      _running++;
+      notifyListeners();
+    }
+  }
+
   /// An action that changes the plate and answers with the new one.
   Future<bool> edit(String method, [Json arguments = const {}]) async {
     final done = await run(() async {
@@ -321,28 +341,30 @@ class Studio extends ChangeNotifier {
 
   // ---- Printer, filaments, profiles
 
-  Future<void> _presets(String method, [Json arguments = const {}]) => run(() async {
-    presets = Presets(await engine.call(method, arguments) as Json);
+  Future<void> _presets(String method, [Json arguments = const {}]) => run(() async => adoptPresets(await engine.call(method, arguments) as Json));
+
+  Future<void> adoptPresets(Json state) async {
+    presets = Presets(state);
     outdated = true;
     _adoptScene(await engine.call('scene') as Json);
-  });
+  }
 
   void _adoptScene(Json json) => _adopt(Scene(json));
 
   /// Set after the very first choice of a printer: the screen then offers to connect to it.
   bool offerLink = false;
 
-  Future<void> choosePrinter(String preset) async {
+  Future<void> choosePrinter(String preset, {Changes changes = Changes.dropped}) async {
     final first = firstRun;
     _chosen = true;
-    await _presets('printer.select', {'preset': preset});
+    await _presets('printer.select', {'preset': preset, 'keep': changes == Changes.kept});
     offerLink = first && printerCanBeLinked;
     await setPref('session', await engine.call('session'));
     watch.follow();
     unawaited(engine.call('view.look', {'direction': 'iso'}));
   }
 
-  Future<void> choosePrint(String preset) => _presets('print.select', {'preset': preset});
+  Future<void> choosePrint(String preset, {Changes changes = Changes.dropped}) => _presets('print.select', {'preset': preset, 'keep': changes == Changes.kept});
   Future<void> choosePlate(String value) => _presets('plate.set', {'value': value});
   Future<void> setFilaments(List<FilamentSlot> slots) => _presets('filaments.set', {
     'slots': [for (final s in slots) s.toJson()],
@@ -350,7 +372,17 @@ class Studio extends ChangeNotifier {
   Future<void> savePreset(String type, String name) => _presets('preset.save', {'type': type, 'name': name});
   Future<void> discardPreset(String type) => _presets('preset.discard', {'type': type});
   Future<void> deletePreset(String type, String name) => _presets('preset.delete', {'type': type, 'name': name});
+  Future<void> renamePreset(String type, String name, String to) => _presets('preset.rename', {'type': type, 'name': name, 'to': to.trim()});
   Future<void> refreshPresets() => _presets('presets');
+
+  /// The names of the settings changed since the profile was saved.
+  Future<List<String>> changedSettings(String type) async {
+    final config = ConfigValues(await engine.call('config', {'type': type}) as Json);
+    final names = await SettingsModel.definitionsOf(engine, type);
+    return [for (final key in config.saved.keys) names[key]?.fullLabel ?? key];
+  }
+
+  Future<List<OwnProfile>> ownProfiles() async => [for (final p in await engine.call('profiles') as List) OwnProfile(p as Json)];
 
   static const swatches = ['#FFFFFF', '#212121', '#E53935', '#1E88E5', '#43A047', '#FDD835', '#FB8C00', '#8E24AA', '#8D6E63', '#90A4AE'];
 
@@ -362,18 +394,16 @@ class Studio extends ChangeNotifier {
 
   // ---- Plate
 
-  /// Asks which plate of a project to open; set by the screen. Null gives up.
-  Future<int?> Function(String name, List<FilePlate> plates)? choosePlateOf;
-
   /// Lets the user choose files of the phone, then opens them.
   Future<void> pickFiles() async {
     final files = await run(device.pickModels);
-    if (files != null && files.isNotEmpty) await addFiles(files);
+    if (files != null && files.isNotEmpty) await intake.open(files);
   }
 
-  Future<void> addFiles(List<PickedFile> files) => run(() async {
-    final added = <int>[];
-    var decided = false;
+  /// See [Intake.open], which gives them.
+  Future<void> addModels(List<PickedFile> files) => run(() async {
+    final added = <int>[], told = <String>{};
+    var decided = false, failed = false;
     for (final file in files) {
       final empty = scene.isEmpty;
       final Json reply;
@@ -381,26 +411,31 @@ class Studio extends ChangeNotifier {
         int? plate = -1;
         if (file.name.toLowerCase().endsWith('.3mf')) {
           final plates = await engine.call('file.plates', {'path': file.path, 'folder': folders.cache}) as List;
-          if (plates.length > 1) plate = await choosePlateOf?.call(file.name, [for (final p in plates) FilePlate(p as Json)]);
+          final questions = intake.questions;
+          if (plates.length > 1 && questions != null) {
+            plate = await ask<int?>(() => questions.whichPlate(file.name, [for (final p in plates) FilePlate(p as Json)]));
+          }
           if (plate == null) continue;
         }
         reply = await engine.call('model.add', {'path': file.path, 'name': file.name, 'settings': empty, 'plate': plate}) as Json;
       } on EngineException catch (e) {
-        notify('${file.name} : ${e.message}', error: true);
+        told.add('${file.name} : ${e.message}');
+        failed = true;
         continue;
       }
       if (empty) projectName = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
       _adoptScene(reply['scene'] as Json);
       added.addAll((reply['objects'] as List).cast<int>());
       for (final note in reply['notes'] as List) {
-        notify(note == 'too-large' ? 'Le modèle est plus grand que le plateau : réduisez-le ou coupez-le.' : note as String);
+        told.add(note == 'too-large' ? 'Le modèle est plus grand que le plateau : réduisez-le ou coupez-le.' : note as String);
       }
       if (reply['settings'] == true) {
         presets = Presets(await engine.call('presets') as Json);
         decided = true;
-        notify('Les réglages du fichier ont été repris.');
+        told.add('Les réglages du fichier ont été repris.');
       }
     }
+    if (told.isNotEmpty) notify(told.join('\n'), error: failed);
     if (added.isEmpty) return;
     show(Stage.prepare);
     await select({

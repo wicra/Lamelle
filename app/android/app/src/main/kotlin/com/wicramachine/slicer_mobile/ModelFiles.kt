@@ -4,10 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
-import java.io.InputStream
-import java.util.zip.ZipInputStream
 
-/** Copies what other apps give (downloads, messages) where the engine can read it. */
+/** Copies what other apps give (downloads, messages) where the engine can read it. What it is, the app finds out. */
 class ModelFiles(private val context: Context) {
     private val folder = File(context.cacheDir, "opened")
     private var count = 0
@@ -16,45 +14,12 @@ class ModelFiles(private val context: Context) {
         folder.deleteRecursively()
     }
 
-    /** One file, or every model of a zip archive. */
-    fun copy(uri: Uri): List<Map<String, String>> {
-        val input = context.contentResolver.openInputStream(uri) ?: return emptyList()
-        return input.buffered().use { stream ->
-            stream.mark(4)
-            val zipped = stream.read() == 'P'.code && stream.read() == 'K'.code
-            stream.reset()
-            var name = nameOf(uri)
-            val extension = name.substringAfterLast('.', "").lowercase()
-            when {
-                extension == "zip" -> unzip(stream)
-                extension in MODELS -> listOf(write(name, stream))
-                else -> {
-                    // Some apps hide the name: a 3MF is a zip archive, an STL is not.
-                    name = name.ifEmpty { "modele" } + if (zipped) ".3mf" else ".stl"
-                    listOf(write(name, stream))
-                }
-            }
-        }
-    }
-
-    private fun unzip(stream: InputStream): List<Map<String, String>> {
-        val files = mutableListOf<Map<String, String>>()
-        ZipInputStream(stream).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val name = entry.name.substringAfterLast('/')
-                val hidden = name.startsWith(".") || entry.name.startsWith("__MACOSX")
-                if (!entry.isDirectory && !hidden && name.substringAfterLast('.', "").lowercase() in MODELS) files += write(name, zip)
-            }
-        }
-        return files
-    }
-
-    private fun write(name: String, stream: InputStream): Map<String, String> {
-        val safe = name.replace(Regex("[/\\\\\\u0000]"), "_")
-        val target = File(File(folder, "${count++}").apply { mkdirs() }, safe)
-        target.outputStream().use { stream.copyTo(it, 1 shl 16) }
-        return mapOf("path" to target.path, "name" to safe)
+    fun copy(uri: Uri): Map<String, String>? {
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        val name = nameOf(uri).replace(Regex("[/\\\\\\u0000]"), "_").ifEmpty { "modele" }
+        val target = File(File(folder, "${count++}").apply { mkdirs() }, name)
+        input.use { from -> target.outputStream().use { from.copyTo(it, 1 shl 16) } }
+        return mapOf("path" to target.path, "name" to name)
     }
 
     private fun nameOf(uri: Uri): String {
@@ -64,9 +29,5 @@ class ModelFiles(private val context: Context) {
             }
         }
         return uri.lastPathSegment?.substringAfterLast('/') ?: ""
-    }
-
-    private companion object {
-        val MODELS = setOf("stl", "3mf", "obj", "amf", "svg", "step", "stp")
     }
 }

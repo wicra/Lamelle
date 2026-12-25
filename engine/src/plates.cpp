@@ -1,4 +1,5 @@
 // Project files with several plates: this engine has one, so the user picks which one to open.
+#include "archive.hpp"
 #include "util.hpp"
 
 #include <sstream>
@@ -6,8 +7,6 @@
 #include <boost/filesystem.hpp>
 #include <boost/property_tree/ptree.hpp>
 #include <boost/property_tree/xml_parser.hpp>
-
-#include "libslic3r/miniz_extension.hpp"
 
 namespace fs = boost::filesystem;
 
@@ -18,36 +17,6 @@ constexpr double PLATE_STRIDE = 1. + 1. / 5.;
 
 // compute_colum_count() of PartPlate.hpp.
 int columns(int count) { return int(std::ceil(std::sqrt(double(count)) - 1e-6)); }
-
-class Archive
-{
-public:
-    explicit Archive(const std::string &path)
-    {
-        mz_zip_zero_struct(&m_zip);
-        m_open = open_zip_reader(&m_zip, path);
-    }
-    ~Archive()
-    {
-        if (m_open) close_zip_reader(&m_zip);
-    }
-    explicit operator bool() const { return m_open; }
-    std::string text(std::string name)
-    {
-        if (!name.empty() && name.front() == '/') name.erase(0, 1);
-        const int index = mz_zip_reader_locate_file(&m_zip, name.c_str(), nullptr, 0);
-        if (index < 0) return {};
-        size_t      size   = 0;
-        void       *memory = mz_zip_reader_extract_to_heap(&m_zip, mz_uint(index), &size, 0);
-        std::string data   = memory == nullptr ? std::string() : std::string(static_cast<char *>(memory), size);
-        mz_free(memory);
-        return data;
-    }
-
-private:
-    mz_zip_archive m_zip;
-    bool           m_open = false;
-};
 } // namespace
 
 // The plates of a 3MF file that hold something: [{index, name, objects, picture?}]. Quick: the models are not read.

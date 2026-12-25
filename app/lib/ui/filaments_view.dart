@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/models.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
+import 'profiles_view.dart';
 import 'settings_view.dart';
 import 'widgets.dart';
 
@@ -32,7 +31,9 @@ class FilamentSheet extends StatelessWidget {
           trailing: const Icon(Icons.expand_more),
           onTap: () async {
             final name = await openPage<String>(context, FilamentPresets(current: filament.preset));
-            if (name != null) replace(filament.copyWith(preset: name));
+            if (name == null || !context.mounted) return;
+            if (filament.dirty && await leaveChanges(context, 'filament') == null) return;
+            replace(filament.copyWith(preset: name));
           },
         ),
         Padding(
@@ -64,7 +65,11 @@ class FilamentSheet extends StatelessWidget {
           leading: const Icon(Icons.tune),
           title: const Text('Températures, débit, ventilation…'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => openPage<void>(context, FilamentSettingsPage(slot: slot)),
+          onTap: () async {
+            // The engine keeps the changes of one filament at a time, as the desktop does.
+            if (!filament.dirty && await leaveChanges(context, 'filament') == null) return;
+            if (context.mounted) await openPage<void>(context, FilamentSettingsPage(slot: slot));
+          },
         ),
         if (slots.length > 1)
           ListTile(
@@ -93,7 +98,7 @@ class FilamentSettingsPage extends StatelessWidget {
       body: SafeArea(
         child: SettingsHost(
           create: (studio) => SettingsModel(studio, 'filament', slot: slot),
-          header: filament?.dirty ?? false ? const DirtyActions(type: 'filament') : null,
+          header: filament?.dirty ?? false ? DirtyActions(type: 'filament', slot: slot) : null,
         ),
       ),
     );
@@ -185,19 +190,7 @@ class _FilamentPresetsState extends State<FilamentPresets> {
                     selected: p.name == widget.current,
                     title: Text(p.label),
                     subtitle: Text(p.user ? 'À vous · ${p.type}' : '${p.vendor} · ${p.type}'),
-                    trailing: p.user
-                        ? IconButton(
-                            tooltip: 'Supprimer',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () async {
-                              if (await confirm(context, 'Supprimer le profil « ${p.label} » ?', yes: 'Supprimer') ?? false) {
-                                unawaited(studio.deletePreset('filament', p.name));
-                              }
-                            },
-                          )
-                        : p.name == widget.current
-                        ? const Icon(Icons.check)
-                        : null,
+                    trailing: p.name == widget.current ? const Icon(Icons.check) : null,
                     onTap: () => Navigator.pop(context, p.name),
                   );
                 },

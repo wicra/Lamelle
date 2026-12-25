@@ -13,6 +13,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -139,6 +140,21 @@ class Presets(unittest.TestCase):
         with self.assertRaises(EngineError):
             engine("preset.delete", type="print", name="0.20mm Standard @Elegoo C2 0.4 nozzle")
 
+    def test_changes_follow_to_another_profile(self):
+        values = {"wall_loops": 6, "enable_support": True, "layer_height": 0.18, "outer_wall_speed": 42}
+        def chosen():
+            found = engine("config", type="print")["values"]
+            return [str(found[k][0] if isinstance(found[k], list) else found[k]) for k in values]
+        engine("config.set", type="print", values=values)
+        state = engine("print.select", preset="0.12mm Fine @Elegoo C2 0.4 nozzle", keep=True)
+        self.assertTrue(state["print"]["dirty"])
+        self.assertEqual(chosen(), ["6", "1", "0.12", "42"])
+        state = engine("printer.select", preset="Elegoo Centauri 2 0.6 nozzle", keep=True)
+        self.assertEqual((state["printer"]["nozzle"], chosen()[:2]), ("0.6", ["6", "1"]))
+        engine("printer.select", preset="Elegoo Centauri 2 0.4 nozzle")
+        engine("print.select", preset="0.16mm Optimal @Elegoo C2 0.4 nozzle")
+        self.assertEqual(chosen()[:3], ["2", "0", "0.16"])
+
     def test_session(self):
         engine("config.set", type="print", values={"wall_loops": 6})
         engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#112233"}, {"preset": "Elegoo PETG @EC2", "color": "#FFEEDD"}])
@@ -155,6 +171,193 @@ class Presets(unittest.TestCase):
             self.assertEqual(names["layer_height"], "Hauteur de couche")
         finally:
             engine("language", code="en")
+
+
+class Profiles(unittest.TestCase):
+    """Those of the user, which come from the desktop and go back to it."""
+
+    PRINT, FILAMENT, PRINTER = "0.20mm Standard @Elegoo C2 0.4 nozzle", "Elegoo PLA @EC2", "Elegoo Centauri 2 0.4 nozzle"
+
+    def setUp(self):
+        self.forget()
+        self.folder = pathlib.Path(tempfile.mkdtemp(dir=work))
+
+    tearDown = lambda self: self.forget()
+
+    def forget(self):
+        reset()
+        for profile in engine("profiles"):
+            engine("preset.delete", type=profile["type"], name=profile["name"])
+        engine("print.select", preset=self.PRINT)
+
+    def mine(self):
+        return {(p["type"], p["name"]) for p in engine("profiles")}
+
+    def make_three(self):
+        engine("config.set", type="printer", values={"machine_start_gcode": "G28 ; mine"})
+        engine("preset.save", type="printer", name="Ma Centauri")
+        engine("config.set", type="print", values={"wall_loops": 5})
+        engine("preset.save", type="print", name="Mes parois")
+        engine("filaments.set", slots=[{"preset": self.FILAMENT, "color": "#112233"}])
+        engine("config", type="filament", slot=0)
+        engine("config.set", type="filament", slot=0, values={"nozzle_temperature": 217})
+        engine("preset.save", type="filament", name="Mon PLA")
+        return {("printer", "Ma Centauri"), ("print", "Mes parois"), ("filament", "Mon PLA")}
+
+    def test_there_and_back(self):
+        three = self.make_three()
+        self.assertEqual(self.mine(), three)
+        self.assertTrue(all(p["used"] and p["fits"] and p["parent"] for p in engine("profiles")))
+        path = self.folder / "profils.zip"
+        self.assertEqual(engine("profiles.export", path=str(path)), 3)
+        with zipfile.ZipFile(path) as archive:
+            self.assertEqual(sorted(archive.namelist()), ["filament/Mon PLA.json", "print/Mes parois.json", "printer/Ma Centauri.json"])
+            content = json.loads(archive.read("print/Mes parois.json"))
+            self.assertEqual((content["name"], content["from"], content["inherits"], content["wall_loops"]), ("Mes parois", "User", self.PRINT, "5"))
+            self.assertLess(len(content), 20)  # what differs, as the desktop writes them
+        self.forget()
+        self.assertEqual(self.mine(), set())
+        reply = engine("profiles.import", files=[{"path": str(path), "name": "profils.zip"}])
+        self.assertEqual({(p["type"], p["name"]) for p in reply["done"]}, three)
+        self.assertEqual((reply["exists"], reply["failed"], self.mine()), ([], [], three))
+        engine("printer.select", preset="Ma Centauri")
+        self.assertEqual(engine("config", type="printer")["values"]["machine_start_gcode"], "G28 ; mine")
+        state = engine("print.select", preset="Mes parois")
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "5")
+        self.assertIn("Mon PLA", [p["name"] for p in state["filamentPresets"] if p["user"]])
+        engine("filaments.set", slots=[{"preset": "Mon PLA", "color": "#112233"}])
+        self.assertEqual(engine("config", type="filament", slot=0)["values"]["nozzle_temperature"][0], "217")
+
+    def test_after_a_restart(self):
+        self.make_three()
+        script = "import json, sys; from engine import Engine; e = Engine(*sys.argv[1:]); print('>>', json.dumps(e('profiles'))); e.close()"
+        reply = subprocess.run([sys.executable, "-c", script, LIBRARY, RESOURCES, f"{work}/data", f"{work}/temp2"], capture_output=True, text=True,
+                               check=True, cwd=pathlib.Path(__file__).parent)
+        found = json.loads(re.search(r"^>> (.*)$", reply.stdout, re.M)[1])
+        self.assertEqual({(p["type"], p["name"]) for p in found}, self.mine())
+
+    def test_one_alone(self):
+        self.make_three()
+        path = self.folder / "Mes parois.json"
+        self.assertEqual(engine("profiles.export", path=str(path), profiles=[{"type": "print", "name": "Mes parois"}]), 1)
+        content = json.loads(path.read_text())
+        self.assertEqual(content["name"], "Mes parois")
+        content["wall_loops"] = "7"
+        path.write_text(json.dumps(content))
+        given = [{"path": str(path), "name": path.name}]
+        reply = engine("profiles.import", files=given)
+        self.assertEqual((reply["done"], reply["exists"]), ([], [{"type": "print", "name": "Mes parois"}]))
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "5")
+        reply = engine("profiles.import", files=given, replace=True)
+        self.assertEqual(reply["done"], [{"type": "print", "name": "Mes parois"}])
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "7")  # it was in use
+
+    def test_what_cannot_be_read(self):
+        def reply(name, content):
+            path = self.folder / "file.json"
+            path.write_text(content if isinstance(content, str) else json.dumps(content))
+            found = engine("profiles.import", files=[{"path": str(path), "name": name}])
+            self.assertEqual((found["done"], found["exists"]), ([], []))
+            return found["failed"]
+
+        self.assertEqual(reply("a.json", "{broken"), [{"file": "a.json", "why": "unreadable"}])
+        self.assertEqual(reply("b.json", {"name": "X"}), [{"file": "b.json", "why": "unreadable"}])
+        self.assertEqual(reply("c.json", [1, 2]), [{"file": "c.json", "why": "unreadable"}])
+        foreign = {"name": "Autre", "print_settings_id": "Autre", "inherits": "0.20mm Standard @Autre", "version": "1.0.0.0"}
+        self.assertEqual(reply("d.json", foreign), [{"file": "Autre", "why": "parent", "parent": "0.20mm Standard @Autre"}])
+        self.assertEqual(reply("e.json", {**foreign, "name": self.PRINT}), [{"file": self.PRINT, "why": "system"}])
+        # Shared by hand, without its version.
+        path = self.folder / "file.json"
+        path.write_text(json.dumps({"name": "Partagé", "print_settings_id": "Partagé", "inherits": self.PRINT, "wall_loops": "3"}))
+        self.assertEqual(engine("profiles.import", files=[{"path": str(path)}])["done"], [{"type": "print", "name": "Partagé"}])
+
+    def test_rename(self):
+        self.make_three()
+        engine("config.set", type="print", values={"top_shell_layers": 9})  # not saved
+        state = engine("preset.rename", type="print", name="Mes parois", to="Parois solides")
+        self.assertEqual((state["print"]["preset"], state["print"]["dirty"]), ("Parois solides", True))
+        values = engine("config", type="print")["values"]
+        self.assertEqual((values["wall_loops"], values["top_shell_layers"]), ("5", "9"))
+        engine("preset.discard", type="print")
+        self.assertEqual(engine("config", type="print")["values"]["wall_loops"], "5")
+        state = engine("preset.rename", type="filament", name="Mon PLA", to="PLA bleu")
+        self.assertEqual(state["filaments"][0]["preset"], "PLA bleu")
+        state = engine("preset.rename", type="printer", name="Ma Centauri", to="Atelier")
+        self.assertEqual((state["printer"]["preset"], state["print"]["preset"]), ("Atelier", "Parois solides"))
+        self.assertEqual(state["ownPrinters"], [{"preset": "Atelier", "model": "Elegoo Centauri 2", "nozzle": "0.4"}])
+        self.assertEqual(self.mine(), {("printer", "Atelier"), ("print", "Parois solides"), ("filament", "PLA bleu")})
+        folder = pathlib.Path(work, "data", "user", "default")
+        self.assertEqual(sorted(p.name for p in folder.rglob("*.json")), ["Atelier.json", "PLA bleu.json", "Parois solides.json"])
+        for bad in ("", "a/b", "Parois solides"):
+            with self.assertRaises(EngineError):
+                engine("preset.rename", type="print", name="Parois solides" if bad != "Parois solides" else self.PRINT, to=bad)
+
+    def test_those_around_do_not_change_what_is_used(self):
+        for name in ("A", "M", "Z"):
+            engine("config.set", type="print", values={"wall_loops": 3 + "AMZ".index(name)})
+            engine("preset.save", type="print", name=name)
+        engine("print.select", preset="M")
+        engine("config.set", type="print", values={"top_shell_layers": 9})
+        def used(state):
+            values = engine("config", type="print")
+            return state["print"]["preset"], state["print"]["dirty"], values["values"]["wall_loops"], values["saved"].get("top_shell_layers")
+        expected = ("M", True, "4", "5")
+        self.assertEqual(used(engine("preset.rename", type="print", name="A", to="Y")), expected)
+        self.assertEqual(used(engine("preset.rename", type="print", name="Y", to="B")), expected)
+        self.assertEqual(used(engine("preset.delete", type="print", name="B")), expected)
+        self.assertEqual(used(engine("preset.delete", type="print", name="Z")), expected)
+
+    def test_a_deleted_profile_gives_way_to_its_parent(self):
+        self.make_three()
+        engine("print.select", preset="Mes parois")
+        state = engine("preset.delete", type="print", name="Mes parois")
+        self.assertEqual(state["print"]["preset"], self.PRINT)
+        state = engine("preset.delete", type="filament", name="Mon PLA")
+        self.assertEqual([f["preset"] for f in state["filaments"]], [self.FILAMENT])
+        state = engine("preset.delete", type="printer", name="Ma Centauri")
+        self.assertEqual((state["printer"]["preset"], state["print"]["preset"]), (self.PRINTER, self.PRINT))
+        self.assertEqual(self.mine(), set())
+        self.assertEqual(engine("config", type="printer")["saved"], {})
+
+    def test_profiles_of_a_renamed_printer_follow(self):
+        self.make_three()
+        file = pathlib.Path(work, "data", "user", "default", "process", "Mes parois.json")
+        # Saved for this printer alone.
+        engine("config.set", type="print", values={"wall_loops": 6})
+        content = json.loads(file.read_text())
+        content["compatible_printers"] = ["Ma Centauri"]
+        path = self.folder / "seul.json"
+        path.write_text(json.dumps({**content, "name": "Pour elle", "print_settings_id": "Pour elle"}))
+        engine("profiles.import", files=[{"path": str(path)}])
+        engine("preset.rename", type="printer", name="Ma Centauri", to="Atelier")
+        self.assertIn("Pour elle", [p["name"] for p in engine("presets")["prints"]])
+        saved = json.loads(file.with_name("Pour elle.json").read_text())
+        self.assertEqual(saved["compatible_printers"], ["Atelier"])
+
+    def test_archives(self):
+        path = self.folder / "download.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.write(CUBE, "pieces/one.stl")
+            archive.write(CUBE, "other/one.stl")
+            archive.write(CUBE, "__MACOSX/._one.stl")
+            archive.writestr("lisez-moi.txt", "bonjour")
+            archive.writestr("../../out.stl", "no")
+            archive.writestr("profil.json", "{}")
+        found = engine("zip.list", path=str(path))
+        self.assertFalse(found["project"])
+        found = found["files"]
+        self.assertEqual([(f["name"], f["kind"]) for f in found], [("one.stl", "model"), ("one.stl", "model"), ("out.stl", "model"), ("profil.json", "profile")])
+        self.assertEqual(found[0]["bytes"], CUBE.stat().st_size)
+        files = engine("zip.extract", path=str(path), files=[f["index"] for f in found[:3]], folder=str(self.folder / "x"))
+        self.assertEqual(len({f["path"] for f in files}), 3)
+        for file in files:
+            self.assertTrue(pathlib.Path(file["path"]).resolve().is_relative_to(self.folder / "x"))
+        self.assertEqual(pathlib.Path(files[1]["path"]).read_bytes(), CUBE.read_bytes())
+        with self.assertRaises(EngineError):
+            engine("zip.list", path=str(CUBE))
+        engine("model.add", path=str(CUBE))
+        engine("project.save", path=str(self.folder / "plate.3mf"))
+        self.assertTrue(engine("zip.list", path=str(self.folder / "plate.3mf"))["project"])
 
 
 class Plate(unittest.TestCase):

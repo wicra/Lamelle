@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/settings.dart';
+import 'profiles_view.dart';
 import 'widgets.dart';
 
 /// The few settings that most prints need, before the hundreds of others.
@@ -180,7 +181,7 @@ class _Profiles extends StatelessWidget {
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: chosen ? null : () => studio.choosePrint(p.name),
+                onTap: chosen ? null : () => changePrint(context, p.name),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minWidth: 96),
                   child: Padding(

@@ -1,8 +1,5 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 
-import '../engine/models.dart';
 import 'widgets.dart';
 
 /// Everything on the plate, to find what is hidden, too small or outside.
@@ -104,84 +101,4 @@ class ObjectsSheet extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Which plate of a project of the desktop to open.
-class PlateChoice extends StatelessWidget {
-  const PlateChoice({super.key, required this.name, required this.plates});
-
-  final String name;
-  final List<FilePlate> plates;
-
-  @override
-  Widget build(BuildContext context) => CustomScrollView(
-    shrinkWrap: true,
-    slivers: [
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-        sliver: SliverToBoxAdapter(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Quel plateau ouvrir ?', style: context.texts.titleLarge),
-              Text('$name contient ${plates.length} plateaux.', style: TextStyle(color: context.colors.onSurfaceVariant)),
-            ],
-          ),
-        ),
-      ),
-      SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        sliver: SliverGrid(
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 200, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 172),
-          delegate: SliverChildListDelegate([
-            for (final p in plates)
-              Material(
-                color: context.colors.surfaceContainer,
-                borderRadius: BorderRadius.circular(16),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => Navigator.pop(context, p.index),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: p.picture == null
-                            ? Icon(Icons.view_in_ar, size: 48, color: context.colors.onSurfaceVariant)
-                            // Read here: another file may have a picture under the same name later.
-                            : Image.memory(
-                                File(p.picture!).readAsBytesSync(),
-                                cacheWidth: 400,
-                                errorBuilder: (_, _, _) => const Icon(Icons.view_in_ar, size: 48),
-                              ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              p.name.isEmpty ? 'Plateau ${p.index + 1}' : p.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            Text(p.objects > 1 ? '${p.objects} objets' : '1 objet', style: TextStyle(fontSize: 12.5, color: context.colors.onSurfaceVariant)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ]),
-        ),
-      ),
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        sliver: SliverToBoxAdapter(
-          child: TextButton(onPressed: () => Navigator.pop(context, -1), child: const Text('Tous les objets sur un seul plateau')),
-        ),
-      ),
-    ],
-  );
 }

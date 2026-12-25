@@ -4,7 +4,6 @@ import '../engine/models.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
 import 'quick_settings.dart';
-import 'theme.dart';
 import 'widgets.dart';
 
 /// Every setting of a preset, arranged as in the desktop application.
@@ -342,102 +341,4 @@ class _LineView extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// Header with the choice of the print profile, and what to do with the changes.
-class PrintProfileHeader extends StatelessWidget {
-  const PrintProfileHeader({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final presets = context.studio.presets;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListTile(
-          leading: const Icon(Icons.layers_outlined),
-          title: Text(profileName(presets.printLabel), style: const TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: Text([if (presets.layerHeight > 0) 'Couches de ${formatNumber(presets.layerHeight, 2)} mm', if (presets.printDirty) 'modifié'].join(' · ')),
-          trailing: const Icon(Icons.expand_more),
-          onTap: () => openSheet<void>(context, const PrintProfiles()),
-        ),
-        if (presets.printDirty) const DirtyActions(type: 'print'),
-      ],
-    );
-  }
-}
-
-/// Save or give up the changes of a profile.
-class DirtyActions extends StatelessWidget {
-  const DirtyActions({super.key, required this.type});
-
-  final String type;
-
-  @override
-  Widget build(BuildContext context) {
-    final studio = context.readStudio;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () => studio.discardPreset(type),
-              child: const Text('Annuler les modifs', maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: FilledButton.tonal(
-              style: compactButton(context),
-              onPressed: () async {
-                final name = await askText(context, 'Nom du profil', initial: 'Mon profil');
-                if (name != null && name.trim().isNotEmpty) await studio.savePreset(type, name.trim());
-              },
-              child: const Text('Enregistrer sous…', maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class PrintProfiles extends StatelessWidget {
-  const PrintProfiles({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final studio = context.studio;
-    final presets = studio.presets;
-    return ListView(
-      shrinkWrap: true,
-      children: [
-        for (final p in presets.prints)
-          ListTile(
-            title: Text(p.shortLabel),
-            subtitle: Text('Couches de ${formatNumber(p.layerHeight, 2)} mm${p.user ? ' · à vous' : ''}'),
-            leading: Icon(
-              p.name == presets.print ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: p.name == presets.print ? context.colors.primary : null,
-            ),
-            trailing: p.user
-                ? IconButton(
-                    tooltip: 'Supprimer',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () async {
-                      if (await confirm(context, 'Supprimer le profil « ${p.label} » ?', yes: 'Supprimer') ?? false) {
-                        await studio.deletePreset('print', p.name);
-                      }
-                    },
-                  )
-                : null,
-            onTap: () {
-              studio.choosePrint(p.name);
-              Navigator.pop(context);
-            },
-          ),
-      ],
-    );
-  }
 }

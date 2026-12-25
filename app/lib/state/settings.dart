@@ -47,12 +47,13 @@ class SettingsModel extends ChangeNotifier {
     await studio.run(_load);
   }
 
+  static Future<Map<String, OptionDefinition>> definitionsOf(SlicerEngine engine, String type) async => _definitions[(engine, type)] ??= {
+    for (final d in await engine.call('definitions', {'type': type}) as List) (d as Json)['key'] as String: OptionDefinition(d),
+  };
+
   Future<void> _load() async {
-    final key = (studio.engine, type);
-    definitions = _definitions[key] ??= {
-      for (final d in await studio.engine.call('definitions', {'type': type}) as List) (d as Json)['key'] as String: OptionDefinition(d),
-    };
-    pages = _pages[key] ??= [
+    definitions = await definitionsOf(studio.engine, type);
+    pages = _pages[(studio.engine, type)] ??= [
       for (final p in await studio.engine.call('layout', {'type': type}) as List) OptionPage(p as Json),
     ];
     await _reload();

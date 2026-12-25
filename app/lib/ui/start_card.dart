@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../state/intake.dart';
 import '../state/studio.dart';
 import 'add_sheet.dart';
 import 'projects_view.dart';

@@ -6,6 +6,20 @@
 - Dans les trois directions, et inclinée. La coupe se voit pendant qu'on la règle.
 - Les moitiés tiennent ensemble : tenons, chevilles à part, clips ou queue d'aronde. L'app choisit la taille et la place ; un doigt en ajoute ou en enlève.
 
+**Vos profils du PC**
+- « Mes profils » : importer ceux du PC (archive ZIP, fichier JSON, configuration ElegooSlicer ou OrcaSlicer), les renommer, les supprimer, les renvoyer vers le PC.
+- Vos propres imprimantes apparaissent en premier dans le choix de l'imprimante.
+- Changer de profil, de filament ou d'imprimante ne perd plus vos réglages sans le demander : l'app dit lesquels, et propose de les garder.
+- Un profil à vous s'enregistre de nouveau en un geste.
+
+**Ouvrir plus de fichiers**
+- Archives ZIP : l'app montre les modèles qu'elles contiennent et ajoute ceux que vous cochez.
+- Un fichier est reconnu à son contenu, même si son nom a perdu son extension en route.
+
+**Corrigé**
+- Sur Android, une police de caractères ne pouvait pas être ajoutée.
+- Supprimer un profil pouvait changer celui qui était choisi.
+
 ## 0.10.0
 
 **Meilleure configuration**

@@ -162,6 +162,11 @@ json Engine::presets_state()
         for (size_t i = 0; i < def->enum_values.size(); ++i)
             plates.push_back({{"value", def->enum_values[i]}, {"label", tr(def->enum_labels[i])}});
 
+    json own = json::array();
+    for (const Preset &preset : m_presets->printers)
+        if (preset.is_user())
+            own.push_back({{"preset", preset.name}, {"model", preset.config.opt_string("printer_model")}, {"nozzle", preset.config.opt_string("printer_variant")}});
+
     return {{"printer",
              {{"preset", printer.name},
               {"model", printer.config.opt_string("printer_model")},
@@ -174,6 +179,7 @@ json Engine::presets_state()
             {"filaments", filaments},
             {"plate", plate},
             {"plates", plates},
+            {"ownPrinters", own},
             {"prints", preset_list(m_presets->prints)},
             {"filamentPresets", preset_list(m_presets->filaments)}};
 }
@@ -515,6 +521,29 @@ void Engine::restore_session(const json &state)
     }
 }
 
+// What the user changed in the print settings without saving it.
+DynamicPrintConfig Engine::print_changes() const
+{
+    DynamicPrintConfig changes;
+    std::vector<std::string> keys = m_presets->prints.current_dirty_options();
+    // What a profile is chosen for comes from the new one.
+    keys.erase(std::remove(keys.begin(), keys.end(), "layer_height"), keys.end());
+    changes.apply_only(m_presets->prints.get_edited_preset().config, keys, true);
+    return changes;
+}
+
+void Engine::change_print(const DynamicPrintConfig &changes)
+{
+    DynamicPrintConfig &config = m_presets->prints.get_edited_preset().config;
+    for (const std::string &key : changes.keys()) {
+        const ConfigOption *from = changes.option(key), *to = config.option(key);
+        // Another printer may have more nozzles.
+        const bool fits = to != nullptr && (from->is_scalar() || static_cast<const ConfigOptionVectorBase *>(from)->size() == static_cast<const ConfigOptionVectorBase *>(to)->size());
+        if (fits) config.set_key_value(key, from->clone());
+    }
+    m_presets->prints.update_dirty();
+}
+
 PrintSettings Engine::print_settings() const
 {
     return {m_presets->printers.get_selected_preset_name(), m_presets->prints.get_selected_preset_name(), m_presets->prints.get_edited_preset().config};
@@ -574,15 +603,20 @@ void Engine::register_presets()
         return json(true);
     };
     m_methods["printer.select"] = [this](const json &a) {
+        const DynamicPrintConfig changes = a.value("keep", false) ? print_changes() : DynamicPrintConfig();
         select_printer(a.at("preset"));
+        change_print(changes);
         sync_view();
         return presets_state();
     };
+    // keep: with the changes that are not saved
     m_methods["print.select"] = [this](const json &a) {
         const std::string name = a.at("preset");
         if (m_presets->prints.find_preset(name, false) == nullptr) throw UserError("Unknown print settings: " + name);
+        const DynamicPrintConfig changes = a.value("keep", false) ? print_changes() : DynamicPrintConfig();
         m_presets->prints.select_preset_by_name(name, true);
         m_presets->update_compatible(PresetSelectCompatibleType::Never);
+        change_print(changes);
         return presets_state();
     };
     m_methods["filaments.set"] = [this](const json &a) {
@@ -596,11 +630,8 @@ void Engine::register_presets()
     };
     m_methods["preset.save"] = [this](const json &a) {
         const std::string type = a.at("type");
-        std::string       name = a.at("name");
-        boost::trim(name);
+        const std::string name = checked_name(a.at("name"));
         PresetCollection &presets = collection(type);
-        if (name.empty() || name.find_first_of("<>[]:/\\|?*\"") != std::string::npos)
-            throw UserError(tr("Name is invalid;") + " <>[]:/\\|?*\"");
         const Preset *existing = presets.find_preset(name, false);
         if (existing != nullptr && (existing->is_system || existing->is_default))
             throw UserError(tr("Overwriting a system profile is not allowed."));
@@ -615,22 +646,6 @@ void Engine::register_presets()
     m_methods["preset.discard"] = [this](const json &a) {
         const std::string type = a.at("type");
         collection(type).discard_current_changes();
-        if (type == "printer") after_printer_change();
-        return presets_state();
-    };
-    m_methods["preset.delete"] = [this](const json &a) {
-        const std::string type    = a.at("type");
-        PresetCollection &presets = collection(type);
-        const Preset     *preset  = presets.find_preset(a.at("name").get<std::string>(), false);
-        if (preset == nullptr || preset->is_system || preset->is_default) throw UserError(tr("Can't delete a system preset"));
-        const std::string name   = preset->name;
-        const std::string parent = preset->inherits();
-        if (presets.get_selected_preset_name() == name) presets.delete_current_preset();
-        else presets.delete_preset(name);
-        if (type == "filament")
-            for (std::string &slot : m_presets->filament_presets)
-                if (slot == name) slot = presets.find_preset(parent, false) != nullptr ? parent : presets.get_selected_preset_name();
-        m_presets->update_compatible(PresetSelectCompatibleType::Always);
         if (type == "printer") after_printer_change();
         return presets_state();
     };

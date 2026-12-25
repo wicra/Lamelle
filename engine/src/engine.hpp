@@ -73,6 +73,7 @@ private:
     using Method = std::function<json(const json &)>;
     std::map<std::string, Method> m_methods;
     void                          register_presets();
+    void                          register_profiles();
     void                          register_model();
     void                          register_cut();
     void                          register_paint();
@@ -95,6 +96,15 @@ private:
     void              update_flush_volumes();
     void              after_printer_change();
     DynamicPrintConfig full_config() const;
+    // the user's own (profiles.cpp)
+    json              user_profiles();
+    json              import_profiles(const json &args);
+    json              export_profiles(const json &args);
+    Preset           &own_profile(const std::string &type, const std::string &name);
+    void              delete_profile(const std::string &type, const std::string &name);
+    void              rename_profile(const std::string &type, const std::string &from, const std::string &to);
+    DynamicPrintConfig print_changes() const;
+    void              change_print(const DynamicPrintConfig &changes);
     PrintSettings     print_settings() const;
     void              set_print_settings(const PrintSettings &settings);
 

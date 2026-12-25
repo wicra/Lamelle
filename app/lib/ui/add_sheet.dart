@@ -1,9 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../state/intake.dart';
 import 'projects_view.dart';
 import 'widgets.dart';
-
-const modelFormats = 'STL, STEP, 3MF, OBJ, AMF, SVG';
 
 /// What can be put on the plate.
 class AddSheet extends StatelessWidget {

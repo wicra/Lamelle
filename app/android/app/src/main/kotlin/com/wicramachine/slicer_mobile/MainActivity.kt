@@ -142,7 +142,7 @@ class MainActivity : FlutterActivity() {
             if (requestCode == PICK) {
                 val clip = data.clipData
                 val chosen = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)
-                chosen.flatMap(files::copy)
+                chosen.mapNotNull(files::copy)
             } else {
                 contentResolver.openOutputStream(data.data!!, "wt")!!.use { out -> Kept.toSave!!.inputStream().use { it.copyTo(out, 1 shl 16) } }
                 true
@@ -191,9 +191,9 @@ class MainActivity : FlutterActivity() {
         if (given.isEmpty()) return
         Kept.worker.execute {
             for (uri in given) {
-                val copies = runCatching { files.copy(uri) }.getOrDefault(emptyList())
+                val copy = runCatching { files.copy(uri) }.getOrNull() ?: continue
                 // Dart keeps the messages until it listens.
-                runOnUiThread { copies.forEach { channel.invokeMethod("opened", it) } }
+                runOnUiThread { channel.invokeMethod("opened", copy) }
             }
         }
     }

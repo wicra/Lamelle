@@ -73,6 +73,24 @@ class FilamentSlot {
   Json toJson() => {'preset': preset, 'color': formatColor(color)};
 }
 
+/// A profile made by the user, or brought from the desktop.
+class OwnProfile {
+  OwnProfile(Json j)
+    : type = j['type'] as String,
+      name = j['name'] as String,
+      parent = j['parent'] as String? ?? '',
+      used = j['used'] == true,
+      fits = j['fits'] == true;
+
+  /// "printer", "print" or "filament", its name, and the one it started from.
+  final String type, name, parent;
+
+  /// On the plate now; made for the printer chosen now.
+  final bool used, fits;
+}
+
+typedef OwnPrinter = ({String preset, String model, String nozzle});
+
 class Presets {
   Presets(Json j)
     : printer = (j['printer'] as Json)['preset'] as String,
@@ -87,7 +105,8 @@ class Presets {
       plates = [for (final p in j['plates'] as List) (value: p['value'] as String, label: p['label'] as String)],
       prints = _list(j['prints'], PresetItem.new),
       filamentPresets = _list(j['filamentPresets'], PresetItem.new),
-      filaments = _list(j['filaments'], FilamentSlot.new);
+      filaments = _list(j['filaments'], FilamentSlot.new),
+      ownPrinters = _list(j['ownPrinters'], (p) => (preset: p['preset'] as String, model: p['model'] as String, nozzle: p['nozzle'] as String));
 
   final String printer, printerModel, nozzle, print, printLabel, plate;
   final bool printerDirty, printDirty;
@@ -95,6 +114,16 @@ class Presets {
   final List<({String value, String label})> plates;
   final List<PresetItem> prints, filamentPresets;
   final List<FilamentSlot> filaments;
+
+  /// The profiles of printers the user made.
+  final List<OwnPrinter> ownPrinters;
+
+  /// The name of a profile of this type if the user made it, which can then be saved again.
+  String? own(String type, {int slot = 0}) => switch (type) {
+    'printer' => ownPrinters.where((p) => p.preset == printer).map((p) => p.preset).firstOrNull,
+    'print' => prints.where((p) => p.user && p.name == print).map((p) => p.name).firstOrNull,
+    _ => filamentPresets.where((p) => p.user && p.name == filaments.elementAtOrNull(slot)?.preset).map((p) => p.name).firstOrNull,
+  };
 
   String get plateLabel => plates.where((p) => p.value == plate).map((p) => p.label).firstOrNull ?? '';
   double get layerHeight => prints.where((p) => p.name == print).map((p) => p.layerHeight).firstOrNull ?? 0;
@@ -106,6 +135,7 @@ class OptionDefinition {
   OptionDefinition(Json j)
     : key = j['key'] as String,
       label = j['label'] as String? ?? '',
+      fullLabel = j['fullLabel'] as String? ?? j['label'] as String? ?? '',
       help = j['help'] as String? ?? '',
       type = j['type'] as String,
       unit = (j['unit'] as String? ?? '').replaceAll('℃', '°C'), // a sign that few fonts have
@@ -113,7 +143,8 @@ class OptionDefinition {
       multiline = j['multiline'] == true || j['code'] == true,
       choices = [for (final c in j['choices'] as List? ?? const []) (value: c[0] as String, label: c[1] as String)];
 
-  final String key, label, help, type, unit;
+  /// The full one is for a setting shown alone, out of its group.
+  final String key, label, fullLabel, help, type, unit;
   final int level;
   final bool multiline;
   final List<({String value, String label})> choices;
@@ -240,6 +271,15 @@ class FilePlate {
   final int index, objects;
   final String name;
   final String? picture;
+}
+
+/// Something that can be opened in an archive: a model, or a profile.
+class ArchiveFile {
+  ArchiveFile(Json j) : index = j['index'] as int, name = j['name'] as String, bytes = j['bytes'] as int, model = j['kind'] == 'model';
+
+  final int index, bytes;
+  final String name;
+  final bool model;
 }
 
 class Scene {

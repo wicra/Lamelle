@@ -31,6 +31,9 @@ kill $shots $log 2>/dev/null
 if [ $status -ne 0 ]; then
   echo "---- What the phone says"
   grep -aE 'AndroidRuntime|FATAL|DEBUG  |libc  |flutter |slicer|lowmemorykiller|ANR in' "$out/logcat.txt" | tail -120
+  echo "---- What the machine under it says"
+  free -m
+  sudo -n dmesg 2>/dev/null | grep -iE 'out of memory|oom|segfault|qemu' | tail -20
 fi
 # The pictures, small enough for the log: "sed" the lines between the marks, then "base64 -d".
 if python3 -m pip install --quiet --break-system-packages pillow 2>/dev/null || python3 -c 'import PIL'; then
