@@ -2355,6 +2355,128 @@ class Ears(unittest.TestCase):
         self.assertGreater(len(self.brim()), 20)
 
 
+class Measuring(unittest.TestCase):
+    """What a finger touches, and what is between two touches."""
+
+    def setUp(self):
+        reset()
+        engine("view.look", direction="iso")
+
+    def look(self, direction="iso"):
+        engine("view.look", direction=direction)
+        engine("view.frame")
+        time.sleep(0.35)
+        engine.picture()
+
+    def touch(self, x, y, z, dx=0, dy=0, **more):
+        """At a point of the plate, some pixels beside."""
+        px, py = engine.project(x, y, z)
+        return engine("measure.touch", x=px + dx, y=py + dy, **more)
+
+    def one(self, touch):
+        return engine("measure", touches=[touch])["features"][0]
+
+    def test_a_cube(self):
+        engine("model.add", path=str(CUBE))  # 30 mm, in the middle: 113 to 143
+        self.look()
+        corner = self.touch(143, 113, 30, dx=3, dy=2)
+        self.assertEqual(corner["kind"], "corner")
+        self.assertLess(math.dist(self.one(corner)["point"], (143, 113, 30)), 1e-3)
+        edge = self.touch(128, 113, 30, dy=6)
+        self.assertEqual(edge["kind"], "edge")
+        self.assertAlmostEqual(self.one(edge)["length"], 30, places=3)
+        top = self.touch(128, 128, 30)
+        self.assertEqual(top["kind"], "face")
+        face = self.one(top)
+        self.assertAlmostEqual(face["area"], 900, places=1)
+        self.assertAlmostEqual(face["slope"], 0, places=2)
+        side = self.touch(128, 113, 15)
+        self.assertEqual(side["kind"], "face")
+        self.assertAlmostEqual(self.one(side)["slope"], 90, places=2)
+
+        between = engine("measure", touches=[top, side])
+        self.assertAlmostEqual(between["angle"], 90, places=2)
+        self.assertNotIn("distance", between)
+        between = engine("measure", touches=[corner, self.touch(113, 113, 0)])
+        self.assertAlmostEqual(between["distance"], math.hypot(30, 30), places=2)
+        self.assertEqual([round(v, 2) for v in between["delta"]], [30, 0, 30])
+        # From a corner to the line of an edge, then to a plane.
+        between = engine("measure", touches=[self.touch(113, 113, 0), top])
+        self.assertAlmostEqual(between["distance"], 30, places=3)
+        engine("measure", touches=[])
+
+    def test_a_hole(self):
+        """The diameter from its edge or from its wall, and from one hole to the next."""
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
+        for x in (-7, 8):
+            scene = engine("shape.add", object=item["id"], shape="cylinder", size=6, type="negative")
+            scene = engine("scale", volume=scene["volume"], by=[1, 1, 10])
+            volume = [v for v in scene["objects"][0]["volumes"] if v["type"] == "negative"][-1]["id"]
+            engine("move", volume=volume, delta=[x, 0, 0])
+        engine("fuse", object=item["id"])
+        self.look()
+        rim = self.touch(121, 125, 30, dy=2)
+        self.assertEqual(rim["kind"], "circle")
+        about = self.one(rim)
+        self.assertAlmostEqual(about["diameter"], 6, places=2)
+        self.assertLess(math.dist(about["center"], (121, 128, 30)), 0.02)
+        other = self.touch(136, 125, 30)
+        between = engine("measure", touches=[rim, other])
+        self.assertAlmostEqual(between["distance"], 15, places=2)
+        self.assertAlmostEqual(between["axes"], 15, places=2)
+        picture("measure-holes")
+
+    def test_a_round_wall(self):
+        engine("shape.add", shape="cylinder", size=20)
+        self.look()
+        wall = self.touch(128, 118, 8)
+        self.assertEqual(wall["kind"], "wall")
+        about = self.one(wall)
+        self.assertAlmostEqual(about["diameter"], 20, places=2)
+        self.assertLess(math.dist(about["center"][:2], (128, 128)), 0.01)
+        picture("measure-wall")
+        # Stretched, it is no longer round: nothing pretends it is.
+        scene = engine("scene")["objects"][0]["instances"][0]["id"]
+        engine("scale", instances=[scene], by=[2, 1, 1])
+        self.look()
+        self.assertEqual(self.touch(128, 118, 8)["kind"], "point")
+
+    def test_a_ball(self):
+        engine("shape.add", shape="sphere", size=20)
+        self.look()
+        ball = self.touch(128, 118, 10)
+        self.assertEqual(ball["kind"], "ball")
+        about = self.one(ball)
+        self.assertAlmostEqual(about["diameter"], 20, places=3)
+        self.assertLess(math.dist(about["center"], (128, 128, 10)), 0.001)
+        picture("measure-ball")
+
+    def test_what_moves(self):
+        """The marks follow the object, and a wanted size comes from a scale."""
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]["instances"][0]["id"]
+        self.look()
+        edge = self.touch(128, 113, 30)
+        engine("measure", touches=[edge])
+        engine("rotate", instances=[item], axis=[0, 0, 1], angle=30)
+        engine("scale", instances=[item], by=[0.5, 0.5, 0.5])
+        self.assertAlmostEqual(self.one(edge)["length"], 15, places=3)
+        picture("measure-moved")
+        engine("delete", instances=[item])
+        self.assertEqual(engine("measure", touches=[edge])["features"], [])
+
+    def test_very_point(self):
+        engine("shape.add", shape="torus", size=20)
+        self.look()
+        self.assertEqual(self.touch(128, 116, 3)["kind"], "point")
+        engine("clear")
+        engine("model.add", path=str(CUBE))
+        self.look()
+        free = self.touch(143, 113, 30, dx=-9, dy=4, free=True)
+        self.assertEqual(free["kind"], "point")
+        self.assertGreater(math.dist(self.one(free)["point"], (143, 113, 30)), 0.05)
+        self.assertIsNone(engine("measure.touch", x=5, y=5))
+
+
 class Order(unittest.TestCase):
     def setUp(self):
         reset()

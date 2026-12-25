@@ -538,10 +538,17 @@ Frame View::build_frame()
         Frame::Item item;
         item.key     = mark.mesh;
         item.mesh    = mark.mesh.get();
-        item.model   = mark.world.matrix().cast<float>();
         item.color   = mark.color;
         item.flipped = mark.world.linear().determinant() < 0.;
-        (mark.color.a() < 1.f ? frame.transparent : frame.opaque).push_back(std::move(item));
+        Transform3d world = mark.world;
+        const bool  over  = !mark.pixels.isZero();
+        if (over) {
+            const double pixel = frame.camera.mm_per_pixel_at(world.translation());
+            for (int axis = 0; axis < 3; ++axis)
+                if (mark.pixels[axis] > 0.) world.matrix().col(axis) *= mark.pixels[axis] * pixel;
+        }
+        item.model = world.matrix().cast<float>();
+        (over ? frame.over : mark.color.a() < 1.f ? frame.transparent : frame.opaque).push_back(std::move(item));
     }
     if (m_tower_visible) {
         Frame::Item tower;

@@ -131,6 +131,7 @@ private:
     void                          register_cut();
     void                          register_ranges();
     void                          register_ears();
+    void                          register_measure();
     void                          register_paint();
     void                          register_slicing();
     void                          register_advisor();
@@ -280,6 +281,13 @@ private:
     std::optional<std::vector<BrimPoint>> touch_ears(const json &args);
     json                                  show_ears(const json &args);
     void                                  forget_lost_ears(ModelObject &object);
+
+    // ---- measuring (measure.cpp)
+    struct Solid;
+    std::shared_ptr<const Solid>              solid_of(const ModelInstance &instance, const ModelVolume &volume);
+    json                                      touch_measure(const json &args);
+    json                                      measure(const json &args);
+    std::vector<std::shared_ptr<const Solid>> m_solids; // the last ones used
 
     // What a tool shows over the plate: drawn again whenever the plate changes, until it cannot be.
     void                  set_overlay(std::function<void()> draw);

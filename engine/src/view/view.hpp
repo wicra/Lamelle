@@ -111,6 +111,7 @@ public:
         std::shared_ptr<const indexed_triangle_set> mesh;
         Transform3d                                 world = Transform3d::Identity();
         ColorRGBA                                   color;
+        Vec3d                                       pixels = Vec3d::Zero(); // along these axes of its own, of the screen rather than mm. Then nothing hides it.
     };
     void set_marks(std::vector<Mark> marks, size_t hidden = 0);
     // Points out what of an object is between two heights. 0: nothing.

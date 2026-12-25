@@ -31,7 +31,8 @@ struct Frame
         bool                        selected = false, outside = false, overhangs = false, flipped = false;
         Vec2f                       band = Vec2f::Zero(); // heights to point out, when the second is above the first
     };
-    std::vector<Item>          opaque, transparent, shadows; // the last ones: what is around the part worked on
+    std::vector<Item>          opaque, transparent;
+    std::vector<Item>          shadows, over; // what is around the part worked on; what nothing hides
     std::vector<BoundingBoxf3> selection_boxes;
     Camera                     camera;
     bool                       dark = true, bed = true, gcode = false, thumbnail = false;

@@ -323,7 +323,7 @@ void Renderer::release(Gpu &gpu)
 void Renderer::free_unused_meshes(const Frame &frame)
 {
     std::set<const void *> used;
-    for (const auto *list : {&frame.opaque, &frame.transparent, &frame.shadows})
+    for (const auto *list : {&frame.opaque, &frame.transparent, &frame.shadows, &frame.over})
         for (const Frame::Item &item : *list) used.insert(item.mesh);
     for (auto it = m_meshes.begin(); it != m_meshes.end();)
         if (used.count(it->first) == 0) {
@@ -582,6 +582,10 @@ void Renderer::draw(const Frame &frame, int width, int height)
         glDepthFunc(GL_LESS);
     }
     glDisable(GL_BLEND);
+    if (!frame.over.empty()) {
+        glClear(GL_DEPTH_BUFFER_BIT);
+        draw_items(frame.over, frame, view, projection);
+    }
 }
 
 void Renderer::draw_window(const Frame &frame)

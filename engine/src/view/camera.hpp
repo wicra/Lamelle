@@ -59,6 +59,7 @@ struct Camera
     double aspect() const { return double(width) / std::max(1, height); }
     // Narrow (portrait) screens keep the same horizontal opening as square ones.
     double tan_half() const { return std::tan(rad(fov) / 2.) * std::max(1., 1. / aspect()); }
+    double mm_per_pixel_at(const Vec3d &p) const { return 2. * std::max(1., (p - eye()).dot(forward())) * tan_half() / std::max(1, height); }
     double mm_per_pixel() const { return 2. * distance * tan_half() / std::max(1, height); }
 
     void ray(double x, double y, Vec3d &origin, Vec3d &direction) const
