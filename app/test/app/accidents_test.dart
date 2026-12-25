@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -80,6 +81,87 @@ void main() {
     expect(find.byType(SnackBar), findsOneWidget);
     await phone.shoot('81-not-a-model');
     expect(phone.studio.stage, Stage.prepare);
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('a large drawing tells where it is, and can be stopped', (tester) async {
+    // Many solids in one file.
+    final [head, rest] = File('test/fixtures/peg.step').readAsStringSync().split('DATA;\n');
+    final [body, tail] = rest.split('ENDSEC;');
+    final number = RegExp(r'#(\d+)'), drawing = data('Dessin.step'), text = StringBuffer('${head}DATA;\n');
+    for (var copy = 0; copy < 220; copy++) {
+      text.write(body.replaceAllMapped(number, (m) => '#${int.parse(m[1]!) + copy * 1000}'));
+    }
+    drawing.writeAsStringSync('${text}ENDSEC;$tail');
+
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    phone.device.picked = [(path: drawing.path, name: 'Dessin.step')];
+    await tester.tap(find.text('Ouvrir un fichier'));
+    await phone.until(() => find.textContaining('Lecture de la pièce').evaluate().isNotEmpty);
+    await phone.until(() => studio.percent > 0);
+    await phone.shoot('120-reading');
+    await tester.tap(find.text('Annuler'));
+    await phone.idle();
+    expect(studio.scene.isEmpty, true);
+    expect(studio.reading, null);
+    expect(find.byType(SnackBar), findsNothing, reason: 'the user knows, having asked for it');
+
+    phone.device.picked = [(path: drawing.path, name: 'Dessin.step')];
+    await phone.tap('Ouvrir un fichier');
+    await phone.idle();
+    expect(studio.scene.objects.single.name, 'Dessin');
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('tells that it stopped by itself, once, with a report that names nothing', (tester) async {
+    Map<String, Object?> stop(int minute, int reason, {bool seen = true}) => {
+      'at': DateTime(2026, 12, 25, 10, minute).millisecondsSinceEpoch,
+      'reason': reason,
+      'seen': seen,
+      'memory': 900,
+      'text': 'Input dispatching timed out',
+      'trace': 'main: waiting',
+    };
+    // The phone tells the last one first. That one is only the user who left the app.
+    final phone = await Phone.ready(tester, folder, stops: [stop(30, 10), stop(20, 6), stop(10, 3, seen: false)]);
+    await phone.until(() => find.textContaining('L’app ne répondait plus la dernière fois').evaluate().isNotEmpty);
+    await phone.shoot('121-stopped');
+    await phone.add('Cube');
+    expect(await phone.studio.troubles.look(), null, reason: 'said once');
+    phone.studio.projectName = 'Cadeau secret';
+    await phone.studio.troubles.share();
+    final (name, bytes) = phone.device.shared.last;
+    final report = utf8.decode(bytes);
+    expect(name, 'rapport-lamelle.txt');
+    for (final part in ['Téléphone :', 'Dessin :', 'Mémoire :', 'L’app ne répondait plus, 900 Mo', 'main: waiting']) {
+      expect(report, contains(part));
+    }
+    for (final private in ['secret', 'Cube', folder.path]) {
+      expect(report, isNot(contains(private)));
+    }
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('gives memory back when the phone needs it, and loses nothing', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await phone.add('Cube');
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
+    await phone.tap('Découper');
+    final made = studio.result!;
+    tester.binding.handleMemoryPressure();
+    await phone.wait(300);
+    await phone.idle();
+    expect(studio.result, same(made));
+    await phone.tap(find.byTooltip('Enregistrer le G-code'));
+    expect(phone.device.shared.last.$2.length, made.bytes);
+    await phone.tap('Plateau');
+    await studio.addShape('sphere', 'Boule');
+    await studio.select({});
+    await phone.wait();
+    await phone.tap('Découper');
+    expect(studio.result!.grams, greaterThan(made.grams));
     await phone.stop();
   }, skip: noEngine != false);
 }

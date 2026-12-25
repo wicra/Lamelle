@@ -78,6 +78,7 @@ inside() { timeout -k 20 600 python3 -u integration_test/inside.py phone/test.ap
 release() { timeout -k 20 900 python3 -u integration_test/release.py phone/release.apk; }
 update() { timeout -k 20 600 python3 -u integration_test/update.py phone/release.apk; }
 release_then_update() { release && update; }
+heavy() { timeout -k 20 900 python3 -u integration_test/heavy.py phone/release.apk; }
 
 prepare
 drawing
@@ -90,7 +91,7 @@ drawing
 ) &
 shots=$!
 # None may wait for ever: the pictures and the log say more than a job that was cut.
-try inside && try release_then_update
+try inside && try release_then_update && try heavy
 status=$?
 sleep 4 # one more picture
 kill $shots $log 2>/dev/null

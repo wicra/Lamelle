@@ -90,7 +90,13 @@ class Phone {
   static final _screen = GlobalKey();
 
   /// Starts with the printer already chosen.
-  static Future<Phone> ready(WidgetTester tester, Directory folder, {Size size = const Size(400, 860), Map<String, Object?> prefs = const {}}) async {
+  static Future<Phone> ready(
+    WidgetTester tester,
+    Directory folder, {
+    Size size = const Size(400, 860),
+    Map<String, Object?> prefs = const {},
+    List<Map<String, Object?>> stops = const [],
+  }) async {
     final data = Directory('${folder.path}/data')..createSync(recursive: true);
     File('${data.path}/app.json').writeAsStringSync(
       jsonEncode({
@@ -98,10 +104,16 @@ class Phone {
         ...prefs,
       }),
     );
-    return start(tester, folder, size: size);
+    return start(tester, folder, size: size, stops: stops);
   }
 
-  static Future<Phone> start(WidgetTester tester, Directory folder, {Size size = const Size(400, 860), PickedFile? given}) async {
+  static Future<Phone> start(
+    WidgetTester tester,
+    Directory folder, {
+    Size size = const Size(400, 860),
+    PickedFile? given,
+    List<Map<String, Object?>> stops = const [],
+  }) async {
     await _loadFonts();
     await tester.binding.setSurfaceSize(size);
     tester.view
@@ -110,6 +122,7 @@ class Phone {
     addTearDown(tester.view.reset);
     final phone = Phone(tester, TestDevice(folder.path));
     if (given != null) phone.device.given.add(given);
+    phone.device.stops = stops;
     await tester.pumpWidget(
       RepaintBoundary(
         key: _screen,
@@ -159,14 +172,24 @@ class Phone {
   Future<void> idle() => until(() => !studio.busy && !studio.slicing && !studio.cut.busy, seconds: 60);
 
   Future<void> tap(Object target) async {
-    var finder = switch (target) {
-      final String text => find.text(text).hitTestable(),
-      final IconData icon => find.byIcon(icon).hitTestable(),
-      final Finder finder => finder,
-      _ => throw ArgumentError(target),
-    };
-    // The text of a chip does not take the touch itself.
-    if (target is String && finder.evaluate().isEmpty) finder = find.widgetWithText(RawChip, target).hitTestable();
+    Finder search() {
+      final finder = switch (target) {
+        final String text => find.text(text).hitTestable(),
+        final IconData icon => find.byIcon(icon).hitTestable(),
+        final Finder finder => finder,
+        _ => throw ArgumentError(target),
+      };
+      // The text of a chip does not take the touch itself.
+      return target is String && finder.evaluate().isEmpty ? find.widgetWithText(RawChip, target).hitTestable() : finder;
+    }
+
+    // It may still be coming, on a slow machine.
+    final end = DateTime.now().add(const Duration(seconds: 4));
+    var finder = search();
+    while (finder.evaluate().isEmpty && DateTime.now().isBefore(end)) {
+      await wait(50);
+      finder = search();
+    }
     if (finder.evaluate().isEmpty) {
       await shoot('failure');
       fail('Not on screen: $target');

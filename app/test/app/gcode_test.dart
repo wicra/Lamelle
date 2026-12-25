@@ -166,7 +166,7 @@ void main() {
     }
     phone = await Phone.start(tester, folder);
     expect(phone.studio.scene.isBlank, isTrue);
-    expect(find.textContaining('n’a pas pu être rouvert'), findsOneWidget);
+    await phone.until(() => find.textContaining('n’a pas pu être rouvert').evaluate().isNotEmpty);
     await phone.stop();
   }, skip: noEngine != false);
 

@@ -56,6 +56,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
   /// The view keeps the plate in the middle of what the panels leave free.
   void _panelSized(Size size) {
     _panelSize = size;
+    _resizedAt = DateTime.now();
     _fit();
   }
 
@@ -95,6 +96,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     return mounted && (await confirm(context, text, title: 'Remplacer vos profils ?', yes: 'Remplacer', no: 'Garder les miens') ?? false);
   }
 
+  /// What there is to say often comes with another panel: it is told above the new one.
+  Future<void> _settled() async {
+    const pause = Duration(milliseconds: 60);
+    do {
+      await Future<void>.delayed(pause);
+    } while (mounted && DateTime.now().difference(_resizedAt) < pause);
+  }
+
+  DateTime _resizedAt = DateTime(0);
   Size _panelSize = Size.zero;
   Timer? _sized;
   Tool _fitted = Tool.none;
@@ -152,7 +162,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
         if (mounted) openSheet<void>(context, const LinkOffer());
       });
     }
-    _notices = _studio.notices.listen((notice) {
+    _notices = _studio.notices.listen((notice) async {
+      await _settled();
       if (!mounted) return;
       final screen = MediaQuery.sizeOf(context), low = isLowScreen(context);
       final side = math.max(16.0, (screen.width - 560) / 2);

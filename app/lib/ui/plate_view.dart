@@ -113,13 +113,9 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     _fingers[event.pointer] = event.localPosition;
     if (_fingers.length == 1) {
       _start = _last = event.localPosition;
-      if (_editable && studio.handles.take(_start.dx * _scale, _start.dy * _scale)) {
-        _action = _Action.handle;
-        FocusManager.instance.primaryFocus?.unfocus();
-        unawaited(HapticFeedback.selectionClick());
-        return;
-      }
       _action = _Action.waiting;
+      // Another object may be behind a handle: which one the finger wants is known when it moves, or does not.
+      if (_editable && studio.handles.take(_start.dx * _scale, _start.dy * _scale)) unawaited(HapticFeedback.selectionClick());
       _hit = _editable ? view.pick(_start.dx * _scale, _start.dy * _scale) : null;
       _hold?.cancel();
       _hold = Timer(const Duration(milliseconds: 450), _held);
@@ -152,7 +148,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     }
     final at = event.localPosition;
     if (_action == _Action.waiting) {
-      if ((at - _start).distance < (event.kind == PointerDeviceKind.mouse ? 3 : 9)) return;
+      if ((at - _start).distance < (event.kind == PointerDeviceKind.mouse || studio.handles.held.value != null ? 3 : 9)) return;
       _hold?.cancel();
       _begin();
     }
@@ -181,7 +177,10 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
   void _begin() {
     final x = _start.dx * _scale, y = _start.dy * _scale;
     final hit = _hit;
-    if (studio.painting != null) {
+    if (studio.handles.held.value != null) {
+      _action = _Action.handle;
+      FocusManager.instance.primaryFocus?.unfocus();
+    } else if (studio.painting != null) {
       _action = hit != null && view.paint(0, x, y) ? _Action.paint : _Action.orbit;
     } else if (hit != null && _onSurface(hit) && studio.emboss.hold(hit, x, y)) {
       _action = _Action.slide;
@@ -207,7 +206,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       _tapped(event.localPosition);
       _action = _Action.done;
     }
-    if (_action == _Action.handle && event is PointerCancelEvent) studio.handles.cancel();
+    if (event is PointerCancelEvent) studio.handles.cancel();
     if (_fingers.isEmpty) {
       _finish();
       _action = _Action.done;
@@ -229,6 +228,10 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
   }
 
   void _tapped(Offset at) {
+    if (studio.handles.held.value != null) {
+      studio.handles.cancel();
+      if (_hit == null || _inHand(_hit!)) return; // only touched
+    }
     final now = DateTime.now();
     final twice = now.difference(_lastTap) < const Duration(milliseconds: 300) && (at - _lastTapAt).distance < 30;
     _lastTap = twice ? DateTime(0) : now;
@@ -285,6 +288,10 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
   void _held() {
     final hit = _hit;
     if (_action != _Action.waiting || hit == null || studio.painting != null || studio.tool.one || studio.part != null) return;
+    if (studio.handles.held.value != null) {
+      if (_inHand(hit)) return;
+      studio.handles.cancel();
+    }
     _action = _Action.done;
     unawaited(HapticFeedback.mediumImpact());
     final next = {...studio.selection};
