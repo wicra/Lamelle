@@ -19,6 +19,11 @@ TOWERS = {
     "pressure": "pressure_advance/tower_with_seam.drc",
     "retraction": "retraction/retraction_tower.drc",
     "volumetric": "volumetric_speed/SpeedTestStructure.drc",
+    "line": "pressure_advance/pressure_advance_test.drc",
+    "vfa": "vfa/vfa.drc",
+    "ringing": "input_shaping/ringing_tower.drc",
+    "fast": "input_shaping/fast_tower_test.drc",
+    "corners": "cornering/SCV-V2.drc",
 }
 PLATES = {"flow": "filament_flow/Orca-LinearFlow.3mf", "flow-fine": "filament_flow/Orca-LinearFlow_fine.3mf"}
 

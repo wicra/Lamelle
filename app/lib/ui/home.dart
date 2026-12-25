@@ -44,7 +44,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with WidgetsBindingObserver implements FileQuestions {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver implements Questions {
   late final Studio _studio = context.readStudio;
   late final _preview = PreviewModel(_studio);
   late final StreamSubscription<Notice> _notices;
@@ -94,6 +94,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
         : 'Vous avez déjà ${names.length} de ces profils : ${names.map((n) => '« $n »').join(', ')}. Les remplacer par ceux du fichier ?';
     return mounted && (await confirm(context, text, title: 'Remplacer vos profils ?', yes: 'Remplacer', no: 'Garder les miens') ?? false);
   }
+
+  @override
+  Future<bool> mixTemperatures() async =>
+      mounted &&
+      (await confirm(
+            context,
+            'Ces matières ne s’impriment pas à la même température. La buse peut se boucher ou s’abîmer, et les couches mal tenir entre elles.',
+            title: 'Les imprimer ensemble ?',
+            yes: 'Imprimer quand même',
+            no: 'Annuler',
+          ) ??
+          false);
 
   /// What there is to say often comes with another panel: it is told above the new one.
   Future<void> _settled() async {
@@ -483,7 +495,7 @@ class _Menu extends StatelessWidget {
         const PopupMenuDivider(),
         item('printers', Icons.print_outlined, 'Mes imprimantes'),
         item('profiles', Icons.bookmarks_outlined, 'Mes profils'),
-        item('calibration', Icons.straighten, 'Calibrer un filament'),
+        item('calibration', Icons.straighten, 'Calibrer'),
         item('theme', Icons.contrast, 'Apparence'),
         item('about', Icons.info_outline, 'À propos'),
       ],

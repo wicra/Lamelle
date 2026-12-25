@@ -172,12 +172,18 @@ void Engine::Run::apply(const Model &plate, const DynamicPrintConfig &config)
 {
     Model model = plate;
     complete_ranges(model, config);
+    engine.draw_pattern(model, config);
     // Print::apply() decides on the prime tower from the filaments it found the time before. The desktop applies again at
     // each change of the plate, so it always ends up right.
     for (int i = 0; i < 3 && print.apply(model, config) != PrintBase::APPLY_STATUS_UNCHANGED; ++i) {}
     if (print.empty()) throw UserError(tr("No object can be printed. It may be too small"));
     StringObjectException       caution;
     const StringObjectException problem = print.validate(&caution);
+    if (problem.type == STRING_EXCEPT_FILAMENTS_DIFFERENT_TEMP && print.need_check_multi_filaments_compatibility()) {
+        // The desktop names one of its preferences here. The app asks instead, unless the profiles themselves are wrong.
+        print.set_check_multi_filaments_compatibility(false);
+        if (print.validate(&caution).type != STRING_EXCEPT_FILAMENTS_DIFFERENT_TEMP) throw UserError("mixed-temperatures");
+    }
     if (!problem.string.empty()) throw UserError(message_of(problem));
     if (!caution.string.empty()) {
         std::lock_guard<std::mutex> guard(mutex);
@@ -340,7 +346,7 @@ json Engine::slice()
     Model::setExtruderParams(config, int(m_presets->filament_presets.size()));
     Model::setPrintSpeedTable(config, m_print->config());
     m_print->is_BBL_printer() = m_presets->is_bbl_vendor();
-    m_print->set_check_multi_filaments_compatibility(true);
+    m_print->set_check_multi_filaments_compatibility(!m_mixed);
     m_print->set_calib_params(calibration_params(config));
     run.apply(m_model, config);
     const std::string name      = (first == nullptr ? m_model.objects.front() : first)->name + PLATE_MARK;
@@ -401,7 +407,11 @@ json Engine::slice()
 void Engine::register_slicing()
 {
     // Of the plate shown. Answers at once when nothing changed since the last time.
-    m_methods["slice"]      = [this](const json &) { return slice(); };
+    // mixed: filaments made for other temperatures may be printed together, until told otherwise.
+    m_methods["slice"]      = [this](const json &a) {
+        m_mixed = a.value("mixed", m_mixed);
+        return slice();
+    };
     m_methods["result"]     = [this](const json &) { return result_state(m_plate); };
     m_methods["gcode.save"] = [this](const json &a) {
         fs::copy_file(result_shown()->gcode_path, a.at("path").get<std::string>(), fs::copy_option::overwrite_if_exists);

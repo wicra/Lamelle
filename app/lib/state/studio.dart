@@ -138,6 +138,8 @@ class Studio extends ChangeNotifier {
     'gcode-empty': 'Ce fichier n’imprime rien : aucun de ses déplacements ne dépose de matière.',
     'gcode-binary': 'Ce G-code est au format binaire de Prusa, que les imprimantes Elegoo ne lisent pas. Exportez-le en texte (.gcode).',
     'gcode-unreadable': 'Ce fichier n’a pas pu être lu.',
+    'too-many-lines': 'Il y aurait trop de lignes pour ce plateau : augmentez le pas.',
+    'mixed-temperatures': 'Ces matières ne s’impriment pas à la même température.',
     'only-gcode': 'Il n’y a pas d’objet à enregistrer : un G-code ne fait pas partie d’un projet.',
   };
 
@@ -726,19 +728,30 @@ class Studio extends ChangeNotifier {
     return true;
   }
 
-  /// Gives the filament what its test showed.
-  Future<bool> applyCalibration(Calibration made, double value) async {
+  /// Gives the filament, or the printer, what its test showed.
+  Future<bool> applyCalibration(Calibration made, List<double> values) async {
     final slot = made.slot.clamp(0, presets.filaments.length - 1);
     final done = await run(() async {
-      final reply = await engine.call('config.set', {'type': 'filament', 'slot': slot, 'values': made.settings(value)}) as Json;
-      for (final message in reply['messages'] as List? ?? const []) {
-        notify(message as String);
+      final limits = made.test.ofPrinter ? ConfigValues(await engine.call('config', {'type': 'printer'}) as Json) : null;
+      for (final MapEntry(key: type, value: settings) in made.settings(values).entries) {
+        // A limit of the printer is only raised.
+        settings.removeWhere((key, value) => key.startsWith('machine_max_') && (double.tryParse(limits!.text(key)) ?? 0) >= (value as num));
+        if (settings.isEmpty) continue;
+        final reply = await engine.call('config.set', {'type': type, if (type == 'filament') 'slot': slot, 'values': settings}) as Json;
+        for (final message in reply['messages'] as List? ?? const []) {
+          notify(message as String);
+        }
+        if (reply['question'] != null) return false;
       }
-      return reply['question'] == null;
+      return true;
     });
     if (done != true) return false;
     await refreshPresets();
-    notify('${presets.filaments[slot].label} est réglé. Enregistrez ce profil dans ses réglages pour le garder à part.');
+    notify(switch (made.test) {
+      Test.cornering => 'Les angles sont réglés. Enregistrez le profil d’impression pour garder ce réglage.',
+      Test(ofPrinter: true) => 'L’imprimante est réglée. Enregistrez son profil pour garder ce réglage.',
+      _ => '${presets.filaments[slot].label} est réglé. Enregistrez ce profil dans ses réglages pour le garder à part.',
+    });
     return true;
   }
 
@@ -1000,13 +1013,20 @@ class Studio extends ChangeNotifier {
     if (failed.isNotEmpty) notify(failed.join('\n'), error: true);
   }
 
+  /// The filaments the user agreed to print together although their temperatures differ.
+  String? _mixed;
+
   Future<void> _slice() async {
+    final together = [for (final filament in presets.filaments) filament.preset].join('\n');
     try {
-      result = SliceResult(await engine.call('slice') as Json);
-    } on EngineException {
+      result = SliceResult(await engine.call('slice', {'mixed': _mixed == together}) as Json);
+    } on EngineException catch (e) {
       // It may have dropped the previous one before giving up.
       await _followResult();
-      rethrow;
+      if (e.message != 'mixed-temperatures') rethrow;
+      if (!await ask(() async => await intake.questions?.mixTemperatures() ?? false)) throw const EngineException('', canceled: true);
+      _mixed = together;
+      return await _slice();
     } finally {
       await adoptScene(await engine.call('scene') as Json, changed: false);
     }

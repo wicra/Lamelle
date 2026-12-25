@@ -1,5 +1,14 @@
 # Nouveautés
 
+## À venir
+
+**Toutes les calibrations du PC**
+- L'imprimante a ses propres tests : fréquence et amortissement des vibrations, vitesse dans les angles, vitesses qui laissent de fines rides.
+- L'avance de pression se règle aussi avec des lignes ou des chevrons, imprimés en quelques minutes, leur valeur écrite à côté.
+
+**Mélanger des matières**
+- Des filaments faits pour des températures différentes, comme le PLA et le PETG, s'impriment ensemble si vous le voulez : l'app prévient du risque et demande.
+
 ## 0.11.0
 
 **Ne fige plus le téléphone**

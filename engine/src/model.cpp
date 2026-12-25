@@ -999,7 +999,8 @@ void Engine::register_model()
         return result;
     };
     // Puts a test print on a plate of its own, see calibration.cpp.
-    m_methods["calibration.start"] = edit("Calibration", [this](const json &a) { start_calibration(a); });
+    m_methods["calibration.start"]   = edit("Calibration", [this](const json &a) { start_calibration(a); });
+    m_methods["calibration.choices"] = [this](const json &) { return calibration_choices(); };
     m_methods["delete"] = edit("Delete", [this](const json &a) {
         if (a.contains("volume")) {
             ModelVolume *volume = volume_by_id(a["volume"].get<size_t>());

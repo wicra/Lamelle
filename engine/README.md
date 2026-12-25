@@ -45,7 +45,7 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/paint.cpp` | Painting supports, seam, colours and fuzzy skin with the finger. |
 | `src/emboss.cpp`, `fonts/` | Texts and drawings on an object, raised, carved or level: outlines, projection on the surface, place under the finger. |
 | `src/gcode_file.cpp` | A G-code made elsewhere, on a plate of its own: who made it and for what, its layers, its time. It translates the comments of the other slicers for the reader of the desktop. |
-| `src/calibration.cpp` | Test prints that tune a filament. |
+| `src/calibration.cpp` | Test prints that tune a filament or the printer. |
 | `src/tower.cpp` | Size and place of the prime tower before slicing. |
 | `src/slicing.cpp`, `src/preview.cpp` | Slicing, statistics, thumbnails, layer preview. |
 | `src/advisor.cpp` | The best way to print an object: measures its postures, then slices plans apart from the plate. |

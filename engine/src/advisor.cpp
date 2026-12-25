@@ -660,7 +660,7 @@ json Engine::try_plan(const json &plan)
     Model::setExtruderParams(config, int(m_presets->filament_presets.size()));
     Model::setPrintSpeedTable(config, print.config());
     print.is_BBL_printer() = m_presets->is_bbl_vendor();
-    print.set_check_multi_filaments_compatibility(true);
+    print.set_check_multi_filaments_compatibility(!m_mixed);
     print.set_calib_params(test);
     auto set_supports = [&](bool on) {
         for (ModelObject *object : model.objects)

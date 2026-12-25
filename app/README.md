@@ -14,7 +14,8 @@ Independent application, not affiliated with ELEGOO. AGPL-3.0.
   Turned, moved and sized by finger, with handles that stop by themselves where a face lies flat.
 - Raised or carved text, parts and modifiers, painted supports, seam, colours and rough surface, brim ears, variable layers.
 - Every setting of the desktop with search, for the plate, one object, or between two heights of it. User profiles, shared with the desktop.
-- Up to 16 filaments, purge volumes, test prints to calibrate one (temperature, flow, pressure advance, retraction, maximum flow).
+- Up to 16 filaments, purge volumes, test prints to calibrate one (temperature, flow, pressure advance, retraction, maximum flow)
+  or the printer (vibrations, corners, speeds that leave ripples).
 - Layer preview with G-code; pause, filament change or G-code at a layer. 3MF projects, G-code export.
 - Sending and following a print on the local network (Centauri 2, Centauri Carbon 2, Klipper/Moonraker) or from anywhere through Home
   Assistant; choice of the tray of each filament, camera, light and speed of the printer. On a Centauri 2 also its heat, fans, moves,

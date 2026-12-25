@@ -385,6 +385,7 @@ private:
     double apply_plan(const json &plan);
     json try_plan(const json &plan);
     int  m_trials = 0;
+    bool m_mixed  = false; // the user accepts filaments made for different temperatures in one print
 
     // ---- calibration prints (calibration.cpp)
     struct Calibration
@@ -400,6 +401,8 @@ private:
     const json  *calibration(const Model &model) const; // of the objects on a plate, or null
     const json  *calibration() const { return calibration(m_model); }
     Calib_Params calibration_params(const DynamicPrintConfig &config) const;
+    void         draw_pattern(Model &model, const DynamicPrintConfig &config) const;
+    json         calibration_choices() const; // what depends on the printer
 
     // ---- prime tower (tower.cpp)
     struct Tower

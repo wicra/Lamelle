@@ -128,6 +128,47 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
+  testWidgets('asks before it mixes filaments of different temperatures', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await phone.add('Cube');
+    await studio.addShape('cone', 'Cône');
+    await studio.select({});
+    await studio.setFilaments([studio.presets.filaments.first, studio.presets.filaments.first.copyWith(preset: 'Elegoo PETG @EC2')]);
+    await studio.edit('extruder', {
+      'objects': [studio.scene.objects.last.id],
+      'extruder': 2,
+    });
+    await phone.wait();
+    await tester.tap(find.text('Découper')); // which waits for an answer
+    await phone.until(() => find.text('Les imprimer ensemble ?').evaluate().isNotEmpty);
+    await phone.shoot('57-mixed');
+    await phone.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Annuler')));
+    await phone.idle();
+    expect((studio.stage, studio.result), (Stage.prepare, null));
+    expect(find.byType(SnackBar), findsNothing);
+
+    await tester.tap(find.text('Découper')); // which waits for an answer
+    await phone.until(() => find.text('Les imprimer ensemble ?').evaluate().isNotEmpty);
+    await phone.tap('Imprimer quand même');
+    await phone.until(() => studio.stage == Stage.preview && !studio.busy);
+    expect(studio.result!.filaments.map((f) => f.slot), [0, 1]);
+
+    // Once is enough.
+    final before = studio.result;
+    await phone.back();
+    await studio.selectAll();
+    await studio.edit('move', {
+      'delta': [5, 0, 0],
+    });
+    await studio.select({});
+    await phone.wait();
+    await phone.tap('Découper');
+    await phone.until(() => studio.stage == Stage.preview && !studio.busy);
+    expect(identical(studio.result, before), isFalse);
+    await phone.stop();
+  }, skip: noEngine != false);
+
   testWidgets('says why it cannot slice, and stops on demand', (tester) async {
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;

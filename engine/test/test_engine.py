@@ -1655,6 +1655,22 @@ class Slicing(unittest.TestCase):
         self.assertTrue(scene["objects"][0]["volumes"][0]["supportPainted"])
         self.assertGreater(engine("slice")["filaments"][0]["support"], 0.1)
 
+    def test_filaments_of_different_temperatures(self):
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#112233"}, {"preset": "Elegoo PETG @EC2", "color": "#FFEEDD"}])
+        engine("shape.add", shape="cube", size=10)
+        scene = engine("shape.add", shape="cube", size=10)
+        engine("slice")  # both in PLA
+        engine("extruder", objects=[scene["objects"][1]["id"]], extruder=2)
+        with self.assertRaises(EngineError) as refusal:
+            engine("slice")
+        self.assertEqual(str(refusal.exception), "mixed-temperatures")
+        result = engine("slice", mixed=True)
+        self.assertEqual([f["slot"] for f in result["filaments"]], [0, 1])
+        self.assertTrue(any("temperature" in w["text"] for w in result["warnings"]), result["warnings"])
+        engine("clear")
+        with self.assertRaises(EngineError):
+            engine("slice", mixed=False)
+
     def test_two_colors_by_finger(self):
         engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#E53935"}, {"preset": "Elegoo PLA @EC2", "color": "#FFFFFF"}])
         engine("model.add", path=str(CUBE))
@@ -4191,6 +4207,115 @@ class Calibration(unittest.TestCase):
         self.assertEqual(result["layers"], 10)
         self.assertPresetsUntouched()
 
+    def along(self, pattern, above=0.3):
+        """What a command says on each layer."""
+        seen = {}
+        for z, line in self.gcode():
+            if (found := re.search(pattern, line)) and z > above:
+                seen[z] = float(found[1])
+        return seen
+
+    def test_speed(self):
+        scene = self.start("vfa", start=40, end=200, step=20)
+        self.assertAlmostEqual(self.height(scene), 45, delta=0.01)
+        picture("calibration-vfa")
+        fastest, printing = {}, False
+        for z, line in self.gcode():
+            if line.startswith(";TYPE:"):
+                printing = line == ";TYPE:Outer wall"
+            if printing and 1 < z < 44.5 and (found := re.match(r"G1 F(\d+)$", line)):
+                fastest[z] = int(found[1]) / 60
+        self.assertGreater(len(fastest), 8)
+        for z, speed in fastest.items():
+            self.assertAlmostEqual(speed, 40 + 20 * math.floor(z / 5 + 1e-6), delta=20.1 if min(z % 5, 5 - z % 5) < 0.21 else 0.6)
+        self.assertEqual({round(v) for v in fastest.values()}, set(range(40, 201, 20)))
+        self.assertPresetsUntouched()
+
+    def test_frequency(self):
+        choices = engine("calibration.choices")
+        self.assertIn("MZV", choices["shapers"])
+        self.assertEqual(choices["corners"]["unit"], "mm/s")
+        scene = self.start("frequency", start=15, end=110, shaper="MZV")
+        self.assertAlmostEqual(self.height(scene), 60, delta=0.01)
+        picture("calibration-frequency")
+        seen = self.along(r"^SET_INPUT_SHAPER SHAPER_FREQ_X=([\d.]+) SHAPER_FREQ_Y=\1$", above=0.5)
+        self.assertGreater(len(seen), 200)
+        for z, value in seen.items():
+            self.assertAlmostEqual(value, 15 + 95 * z / 60, delta=0.7)
+        text = "\n".join(line for z, line in self.gcode())
+        for line in ("SET_INPUT_SHAPER SHAPER_TYPE=MZV", "SET_VELOCITY_LIMIT MINIMUM_CRUISE_RATIO=0", "SET_VELOCITY_LIMIT ACCEL=20000"):
+            self.assertIn(line, text)
+        self.assertPresetsUntouched()
+        # One range for each direction, on the smaller tower.
+        self.start("frequency", start=20, end=60, startY=30, endY=90, model="fast", shaper="EI")
+        along_x, along_y = self.along(r"SHAPER_FREQ_X=([\d.]+)$", 30), self.along(r"SHAPER_FREQ_Y=([\d.]+)$", 30)
+        self.assertAlmostEqual(max(along_x.values()), 60, delta=0.3)
+        self.assertAlmostEqual(max(along_y.values()), 90, delta=0.3)
+
+    def test_damping(self):
+        self.start("damping", start=0, end=0.4, x=42, y=38, shaper="ZV")
+        seen = self.along(r"^SET_INPUT_SHAPER DAMPING_RATIO_X=([\d.]+) DAMPING_RATIO_Y=\1$", above=0.5)
+        self.assertGreater(len(seen), 200)
+        for z, value in seen.items():
+            self.assertAlmostEqual(value, 0.4 * z / 60, delta=0.004)
+        text = "\n".join(line for z, line in self.gcode())
+        self.assertIn("SET_INPUT_SHAPER SHAPER_TYPE=ZV SHAPER_FREQ_X=42.00", text)
+        self.assertIn("SET_INPUT_SHAPER SHAPER_TYPE=ZV SHAPER_FREQ_Y=38.00", text)
+
+    def test_cornering(self):
+        for model, height in (("ringing", 60), ("corners", 100)):
+            scene = self.start("cornering", start=1, end=15, model=model)
+            self.assertAlmostEqual(self.height(scene), height, delta=0.01)
+            picture(f"calibration-cornering-{model}")
+            seen = self.along(r"^SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=([\d.]+)", above=0.5)
+            self.assertGreater(len(seen), 150)
+            for z, value in seen.items():
+                self.assertAlmostEqual(value, 1 + 14 * z / height, delta=0.12)
+        self.assertPresetsUntouched()
+
+    def test_pressure_lines(self):
+        self.start("pressure", way="line", start=0, end=0.1, step=0.002)
+        values = [float(found[1]) for z, line in self.gcode() if (found := re.match(r"SET_PRESSURE_ADVANCE ADVANCE=([\d.]+)", line))]
+        for i in range(51):
+            self.assertIn(round(0.002 * i, 4), values)
+        engine("preview.show", on=True)
+        picture("calibration-lines")
+        engine("preview.show", on=False)
+        self.assertPresetsUntouched()
+
+    def test_pressure_pattern(self):
+        scene = self.start("pressure", way="pattern", start=0, end=0.08, step=0.005)
+        self.assertEqual(scene["layerCodes"], [])
+        lines = [line for z, line in self.gcode()]
+        values = [float(found[1]) for line in lines if (found := re.match(r"SET_PRESSURE_ADVANCE ADVANCE=([\d.]+)", line))]
+        for i in range(17):
+            # Once on each layer.
+            self.assertGreaterEqual(values.count(round(0.005 * i, 4)), 4)
+        self.assertEqual(sum(line.startswith("; start pressure advance pattern") for line in lines), 4)
+        engine("preview.show", on=True)
+        picture("calibration-pattern")
+        engine("preview.show", on=False)
+        self.assertPresetsUntouched()
+
+        def left():
+            points, inside = [], False
+            for z, line in self.gcode():
+                if "pressure advance pattern for layer" in line:
+                    inside = line.startswith("; start")
+                elif inside and (found := re.match(r"G1 X([\d.]+) Y[\d.]+ E", line)):
+                    points.append(float(found[1]))
+            return min(points), max(points)
+
+        # It goes where its block goes, but not off the plate.
+        before, instance = left(), scene["objects"][0]["instances"][0]["id"]
+        self.assertAlmostEqual(sum(before) / 2, 128, delta=8)
+        engine("move", instances=[instance], delta=[-15, 0, 0])
+        after = left()
+        self.assertAlmostEqual(after[0], before[0] - 15, delta=0.01)
+        engine("move", instances=[instance], delta=[115, 0, 0])
+        with self.assertRaises(EngineError):
+            engine("slice")
+
     def test_other_nozzles(self):
         for nozzle in ("0.2", "0.8"):
             engine("printer.select", preset=f"Elegoo Centauri 2 {nozzle} nozzle")
@@ -4222,6 +4347,16 @@ class Calibration(unittest.TestCase):
             dict(kind="pressure", start=0, end=1, step=0.002),
             dict(kind="retraction", start=1, end=0.5, step=0.1),
             dict(kind="volumetric", start=5, end=20, step=0.01),
+            dict(kind="vfa", start=5, end=200, step=10),
+            dict(kind="vfa", start=40, end=400, step=1),
+            dict(kind="frequency", start=100, end=20),
+            dict(kind="frequency", start=20, end=100, shaper="Jelly"),
+            dict(kind="frequency", start=20, end=100, model="corners"),
+            dict(kind="damping", start=0, end=0.4),
+            dict(kind="cornering", start=1, end=400),
+            dict(kind="pressure", start=0, end=0.1, step=0.002, way="guess"),
+            dict(kind="pressure", start=0, end=0.2, step=0.002, way="line"),
+            dict(kind="pressure", start=0, end=0.4, step=0.002, way="pattern"),
             dict(kind="other"),
         ):
             with self.assertRaises(EngineError, msg=str(arguments)):

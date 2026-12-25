@@ -15,11 +15,15 @@ final solidFile = RegExp(r'\.(step|stp)$', caseSensitive: false);
 final gcodeFile = RegExp(r'\.(gcode|gco|g|bgcode)$', caseSensitive: false);
 
 /// What only the user can tell about the files being opened. The home screen asks.
-abstract interface class FileQuestions {
+/// What only the user can answer.
+abstract interface class Questions {
   /// Its index in the file, or -1 for all of them. Null gives up.
   Future<int?> whichPlate(String file, List<FilePlate> plates);
   Future<List<ArchiveFile>?> whichModels(String file, List<ArchiveFile> models);
   Future<bool> replaceProfiles(List<String> names);
+
+  /// Whether to print together filaments that are not made for the same temperatures.
+  Future<bool> mixTemperatures();
 }
 
 /// Receives the files, whatever they are: models, profiles of the desktop, archives of both.
@@ -27,7 +31,7 @@ class Intake {
   Intake(this.studio);
 
   final Studio studio;
-  FileQuestions? questions;
+  Questions? questions;
 
   Future<void> _last = Future.value();
 
