@@ -112,6 +112,8 @@ public:
         ColorRGBA                                   color;
     };
     void set_marks(std::vector<Mark> marks, size_t hidden = 0);
+    // Points out what of an object is between two heights. 0: nothing.
+    void set_band(size_t object, double from, double to);
     void set_theme(bool dark);
     void set_paint(PaintKind kind, float overhang_angle_deg);
     // Live painting of one part: triangles per state, replacing the stored ones until the next scene.
@@ -204,7 +206,8 @@ private:
     std::set<size_t>                      m_selection;
     Vec3d                                 m_drag = Vec3d::Zero();
     std::vector<Mark>                     m_marks;
-    size_t                                m_hidden = 0;
+    size_t                                m_hidden = 0, m_band_object = 0;
+    Vec2f                                 m_band = Vec2f::Zero();
     BoundingBoxf3                         m_bed_box;
     bool                                  m_dark = true;
     PaintKind                             m_paint_kind = PaintKind::None;

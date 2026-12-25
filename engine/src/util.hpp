@@ -6,6 +6,9 @@ namespace sc {
 json                    option_value(const ConfigOption &option);
 void                    assign_option(DynamicPrintConfig &config, const std::string &key, const json &value, int index = -1);
 std::string             tr(const std::string &english);
+// presets.cpp
+bool                    of_part(const std::string &key);
+bool                    of_object(const std::string &key);
 // profiles.cpp
 std::string             checked_name(std::string name); // for a file
 // preview.cpp

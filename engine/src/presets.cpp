@@ -12,8 +12,6 @@
 #undef _L
 #include "i18n.hpp"
 #include "util.hpp"
-#include "libslic3r/Color.hpp"
-#include "libslic3r/FlushVolCalc.hpp"
 
 namespace fs = boost::filesystem;
 
@@ -175,7 +173,9 @@ json Engine::presets_state()
               {"size", {box.size().x(), box.size().y(), box.size().z()}},
               {"area", area}}},
             {"print", {{"preset", print.name}, {"label", print.alias.empty() ? print.name : print.alias},
-                       {"dirty", m_presets->prints.current_is_dirty()}}},
+                       {"dirty", m_presets->prints.current_is_dirty()},
+                       {"oneByOne", print.config.opt_enum<PrintSequence>("print_sequence") == PrintSequence::ByObject}, // in the order of the objects
+                       {"ordered", print.config.opt_enum<PrintOrder>("print_order") == PrintOrder::AsObjectList}}},     // each layer too
             {"filaments", filaments},
             {"plate", plate},
             {"plates", plates},
@@ -185,6 +185,10 @@ json Engine::presets_state()
 }
 
 // ---- Settings screens --------------------------------------------------------------------------
+
+// The settings that an object, or even a part of it, can have of its own. TabPrintObject and TabPrintPart in Tab.cpp.
+bool of_part(const std::string &key) { return PrintRegionConfig::defaults().option(key) != nullptr; }
+bool of_object(const std::string &key) { return of_part(key) || PrintObjectConfig::defaults().option(key) != nullptr; }
 
 json Engine::option_definitions(const std::string &type)
 {
@@ -203,6 +207,7 @@ json Engine::option_definitions(const std::string &type)
         if (def->gui_type == ConfigOptionDef::GUIType::color) item["color"] = true;
         if (def->min > -FLT_MAX) item["min"] = def->min;
         if (def->max < FLT_MAX) item["max"] = def->max;
+        if (type == "print" && of_object(key)) item["scope"] = of_part(key) ? "part" : "object";
         if (def->mode == comAdvanced) item["level"] = 1;
         else if (def->mode == comDevelop) item["level"] = 2;
         if (!def->enum_values.empty()) {
@@ -216,10 +221,12 @@ json Engine::option_definitions(const std::string &type)
     return list;
 }
 
-json Engine::config_state(const std::string &type)
+// target: of one object, part or height range, whose own values come first.
+json Engine::config_state(const std::string &type, const json &target)
 {
     PresetCollection &presets = collection(type);
     const Preset     &edited  = presets.get_edited_preset();
+    const bool        plate   = !target.contains("object") && !target.contains("volume");
     json              values  = json::object();
     for (const std::string &key : edited.config.keys()) values[key] = option_value(*edited.config.option(key));
 
@@ -236,12 +243,17 @@ json Engine::config_state(const std::string &type)
         GUI::Dialogs dialogs;
         GUI::current_dialogs()        = &dialogs;
         GUI::wxGetApp().preset_bundle = m_presets.get();
-        DynamicPrintConfig      config = edited.config; // the rules also adjust values: keep them out of a read
+        DynamicPrintConfig config = edited.config; // the rules also adjust values: keep them out of a read
+        if (!plate) {
+            const ModelObject *object = target.contains("volume") ? volume_by_id(target["volume"].get<size_t>())->get_object() : object_by_id(target["object"].get<size_t>());
+            config.apply_only(object->config.get(), config.keys(), true);
+            config.apply_only(config_target(target).get(), config.keys(), true);
+        }
         GUI::ConfigManipulation rules(
             nullptr, [&](const std::string &key, bool on, int) { if (!on) disabled.push_back(key); },
             [&](const std::string &key, bool on, int) { if (!on) hidden.push_back(key); }, nullptr);
         try {
-            rules.toggle_print_fff_options(&config, true);
+            rules.toggle_print_fff_options(&config, plate);
         } catch (const GUI::QuestionPending &) {}
         GUI::current_dialogs() = nullptr;
     }
@@ -287,8 +299,12 @@ json Engine::set_options(const json &args)
 
     json changed = json::array();
     for (const std::string &key : before.diff(config)) changed.push_back(key);
-    presets.get_edited_preset().config = config;
-    presets.update_dirty();
+    auto put = [&] {
+        presets.get_edited_preset().config = config;
+        presets.update_dirty();
+    };
+    if (type == "print") put();
+    else keep_flush(put);
     if (type == "printer") after_printer_change();
     return {{"messages", dialogs.messages}, {"changed", changed}};
 }
@@ -312,8 +328,14 @@ void Engine::after_printer_change()
 
 void Engine::select_printer(const std::string &name)
 {
+    if (m_presets->printers.find_preset(name) == nullptr) throw UserError("Unknown printer: " + name);
+    keep_flush([&] { change_printer(name); });
+    after_printer_change();
+}
+
+void Engine::change_printer(const std::string &name)
+{
     const Preset *preset = m_presets->printers.find_preset(name);
-    if (preset == nullptr) throw UserError("Unknown printer: " + name);
     const std::string previous_model = m_printer_chosen ? m_presets->printers.get_edited_preset().config.opt_string("printer_model") : "";
     if (preset->is_system) {
         // Also picks the printer's default print settings and filament.
@@ -336,7 +358,6 @@ void Engine::select_printer(const std::string &name)
     if (printer.config.opt_string("printer_model") != previous_model || !printer.config.opt_bool("support_multi_bed_types"))
         m_presets->project_config.set_key_value("curr_bed_type", new ConfigOptionEnum<BedType>(printer.get_default_bed_type(m_presets.get())));
     m_printer_chosen = true;
-    after_printer_change();
 }
 
 // slots: [{preset, color}]
@@ -347,6 +368,11 @@ void Engine::set_filaments(const json &slots)
         const std::string name = slot.at("preset");
         if (m_presets->filaments.find_preset(name, false) == nullptr) throw UserError("Unknown filament: " + name);
     }
+    keep_flush([&] { change_filaments(slots); });
+}
+
+void Engine::change_filaments(const json &slots)
+{
     m_presets->set_num_filaments(unsigned(slots.size()));
     auto &colors = m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values;
     auto &multi  = m_presets->project_config.option<ConfigOptionStrings>("filament_multi_colour")->values;
@@ -361,103 +387,6 @@ void Engine::set_filaments(const json &slots)
         m_presets->filaments.select_preset_by_name(m_presets->filament_presets[0], false);
     m_presets->update_compatible(PresetSelectCompatibleType::Never);
     m_presets->update_multi_material_filament_presets();
-    update_flush_volumes();
-}
-
-// From Plater.cpp: what the nozzle keeps at least, less what is pulled back before cutting.
-static std::vector<int> get_min_flush_volumes(const DynamicPrintConfig &full_config, size_t nozzle_id)
-{
-    std::vector<int>extra_flush_volumes;
-
-    const ConfigOptionFloatsNullable* nozzle_volume_opt = full_config.option<ConfigOptionFloatsNullable>("nozzle_volume");
-    int nozzle_volume_val = nozzle_volume_opt ? (int)nozzle_volume_opt->get_at(nozzle_id) : 0;
-
-    const ConfigOptionInt* enable_long_retraction_when_cut_opt = full_config.option<ConfigOptionInt>("enable_long_retraction_when_cut");
-    int machine_enabled_level = 0;
-    if (enable_long_retraction_when_cut_opt) {
-        machine_enabled_level = enable_long_retraction_when_cut_opt->value;
-    }
-    const ConfigOptionBools* long_retractions_when_cut_opt = full_config.option<ConfigOptionBools>("long_retractions_when_cut");
-    bool machine_activated = false;
-    if (long_retractions_when_cut_opt) {
-        machine_activated = long_retractions_when_cut_opt->values[nozzle_id] == 1;
-    }
-
-    size_t filament_size = full_config.option<ConfigOptionFloats>("filament_diameter")->values.size();
-    std::vector<double> filament_retraction_distance_when_cut(filament_size, 18.0f), printer_retraction_distance_when_cut(filament_size, 18.0f);
-    std::vector<unsigned char> filament_long_retractions_when_cut(filament_size, 0);
-    const ConfigOptionFloats* filament_retraction_distances_when_cut_opt = full_config.option<ConfigOptionFloats>("filament_retraction_distances_when_cut");
-    if (filament_retraction_distances_when_cut_opt) {
-        filament_retraction_distance_when_cut = filament_retraction_distances_when_cut_opt->values;
-    }
-
-    const ConfigOptionFloats* printer_retraction_distance_when_cut_opt = full_config.option<ConfigOptionFloats>("retraction_distances_when_cut");
-    if (printer_retraction_distance_when_cut_opt) {
-        printer_retraction_distance_when_cut = printer_retraction_distance_when_cut_opt->values;
-    }
-
-    const ConfigOptionBools* filament_long_retractions_when_cut_opt = full_config.option<ConfigOptionBools>("filament_long_retractions_when_cut");
-    if (filament_long_retractions_when_cut_opt) {
-        filament_long_retractions_when_cut = filament_long_retractions_when_cut_opt->values;
-    }
-
-    for (size_t idx = 0; idx < filament_size; ++idx) {
-        int extra_flush_volume = nozzle_volume_val;
-        int retract_length = machine_enabled_level && machine_activated ? printer_retraction_distance_when_cut[nozzle_id] : 0;
-
-        unsigned char filament_activated = filament_long_retractions_when_cut[idx];
-        double filament_retract_length = filament_retraction_distance_when_cut[idx];
-
-        if (filament_activated == 0)
-            retract_length = 0;
-        else if (filament_activated == 1 && machine_enabled_level == LongRectrationLevel::EnableFilament) {
-            if (!std::isnan(filament_retract_length))
-                retract_length = (int)filament_retraction_distance_when_cut[idx];
-            else
-                retract_length = printer_retraction_distance_when_cut[nozzle_id];
-        }
-
-        extra_flush_volume -= PI * 1.75 * 1.75 / 4 * retract_length;
-        extra_flush_volumes.emplace_back(extra_flush_volume);
-    }
-    return extra_flush_volumes;
-}
-
-// Purge volumes from the filament colours. Same computation as Sidebar::auto_calc_flushing_volumes().
-void Engine::update_flush_volumes()
-{
-    const DynamicPrintConfig config     = m_presets->full_config();
-    const size_t             extruders  = size_t(m_presets->get_printer_extruder_count());
-    const auto              &colors     = m_presets->project_config.option<ConfigOptionStrings>("filament_colour")->values;
-    const size_t             count      = colors.size();
-    auto                    &all        = m_presets->project_config.option<ConfigOptionFloats>("flush_volumes_matrix")->values;
-    const auto              *dataset    = config.option<ConfigOptionIntsNullable>("nozzle_flush_dataset");
-    const std::string        printer_id = config.opt_string("printer_settings_id");
-    if (count < 2 || all.size() != count * count * extruders) return;
-
-    std::vector<ColorRGB> rgb(count);
-    for (size_t i = 0; i < count; ++i) decode_color(colors[i], rgb[i]);
-    auto is_support = [&](size_t i) {
-        const auto *option = config.option<ConfigOptionBools>("filament_is_support");
-        return option != nullptr && option->get_at(i);
-    };
-    for (size_t extruder = 0; extruder < extruders; ++extruder) {
-        std::vector<double>    matrix  = get_flush_volumes_matrix(all, extruder, extruders);
-        const std::vector<int> minimum = get_min_flush_volumes(config, extruder);
-        for (size_t from = 0; from < count; ++from)
-            for (size_t to = 0; to < count; ++to) {
-                if (from == to) continue;
-                int volume = g_flush_volume_to_support;
-                if (!is_support(to)) {
-                    FlushVolCalculator calculator(minimum[from], g_max_flush_volume, dataset == nullptr ? 0 : dataset->get_at(extruder));
-                    volume = calculator.calc_flush_vol(255, rgb[from].r_uchar(), rgb[from].g_uchar(), rgb[from].b_uchar(), 255,
-                                                       rgb[to].r_uchar(), rgb[to].g_uchar(), rgb[to].b_uchar(), printer_id);
-                    if (is_support(from)) volume = std::max(volume, g_min_flush_volume_from_support);
-                }
-                matrix[count * from + to] = volume;
-            }
-        set_flush_volumes_matrix(all, matrix, extruder, extruders);
-    }
 }
 
 // ---- Session: what was selected and modified, to find it again after the app was closed ----------
@@ -477,6 +406,8 @@ json Engine::session_state()
             {"filament", m_presets->filaments.get_selected_preset_name()}, {"filamentChanges", changes(m_presets->filaments)},
             {"slots", slots},
             {"plate", m_presets->project_config.option("curr_bed_type")->serialize()},
+            {"flush", {{"volumes", m_presets->project_config.option<ConfigOptionFloats>("flush_volumes_matrix")->values},
+                       {"multipliers", m_presets->project_config.option<ConfigOptionFloats>("flush_multiplier")->values}}},
             {"tower", {m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front(),
                        m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_y")->values.front()}}};
 }
@@ -514,6 +445,12 @@ void Engine::restore_session(const json &state)
         m_presets->filaments.select_preset_by_name(filament, true);
         apply(m_presets->filaments, state.value("filamentChanges", json::object()));
     }
+    if (state.contains("flush"))
+        for (const auto &[key, name] : {std::pair("volumes", "flush_volumes_matrix"), std::pair("multipliers", "flush_multiplier")}) {
+            auto &values = m_presets->project_config.option<ConfigOptionFloats>(name)->values;
+            const auto saved = state["flush"].at(key).get<std::vector<double>>();
+            if (saved.size() == values.size()) values = saved;
+        }
     m_presets->project_config.set_deserialize("curr_bed_type", state.value("plate", m_presets->project_config.option("curr_bed_type")->serialize()), substitutions);
     if (state.contains("tower")) {
         m_presets->project_config.option<ConfigOptionFloats>("wipe_tower_x")->values.front() = state["tower"].at(0);
@@ -594,7 +531,7 @@ void Engine::register_presets()
             const std::string &name = m_presets->filament_presets.at(a["slot"].get<size_t>());
             if (m_presets->filaments.get_selected_preset_name() != name) m_presets->filaments.select_preset_by_name(name, false);
         }
-        return config_state(a.at("type"));
+        return config_state(a.at("type"), a);
     };
     m_methods["config.set"] = [this](const json &a) { return set_options(a); };
     m_methods["language"]   = [this](const json &a) {

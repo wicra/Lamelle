@@ -46,6 +46,7 @@ uniform float outside;
 uniform float flipped;
 uniform float overhang;   // cosine limit, 0: off
 uniform float below;      // darken what is under the plate
+uniform vec2 band;        // heights to point out
 out vec4 result;
 const vec3 TOP = vec3(-0.4574957, 0.4574957, 0.7624929);
 const vec3 FRONT = vec3(0.6985074, 0.1397015, 0.6985074);
@@ -66,6 +67,11 @@ void main() {
         base = mix(base, vec3(1.0), 0.18);
         light = max(light, 0.45);
         base = mix(base, vec3(0.20, 0.72, 1.0), rim * 0.75);
+    }
+    if (band.y > band.x) {
+        float thick = 1.2 * fwidth(world.z);
+        if (world.z < band.x || world.z > band.y) base = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11)) > 0.5 ? 0.38 : 0.72), 0.8);
+        if (thick < 0.5 && min(abs(world.z - band.x), abs(world.z - band.y)) < thick) base = vec3(1.0, 0.45, 0.05);
     }
     if (below > 0.5 && world.z < -0.02) base *= 0.45;
     result = vec4(base * light * 1.16 + vec3(shine), color.a);
@@ -422,6 +428,7 @@ void Renderer::draw_bed(const Frame &frame, const Matrix4f &matrix)
         set_matrix(m_mesh_program, "projection", frame.camera.projection_matrix().cast<float>());
         set_color(m_mesh_program, "color", frame.dark ? ColorRGBA(0.21f, 0.22f, 0.24f, 1.f) : ColorRGBA(0.72f, 0.73f, 0.75f, 1.f));
         for (const char *name : {"selected", "outside", "flipped", "overhang", "below"}) set_float(m_mesh_program, name, 0.f);
+        glUniform2f(glGetUniformLocation(m_mesh_program, "band"), 0.f, 0.f);
         glBindVertexArray(m_bed_model.vao);
         glDrawElements(GL_TRIANGLES, m_bed_model.count, GL_UNSIGNED_INT, nullptr);
     }
@@ -482,6 +489,7 @@ void Renderer::draw_items(const std::vector<Frame::Item> &items, const Frame &fr
         set_float(m_mesh_program, "outside", item.outside ? 1.f : 0.f);
         set_float(m_mesh_program, "flipped", item.flipped ? 1.f : 0.f);
         set_float(m_mesh_program, "overhang", item.overhangs ? frame.overhang_cos : 0.f);
+        glUniform2f(glGetUniformLocation(m_mesh_program, "band"), item.band.x(), item.band.y());
         glBindVertexArray(mesh.vao);
         glDrawElements(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr);
     }

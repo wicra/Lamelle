@@ -1272,6 +1272,295 @@ class Text(unittest.TestCase):
         self.assertEqual(len(engine("scene")["objects"][0]["volumes"]), 1)
 
 
+class Purge(unittest.TestCase):
+    """What is purged between two filaments."""
+
+    BLACK, WHITE, RED = ({"preset": "Elegoo PLA @EC2", "color": color} for color in ("#000000", "#FFFFFF", "#E53935"))
+
+    def setUp(self):
+        reset()
+
+    def volumes(self, name="volumes"):
+        return engine("flush")["nozzles"][0][name]
+
+    def test_automatic(self):
+        engine("filaments.set", slots=[self.BLACK, self.WHITE])
+        state = engine("flush")
+        nozzle = state["nozzles"][0]
+        self.assertEqual(nozzle["volumes"], nozzle["automatic"])
+        self.assertEqual((nozzle["volumes"][0][0], nozzle["multiplier"]), (0, 1))
+        # Black leaves more traces in white than the other way.
+        self.assertGreater(nozzle["volumes"][0][1], nozzle["volumes"][1][0] + 50)
+        self.assertAlmostEqual(state["densities"][0], 1.26, delta=0.05)
+
+    def test_by_hand(self):
+        engine("filaments.set", slots=[self.BLACK, self.WHITE])
+        engine("flush.set", nozzle=0, **{"from": 0}, to=1, volume=123)
+        engine("flush.set", nozzle=0, multiplier=1.5)
+        self.assertEqual(self.volumes()[0][1], 123)
+        # Another filament comes: what was set stays.
+        engine("filaments.set", slots=[self.RED, self.BLACK, self.WHITE])
+        self.assertNotEqual(self.volumes(), self.volumes("automatic")) if self.volumes()[1][2] == 123 else None
+        engine("filaments.set", slots=[self.BLACK, self.WHITE])
+        engine("flush.set", nozzle=0, **{"from": 0}, to=1, volume=123)
+        engine("filaments.set", slots=[self.BLACK, self.WHITE, self.RED])
+        self.assertEqual(self.volumes()[0][1], 123)
+        self.assertEqual(self.volumes()[0][2], self.volumes("automatic")[0][2])
+        # The first one goes: the others move.
+        engine("flush.set", nozzle=0, **{"from": 1}, to=2, volume=77)
+        engine("filaments.set", slots=[self.WHITE, self.RED])
+        self.assertEqual(self.volumes()[0][1], 77)
+        self.assertEqual(self.volumes()[1][0], self.volumes("automatic")[1][0])
+        # Another colour: what was set for the old one means nothing.
+        engine("filaments.set", slots=[self.WHITE, self.BLACK])
+        self.assertEqual(self.volumes(), self.volumes("automatic"))
+        self.assertEqual(engine("flush")["nozzles"][0]["multiplier"], 1.5)
+        engine("flush.set", automatic=True)
+        self.assertEqual(engine("flush")["nozzles"][0]["multiplier"], 1)
+
+    def test_kept_with_the_session_and_the_project(self):
+        engine("filaments.set", slots=[self.BLACK, self.WHITE])
+        engine("flush.set", nozzle=0, **{"from": 1}, to=0, volume=111)
+        engine("flush.set", nozzle=0, multiplier=0.8)
+        engine("model.add", path=str(CUBE))
+        session = engine("session")
+        engine("project.save", path=f"{work}/purge.3mf")
+        for again in (lambda: engine("session.restore", **session), lambda: engine("project.open", path=f"{work}/purge.3mf")):
+            engine("filaments.set", slots=[self.RED])
+            again()
+            nozzle = engine("flush")["nozzles"][0]
+            self.assertEqual((nozzle["volumes"][1][0], nozzle["multiplier"]), (111, 0.8))
+
+    def test_less_is_wasted(self):
+        engine("filaments.set", slots=[self.BLACK, self.WHITE])
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
+        engine("shape.add", shape="cube", size=10, object=item["id"], type="part")
+        part = engine("scene")["objects"][0]["volumes"][-1]["id"]
+        engine("volume.transform", volume=part, move=[14, 14, 12])
+        engine("extruder", volume=part, extruder=2)
+        wasted = lambda: sum(f["flushed"] for f in engine("slice")["filaments"])
+        before = wasted()
+        engine("flush.set", nozzle=0, multiplier=0.5)
+        self.assertLess(wasted(), before * 0.7)
+
+    def test_refusals(self):
+        engine("filaments.set", slots=[self.BLACK, self.WHITE])
+        for wrong in ({"from": 0, "to": 0, "volume": 100}, {"from": 0, "to": 2, "volume": 100}, {"from": 0, "to": 1, "volume": 0},
+                      {"from": 0, "to": 1, "volume": 50000}, {"multiplier": 0}, {"multiplier": 4}, {"nozzle": 1, "multiplier": 1}):
+            with self.subTest(wrong), self.assertRaises(EngineError):
+                engine("flush.set", **wrong)
+
+
+class Ranges(unittest.TestCase):
+    """Settings of an object between two heights."""
+
+    def setUp(self):
+        reset()
+        self.item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]["id"]
+
+    def put(self, start, end, **more):
+        return engine("range.put", object=self.item, **{"from": start}, to=end, **more)["objects"][0]["ranges"]
+
+    def layers(self):
+        engine("slice")
+        engine("gcode.save", path=f"{work}/ranges.gcode")
+        return [float(z) for z in re.findall(r"^; ?Z_HEIGHT: ?([\d.]+)|^;Z:([\d.]+)", pathlib.Path(f"{work}/ranges.gcode").read_text(), re.M) for z in z if z]
+
+    def test_place(self):
+        self.assertEqual([(r["from"], r["to"]) for r in self.put(0, 2)], [(0, 2)])
+        self.assertEqual([(r["from"], r["to"]) for r in self.put(1, 9)], [(0, 2), (2, 9)])  # stops where another one starts
+        self.assertEqual([(r["from"], r["to"]) for r in self.put(20, 80)][-1], (20, 30))  # and at the top
+        engine("object.config", object=self.item, range=1, key="wall_loops", value=5)
+        moved = self.put(10, 12.5, range=1)
+        self.assertEqual([(r["from"], r["to"], r["config"]) for r in moved][1], (10, 12.5, {"wall_loops": "5"}))
+        with self.assertRaises(EngineError):
+            self.put(0.5, 1.5)
+        with self.assertRaises(EngineError):
+            self.put(5, 5)
+        left = engine("range.delete", object=self.item, range=0)["objects"][0]["ranges"]
+        self.assertEqual([r["from"] for r in left], [10, 20])
+        self.assertEqual(len(engine("undo")["objects"][0]["ranges"]), 3)
+        with self.assertRaises(EngineError):
+            engine("range.delete", object=self.item, range=7)
+
+    def test_layers(self):
+        self.put(10, 15)
+        engine("object.config", object=self.item, range=0, key="layer_height", value=0.1)
+        heights = self.layers()
+        steps = lambda low, high: {round(b - a, 2) for a, b in zip(heights, heights[1:]) if a >= low and b <= high}
+        self.assertEqual((steps(1, 9.9), steps(10.2, 14.9), steps(15.2, 29)), ({0.2}, {0.1}, {0.2}))
+        for wrong in (0.01, 0.5):
+            with self.assertRaisesRegex(EngineError, r"0\.08 - 0\.28 mm"):
+                engine("object.config", object=self.item, range=0, key="layer_height", value=wrong)
+        # Without a height of its own, a range has the one of the plate.
+        engine("object.config", object=self.item, range=0, key="layer_height", value=None)
+        engine("config.set", type="print", values={"layer_height": 0.16})
+        heights = self.layers()
+        self.assertEqual(steps(1, 29), {0.16})
+
+    def test_in_a_project(self):
+        self.put(5, 10)
+        self.put(20, 25)
+        engine("object.config", object=self.item, range=0, key="sparse_infill_density", value="60%")
+        engine("object.config", object=self.item, range=1, key="layer_height", value=0.12)
+        before = engine("scene")["objects"][0]["ranges"]
+        engine("project.save", path=f"{work}/ranges.3mf")
+        # The desktop needs the height of the layers of each range.
+        with zipfile.ZipFile(f"{work}/ranges.3mf") as archive:
+            text = archive.read("Metadata/layer_config_ranges.xml").decode()
+        self.assertEqual(re.findall(r'opt_key="layer_height">([\d.]+)<', text), ["0.2", "0.12"])
+        self.assertEqual(engine("scene")["objects"][0]["ranges"], before)
+        again = engine("project.open", path=f"{work}/ranges.3mf")["scene"]["objects"][0]["ranges"]
+        self.assertEqual(again, before)
+
+    def test_shown(self):
+        engine("view.look", direction="front")
+        time.sleep(0.35)
+        plain = picture("range-off")
+        engine("view.band", object=self.item, **{"from": 10}, to=20)
+        band = picture("range-on")
+        x, y = (int(v) for v in engine.project(128, 113, 15))
+        at = lambda pixels, y: pixels[(y * 900 + x) * 4:(y * 900 + x) * 4 + 3]
+        self.assertEqual(at(plain, y), at(band, y))
+        below = int(engine.project(128, 113, 5)[1])
+        self.assertNotEqual(at(plain, below), at(band, below))
+        engine("view.band")
+        self.assertEqual(picture("range-end"), plain)
+
+
+class Ears(unittest.TestCase):
+    """Discs that hold the corners of an object."""
+
+    def setUp(self):
+        reset()
+        item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
+        self.item, self.instance = item["id"], item["instances"][0]["id"]
+
+    def brim(self):
+        engine("slice")
+        engine("gcode.save", path=f"{work}/ears.gcode")
+        text = pathlib.Path(f"{work}/ears.gcode").read_text()
+        found, on = [], False
+        for line in text.splitlines():
+            if line.startswith((";TYPE:", "; FEATURE:")):
+                on = "Brim" in line
+            elif on and (move := re.match(r"G1 X([\d.-]+) Y([\d.-]+).* E[\d.]", line)):
+                found.append((float(move[1]), float(move[2])))
+        return found
+
+    def test_automatic(self):
+        size = engine("ears")["size"]
+        self.assertEqual(size, 8)
+        item = engine("ears.auto", instance=self.instance, size=size)["objects"][0]
+        self.assertEqual((item["ears"], item["config"]["brim_type"]), (4, "painted"))
+        around = self.brim()
+        corners = [(x, y) for x in (113, 143) for y in (113, 143)]
+        for x, y in around:
+            self.assertLess(min(math.dist((x, y), c) for c in corners), 4.5)
+        for c in corners:
+            self.assertGreater(sum(math.dist(p, c) < 4.5 for p in around), 5)
+        self.assertEqual(engine("undo")["objects"][0]["ears"], 0)
+        engine("redo")
+        item = engine("ears.clear", object=self.item)["objects"][0]
+        self.assertEqual((item["ears"], "brim_type" in item["config"]), (0, False))
+
+    def test_a_round_object_has_no_corner(self):
+        engine("clear")
+        item = engine("shape.add", shape="cylinder", size=20)["objects"][0]["instances"][0]["id"]
+        with self.assertRaisesRegex(EngineError, "no-corner"):
+            engine("ears.auto", instance=item, size=8)
+        self.assertEqual(engine("scene")["undo"], "Add shape")
+
+    def test_by_finger(self):
+        engine("view.look", direction="top")
+        engine("view.ears", instance=self.instance)
+        time.sleep(0.35)
+        engine.picture()
+
+        def touch(x, y, z=0):
+            px, py = engine.project(x, y, z)
+            reply = engine("ears.touch", instance=self.instance, x=px, y=py, size=10)
+            return reply["objects"][0]["ears"] if reply["changed"] else None
+
+        self.assertEqual(touch(128, 142, 30), 1)  # the middle of an edge, seen on the top of the cube
+        self.assertEqual(touch(116, 114, 30), 2)  # goes to the corner nearby
+        self.assertIsNone(touch(60, 60))  # far away
+        around = self.brim()
+        self.assertGreater(sum(math.dist(p, (128, 143)) < 5.2 for p in around), 5)
+        self.assertGreater(sum(math.dist(p, (113, 113)) < 5.2 for p in around), 5)
+        picture("ears")
+        self.assertEqual(touch(112, 112), 1)  # the finger on it takes it away
+        self.assertEqual(engine("ears.size", object=self.item, size=20)["objects"][0]["ears"], 1)
+        with self.assertRaises(EngineError):
+            engine("ears.size", object=self.item, size=100)
+        engine("view.ears")
+
+    def test_turned(self):
+        engine("ears.auto", instance=self.instance, size=8)
+        turned = engine("rotate", instances=[self.instance], axis=[0, 0, 1], angle=45)
+        self.assertEqual((turned["objects"][0]["ears"], turned.get("note")), (4, None))
+        around = self.brim()
+        self.assertGreater(sum(math.dist(p, (128, 128 + 15 * 2 ** 0.5)) < 4.2 for p in around), 5)
+        turned = engine("rotate", instances=[self.instance], axis=[1, 0, 0], angle=180)
+        self.assertEqual((turned["objects"][0]["ears"], turned["note"]), (0, "ears-lost"))
+        self.assertNotIn("brim_type", turned["objects"][0]["config"])
+
+    def test_assembled(self):
+        engine("ears.auto", instance=self.instance, size=8)
+        other = engine("model.add", path=str(TSHAPE))["objects"][0]
+        engine("merge", objects=[self.item, other])
+        scene = engine("scene")
+        self.assertEqual((len(scene["objects"]), scene["objects"][0]["ears"]), (1, 4))
+        self.assertGreater(len(self.brim()), 20)
+
+
+class Order(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def names(self, scene):
+        return [o["name"] for o in scene["objects"]]
+
+    def test_order(self):
+        for shape in ("cube", "cone", "sphere"):
+            scene = engine("shape.add", shape=shape, size=15)
+        self.assertEqual(self.names(engine("order", object=scene["objects"][2]["id"], to=0)), ["sphere", "cube", "cone"])
+        self.assertEqual(self.names(engine("undo")), ["cube", "cone", "sphere"])
+        # One after the other: in this order.
+        engine("config.set", type="print", values={"print_sequence": "by object"}, answers=[True] * 3)
+        scene = engine("arrange", distance=5)
+
+        def printed():
+            engine("slice")
+            engine("gcode.save", path=f"{work}/order.gcode")
+            boxes = {o["name"]: (o["instances"][0]["min"], o["instances"][0]["max"]) for o in engine("scene")["objects"]}
+            order = []
+            for x, y in re.findall(r"^G1 X([\d.-]+) Y([\d.-]+) .*E[\d.]", pathlib.Path(f"{work}/order.gcode").read_text(), re.M):
+                for name, (low, high) in boxes.items():
+                    if low[0] <= float(x) <= high[0] and low[1] <= float(y) <= high[1] and name not in order[-1:]:
+                        order.append(name)
+            return order
+
+        self.assertEqual(printed(), ["cube", "cone", "sphere"])
+        engine("order", object=scene["objects"][0]["id"], to=2)
+        self.assertEqual(printed(), ["cone", "sphere", "cube"])
+        with self.assertRaises(EngineError):
+            engine("order", object=scene["objects"][0]["id"], to=3)
+
+    def test_separate_copies(self):
+        item = engine("shape.add", shape="cube", size=10)["objects"][0]
+        engine("shape.add", shape="cone", size=10)
+        before = engine("duplicate", objects=[item["id"]], copies=2)
+        places = [i["offset"] for i in before["objects"][0]["instances"]]
+        scene = engine("separate", object=item["id"])
+        self.assertEqual(self.names(scene), ["cube", "cube 2", "cube 3", "cone"])
+        self.assertEqual([o["instances"][0]["offset"] for o in scene["objects"][:3]], places)
+        self.assertEqual({len(o["instances"]) for o in scene["objects"]}, {1})
+        # Each one has its own settings now.
+        scene = engine("object.config", object=scene["objects"][1]["id"], key="wall_loops", value=4)
+        self.assertEqual(["wall_loops" in o["config"] for o in scene["objects"]], [False, True, False, False])
+
+
 class Calibration(unittest.TestCase):
     """The test prints change one thing along their height, and nothing in the settings of the user."""
 
@@ -1487,6 +1776,34 @@ class SameAsDesktop(unittest.TestCase):
             engine("layers.adaptive", object=item["id"], quality=0.5)
         # Layer heights are rounded in the project file, which is what the official application reads.
         self.compare("several", CUBE, prepare=prepare, reopen=True)
+
+    def test_height_ranges_and_ears(self):
+        def prepare(item):
+            engine("range.put", object=item["id"], **{"from": 4}, to=9)
+            engine("range.put", object=item["id"], **{"from": 12}, to=20)
+            engine("object.config", object=item["id"], range=0, key="layer_height", value=0.12)
+            engine("object.config", object=item["id"], range=1, key="sparse_infill_density", value="60%")
+            engine("object.config", object=item["id"], range=1, key="wall_loops", value=4)
+            engine("ears.auto", instance=item["instances"][0]["id"], size=8)
+        self.compare("ranges", CUBE, prepare=prepare)
+
+    def test_one_object_after_the_other(self):
+        def prepare(item):
+            engine("shape.add", shape="cone", size=20)
+            scene = engine("shape.add", shape="cylinder", size=16)
+            engine("order", object=scene["objects"][2]["id"], to=0)
+            engine("arrange", distance=5)
+        self.compare("order", CUBE, prepare=prepare, print_sequence="by object")
+
+    def test_purge_by_hand(self):
+        def prepare(item):
+            engine("shape.add", shape="cube", size=12, object=item["id"], type="part")
+            part = engine("scene")["objects"][0]["volumes"][-1]["id"]
+            engine("volume.transform", volume=part, move=[15, 0, 0])
+            engine("extruder", volume=part, extruder=2)
+            engine("flush.set", nozzle=0, **{"from": 0}, to=1, volume=150)
+            engine("flush.set", nozzle=0, multiplier=0.7)
+        self.compare("purge", CUBE, slots=[{"preset": "Elegoo PLA @EC2", "color": "#000000"}, {"preset": "Elegoo PLA @EC2", "color": "#FFFFFF"}], prepare=prepare)
 
     def test_two_colors(self):
         def prepare(item):

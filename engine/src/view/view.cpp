@@ -372,6 +372,16 @@ void View::set_marks(std::vector<Mark> marks, size_t hidden)
     touch();
 }
 
+void View::set_band(size_t object, double from, double to)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_band_object = object;
+        m_band        = Vec2f(float(from), float(to));
+    }
+    touch();
+}
+
 void View::set_theme(bool dark)
 {
     {
@@ -465,6 +475,10 @@ Frame View::build_frame()
         item.selected = selected && m_paint_kind == PaintKind::None;
         item.outside  = source.outside && source.printable;
         item.flipped  = world.linear().determinant() < 0.;
+        if (m_band_object != 0 && source.object_id == m_band_object) {
+            item.band     = m_band;
+            item.selected = false;
+        }
 
         if (source.type != ModelVolumeType::MODEL_PART) {
             item.key  = source.mesh;

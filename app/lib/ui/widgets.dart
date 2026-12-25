@@ -386,6 +386,103 @@ class _NumberFieldState extends State<NumberField> {
   );
 }
 
+/// A slider with its exact value beside.
+class SlideField extends StatelessWidget {
+  const SlideField({
+    super.key,
+    required this.name,
+    required this.unit,
+    required this.value,
+    this.min = 0,
+    required this.max,
+    required this.onChanged,
+    this.onDone,
+    this.label,
+  });
+
+  final String name, unit;
+  final double value, min, max;
+  final ValueChanged<double> onChanged;
+
+  /// Once the finger is up, or the number typed.
+  final ValueChanged<double>? onDone;
+
+  /// Shown before the slider when it is not alone.
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      if (label != null) Text(label!),
+      Expanded(
+        child: Semantics(
+          label: name,
+          child: Slider(
+            value: value.clamp(min, max),
+            min: min,
+            max: max,
+            semanticFormatterCallback: (v) => '${formatNumber(v)} $unit',
+            // A tenth is as precise as a finger.
+            onChanged: (v) => onChanged((v * 10).roundToDouble() / 10),
+            onChangeEnd: onDone == null ? null : (v) => onDone!((v * 10).roundToDouble() / 10),
+          ),
+        ),
+      ),
+      NumberField(width: 92, unit: unit, value: fieldNumber(value), onChanged: (v) => (onDone ?? onChanged)(double.parse(v).clamp(min, max))),
+    ],
+  );
+}
+
+/// First line of the panel of a tool: the object it works on, what it does, and the way out.
+class ToolTitle extends StatelessWidget {
+  const ToolTitle({super.key, this.detail, this.actions = const []});
+
+  final String? detail;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final studio = context.studio;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  studio.selectedObjects.firstOrNull?.name ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                if (detail != null) Text(detail!, style: TextStyle(fontSize: 12.5, color: context.colors.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          ...actions,
+          IconButton(tooltip: 'Fermer', icon: const Icon(Icons.close), onPressed: () => studio.setTool(Tool.none)),
+        ],
+      ),
+    );
+  }
+}
+
+/// What to do now with a tool, or why it cannot.
+class PanelText extends StatelessWidget {
+  const PanelText(this.text, {super.key, this.bad = false});
+
+  final String text;
+  final bool bad;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+    child: Text(text, style: TextStyle(fontSize: 13, height: 1.3, color: bad ? context.colors.error : context.colors.onSurfaceVariant)),
+  );
+}
+
 /// The unit of three numbers side by side. On a small screen, or with large letters, the numbers need the room.
 String narrowUnit(BuildContext context, String unit) => MediaQuery.sizeOf(context).width < MediaQuery.textScalerOf(context).scale(345) ? '' : unit;
 

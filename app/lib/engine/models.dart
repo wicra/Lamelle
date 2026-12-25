@@ -89,6 +89,31 @@ class OwnProfile {
   final bool used, fits;
 }
 
+/// What one nozzle purges from a filament (line) to another (column), in mm³.
+class Purge {
+  Purge(Json j) : volumes = _table(j['volumes']), automatic = _table(j['automatic']), multiplier = _double(j['multiplier']);
+
+  static List<List<double>> _table(dynamic json) => [for (final line in json as List) _doubles(line)];
+
+  /// Those in use, and those computed from the colours.
+  final List<List<double>> volumes, automatic;
+  final double multiplier;
+
+  bool byHand(int from, int to) => (volumes[from][to] - automatic[from][to]).abs() > .5;
+  bool get changed =>
+      multiplier != 1 ||
+      [
+        for (var i = 0; i < volumes.length; i++)
+          for (var j = 0; j < volumes.length; j++) byHand(i, j),
+      ].contains(true);
+
+  /// The one of a change of filament, whichever it is.
+  double get average {
+    final n = volumes.length;
+    return n < 2 ? 0 : volumes.expand((line) => line).fold(0.0, (sum, v) => sum + v) / (n * (n - 1)) * multiplier;
+  }
+}
+
 typedef OwnPrinter = ({String preset, String model, String nozzle});
 
 class Presets {
@@ -101,6 +126,8 @@ class Presets {
       print = (j['print'] as Json)['preset'] as String,
       printLabel = (j['print'] as Json)['label'] as String,
       printDirty = (j['print'] as Json)['dirty'] == true,
+      oneByOne = (j['print'] as Json)['oneByOne'] == true,
+      ordered = (j['print'] as Json)['ordered'] == true,
       plate = j['plate'] as String,
       plates = [for (final p in j['plates'] as List) (value: p['value'] as String, label: p['label'] as String)],
       prints = _list(j['prints'], PresetItem.new),
@@ -110,6 +137,9 @@ class Presets {
 
   final String printer, printerModel, nozzle, print, printLabel, plate;
   final bool printerDirty, printDirty;
+
+  /// Each object is finished before the next one; each layer goes through them in the order of their list.
+  final bool oneByOne, ordered;
   final List<double> size;
   final List<({String value, String label})> plates;
   final List<PresetItem> prints, filamentPresets;
@@ -140,11 +170,15 @@ class OptionDefinition {
       type = j['type'] as String,
       unit = (j['unit'] as String? ?? '').replaceAll('℃', '°C'), // a sign that few fonts have
       level = math.min(j['level'] as int? ?? 0, 2),
+      scope = j['scope'] as String? ?? '',
       multiline = j['multiline'] == true || j['code'] == true,
       choices = [for (final c in j['choices'] as List? ?? const []) (value: c[0] as String, label: c[1] as String)];
 
   /// The full one is for a setting shown alone, out of its group.
   final String key, label, fullLabel, help, type, unit;
+
+  /// What can have its own value: an "object", even a "part" of one, or nothing but the whole plate.
+  final String scope;
   final int level;
   final bool multiline;
   final List<({String value, String label})> choices;
@@ -152,18 +186,21 @@ class OptionDefinition {
 
 class OptionLine {
   OptionLine(Json j) : label = j['label'] as String? ?? '', help = j['help'] as String? ?? '', keys = (j['keys'] as List).cast();
+  OptionLine.of(String key) : label = '', help = '', keys = [key];
   final String label, help;
   final List<String> keys;
 }
 
 class OptionGroup {
   OptionGroup(Json j) : title = j['title'] as String, lines = _list(j['lines'], OptionLine.new);
+  const OptionGroup.of(this.title, this.lines);
   final String title;
   final List<OptionLine> lines;
 }
 
 class OptionPage {
   OptionPage(Json j) : title = j['title'] as String, groups = _list(j['groups'], OptionGroup.new);
+  const OptionPage.of(this.title, this.groups);
   final String title;
   final List<OptionGroup> groups;
 }
@@ -234,12 +271,22 @@ class SceneVolume {
   final Set<String> painted;
 }
 
+/// What an object has of its own between two heights. In mm.
+class HeightRange {
+  HeightRange(Json j) : from = _double(j['from']), to = _double(j['to']), config = (j['config'] as Json).cast();
+
+  final double from, to;
+  final Map<String, String> config;
+}
+
 class SceneObject {
   SceneObject(Json j)
     : id = j['id'] as int,
       name = j['name'] as String,
       extruder = j['extruder'] as int? ?? 1,
       variableLayers = j['variableLayers'] == true,
+      ears = j['ears'] as int? ?? 0,
+      ranges = _list(j['ranges'], HeightRange.new),
       config = (j['config'] as Json).cast(),
       volumes = _list(j['volumes'], SceneVolume.new),
       instances = _list(j['instances'], SceneInstance.new);
@@ -247,6 +294,12 @@ class SceneObject {
   final int id, extruder;
   final String name;
   final bool variableLayers;
+
+  /// How many brim ears hold it.
+  final int ears;
+
+  /// From the lowest to the highest.
+  final List<HeightRange> ranges;
   final Map<String, String> config;
   final List<SceneVolume> volumes;
   final List<SceneInstance> instances;

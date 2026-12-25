@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/cut.dart';
-import '../state/studio.dart';
 import 'widgets.dart';
 
 /// Cutting an object: where, and how the pieces go together again.
@@ -31,42 +30,30 @@ class _CutPanelState extends State<CutPanel> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      studio.selectedObjects.firstOrNull?.name ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Incliner la coupe',
-                    isSelected: _tilting || tilted,
-                    icon: const Icon(Icons.architecture),
-                    selectedIcon: Icon(Icons.architecture, color: context.colors.primary),
-                    onPressed: () {
-                      setState(() => _tilting = !(_tilting || tilted));
-                      if (!_tilting) cut.movePlane(tiltX: 0, tiltY: 0);
-                    },
-                  ),
-                  const SizedBox(width: 4),
-                  // Here rather than at the bottom: always in sight, even when the choices have to scroll.
-                  FilledButton(
-                    onPressed: cut.ready && !studio.busy
-                        ? () {
-                            unawaited(HapticFeedback.mediumImpact());
-                            unawaited(cut.cut());
-                          }
-                        : null,
-                    child: const Text('Couper'),
-                  ),
-                  IconButton(tooltip: 'Fermer', icon: const Icon(Icons.close), onPressed: () => studio.setTool(Tool.none)),
-                ],
-              ),
+            ToolTitle(
+              actions: [
+                IconButton(
+                  tooltip: 'Incliner la coupe',
+                  isSelected: _tilting || tilted,
+                  icon: const Icon(Icons.architecture),
+                  selectedIcon: Icon(Icons.architecture, color: context.colors.primary),
+                  onPressed: () {
+                    setState(() => _tilting = !(_tilting || tilted));
+                    if (!_tilting) cut.movePlane(tiltX: 0, tiltY: 0);
+                  },
+                ),
+                const SizedBox(width: 4),
+                // Here rather than at the bottom: always in sight, even when the choices have to scroll.
+                FilledButton(
+                  onPressed: cut.ready && !studio.busy
+                      ? () {
+                          unawaited(HapticFeedback.mediumImpact());
+                          unawaited(cut.cut());
+                        }
+                      : null,
+                  child: const Text('Couper'),
+                ),
+              ],
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -83,7 +70,7 @@ class _CutPanelState extends State<CutPanel> {
                     selected: {cut.axis},
                     onSelectionChanged: (value) => cut.setAxis(value.first),
                   ),
-                  _Slide(
+                  SlideField(
                     name: 'Position de la coupe',
                     unit: 'mm',
                     value: cut.at - cut.min,
@@ -91,7 +78,7 @@ class _CutPanelState extends State<CutPanel> {
                     onChanged: (v) => cut.movePlane(at: cut.min + v),
                   ),
                   if (_tilting || tilted) ...[
-                    _Slide(
+                    SlideField(
                       name: 'Pente 1',
                       unit: '°',
                       value: cut.tiltX,
@@ -99,7 +86,7 @@ class _CutPanelState extends State<CutPanel> {
                       max: 80,
                       onChanged: (v) => cut.movePlane(tiltX: v),
                     ),
-                    _Slide(
+                    SlideField(
                       name: 'Pente 2',
                       unit: '°',
                       value: cut.tiltY,
@@ -245,7 +232,7 @@ class _Pins extends StatelessWidget {
             ],
           ),
         ),
-        _Words(text, bad: bad),
+        PanelText(text, bad: bad),
       ],
     );
   }
@@ -304,21 +291,8 @@ class _Dovetail extends StatelessWidget {
           ],
         ),
       ),
-      _Words(cut.problem ?? 'Les deux moitiés glissent l’une dans l’autre, et ne se séparent plus en tirant.', bad: cut.problem != null),
+      PanelText(cut.problem ?? 'Les deux moitiés glissent l’une dans l’autre, et ne se séparent plus en tirant.', bad: cut.problem != null),
     ],
-  );
-}
-
-class _Words extends StatelessWidget {
-  const _Words(this.text, {required this.bad});
-
-  final String text;
-  final bool bad;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-    child: Text(text, style: TextStyle(fontSize: 13, height: 1.3, color: bad ? context.colors.error : context.colors.onSurfaceVariant)),
   );
 }
 
@@ -339,35 +313,6 @@ class _Stepper extends StatelessWidget {
         child: Text('$value', textAlign: TextAlign.center, style: context.texts.titleMedium),
       ),
       IconButton(tooltip: 'Une $name de plus', onPressed: value < max ? () => onChanged(value + 1) : null, icon: const Icon(Icons.add)),
-    ],
-  );
-}
-
-/// A slider with its exact value beside.
-class _Slide extends StatelessWidget {
-  const _Slide({required this.name, required this.unit, required this.value, this.min = 0, required this.max, required this.onChanged});
-
-  final String name, unit;
-  final double value, min, max;
-  final ValueChanged<double> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Semantics(
-          label: name,
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            semanticFormatterCallback: (v) => '${formatNumber(v)} $unit',
-            // A tenth is as precise as a finger.
-            onChanged: (v) => onChanged((v * 10).roundToDouble() / 10),
-          ),
-        ),
-      ),
-      NumberField(width: 92, unit: unit, value: fieldNumber(value), onChanged: (v) => onChanged(double.parse(v).clamp(min, max))),
     ],
   );
 }

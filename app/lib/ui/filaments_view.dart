@@ -4,6 +4,7 @@ import '../engine/models.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
 import 'profiles_view.dart';
+import 'purge_page.dart';
 import 'settings_view.dart';
 import 'widgets.dart';
 
@@ -71,7 +72,14 @@ class FilamentSheet extends StatelessWidget {
             if (context.mounted) await openPage<void>(context, FilamentSettingsPage(slot: slot));
           },
         ),
-        if (slots.length > 1)
+        if (slots.length > 1) ...[
+          ListTile(
+            leading: const Icon(Icons.cleaning_services_outlined),
+            title: const Text('Purge entre couleurs'),
+            subtitle: const Text('Ce que l’imprimante jette à chaque changement'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openPage<void>(context, const PurgePage()),
+          ),
           ListTile(
             leading: const Icon(Icons.delete_outline),
             title: const Text('Retirer ce filament'),
@@ -80,6 +88,7 @@ class FilamentSheet extends StatelessWidget {
               studio.setFilaments([...slots]..removeAt(slot));
             },
           ),
+        ],
       ],
     );
   }

@@ -29,6 +29,7 @@ struct Frame
         Matrix4f                    model;
         ColorRGBA                   color;
         bool                        selected = false, outside = false, overhangs = false, flipped = false;
+        Vec2f                       band = Vec2f::Zero(); // heights to point out, when the second is above the first
     };
     std::vector<Item>          opaque, transparent;
     std::vector<BoundingBoxf3> selection_boxes;

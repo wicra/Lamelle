@@ -132,8 +132,10 @@ Engine::Run::~Run()
     engine.m_percent = -1;
 }
 
-void Engine::Run::apply(const Model &model, const DynamicPrintConfig &config)
+void Engine::Run::apply(const Model &plate, const DynamicPrintConfig &config)
 {
+    Model model = plate;
+    complete_ranges(model, config);
     // Print::apply() decides on the prime tower from the filaments it found the time before. The desktop applies again at
     // each change of the plate, so it always ends up right.
     for (int i = 0; i < 3 && print.apply(model, config) != PrintBase::APPLY_STATUS_UNCHANGED; ++i) {}

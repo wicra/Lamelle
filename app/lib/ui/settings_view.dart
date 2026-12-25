@@ -54,7 +54,7 @@ class _SettingsViewState extends State<SettingsView> {
   Future<bool?> _ask(String question) => confirm(context, question);
 
   bool _shown(OptionLine line) {
-    final keys = line.keys.where((k) => model.definitions.containsKey(k) && !model.config!.hidden.contains(k));
+    final keys = line.keys.where((k) => _offered(model, k));
     if (keys.isEmpty) return false;
     if (_onlyModified) return keys.any(model.modified);
     if (_search.isNotEmpty) {
@@ -83,8 +83,9 @@ class _SettingsViewState extends State<SettingsView> {
       }
       final everywhere = _search.isNotEmpty || _onlyModified;
       final pages = [
-        for (final page in model.pages)
-          if (page.groups.any((g) => g.lines.any(_shown))) page,
+        for (final (i, page) in model.pages.indexed)
+          // The first page of an object repeats what is in the others.
+          if (!(i == 0 && model.ofObject && everywhere) && page.groups.any((g) => g.lines.any(_shown))) page,
       ];
       // The first tab gathers what most prints need.
       final quick = QuickSettings.suits(model) ? 1 : 0;
@@ -159,7 +160,7 @@ class _SettingsViewState extends State<SettingsView> {
                 for (final p in shown)
                   for (final group in p.groups)
                     if (group.lines.any(_shown)) ...[
-                      SectionTitle(everywhere && group.title != p.title ? '${p.title} › ${group.title}' : group.title),
+                      if (group.title.isNotEmpty) SectionTitle(everywhere && group.title != p.title ? '${p.title} › ${group.title}' : group.title),
                       for (final line in group.lines)
                         if (_shown(line)) _LineView(key: ValueKey(line.keys.first), model: model, line: line, ask: _ask),
                     ],
@@ -172,6 +173,8 @@ class _SettingsViewState extends State<SettingsView> {
   );
 }
 
+bool _offered(SettingsModel model, String key) => model.definitions.containsKey(key) && !model.config!.hidden.contains(key) && model.offers(key);
+
 class _LineView extends StatelessWidget {
   const _LineView({super.key, required this.model, required this.line, required this.ask});
 
@@ -183,7 +186,7 @@ class _LineView extends StatelessWidget {
   Widget build(BuildContext context) {
     final keys = [
       for (final key in line.keys)
-        if (model.definitions.containsKey(key) && !model.config!.hidden.contains(key)) key,
+        if (_offered(model, key)) key,
     ];
     final first = model.definitions[keys.first]!;
     final title = line.label.isNotEmpty ? line.label : (first.label.isEmpty ? first.key : first.label);

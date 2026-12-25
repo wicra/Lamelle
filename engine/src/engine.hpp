@@ -74,8 +74,11 @@ private:
     std::map<std::string, Method> m_methods;
     void                          register_presets();
     void                          register_profiles();
+    void                          register_flush();
     void                          register_model();
     void                          register_cut();
+    void                          register_ranges();
+    void                          register_ears();
     void                          register_paint();
     void                          register_slicing();
     void                          register_advisor();
@@ -89,13 +92,19 @@ private:
     json              preset_list(PresetCollection &presets);
     json              printer_models();
     json              option_definitions(const std::string &type);
-    json              config_state(const std::string &type);
+    json              config_state(const std::string &type, const json &target = {});
     json              set_options(const json &args);
     void              select_printer(const std::string &name);
+    void              change_printer(const std::string &name);
     void              set_filaments(const json &slots);
-    void              update_flush_volumes();
+    void              change_filaments(const json &slots);
     void              after_printer_change();
     DynamicPrintConfig full_config() const;
+    // what is purged between filaments (flush.cpp)
+    std::vector<double> automatic_flush() const;
+    void                keep_flush(const std::function<void()> &change);
+    json                flush_state() const;
+    void                set_flush(const json &args);
     // the user's own (profiles.cpp)
     json              user_profiles();
     json              import_profiles(const json &args);
@@ -140,6 +149,17 @@ private:
     void           set_own_option(ModelConfig &target, const std::string &key, const json &value);
     void           save_project(const std::string &path);
 
+    // ---- settings between two heights (ranges.cpp)
+    ModelConfig &range_config(const json &args);
+    void         put_range(const json &args);
+    static void  complete_ranges(Model &model, const DynamicPrintConfig &plate);
+    static void  simplify_ranges(Model &model, const DynamicPrintConfig &plate);
+
+    // ---- brim ears (ears.cpp)
+    std::optional<std::vector<BrimPoint>> touch_ears(const json &args);
+    json                                  show_ears(const json &args);
+    void                                  forget_lost_ears(ModelObject &object);
+
     // What a tool shows over the plate: drawn again whenever the plate changes, until it cannot be.
     void                  set_overlay(std::function<void()> draw);
     void                  draw_overlay();
@@ -162,7 +182,7 @@ private:
         Run(Engine &engine, Print &print);
         ~Run();
         // Gives the plate to the print engine. Refuses what cannot be printed.
-        void apply(const Model &model, const DynamicPrintConfig &config);
+        void apply(const Model &plate, const DynamicPrintConfig &config);
         // The rest of the engine stays usable meanwhile: the job must not touch the plate.
         void work(std::unique_lock<std::recursive_mutex> &lock, const std::function<void()> &job);
         bool asks_for_supports();

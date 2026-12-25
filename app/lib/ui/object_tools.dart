@@ -8,8 +8,10 @@ import '../state/settings.dart';
 import '../state/studio.dart';
 import 'advisor_sheet.dart';
 import 'cut_panel.dart';
+import 'ears_panel.dart';
 import 'export.dart';
 import 'filaments_view.dart';
+import 'heights_panel.dart';
 import 'widgets.dart';
 
 /// What can be done with the selection. Shown at the bottom of the plate.
@@ -21,7 +23,15 @@ class ObjectBar extends StatelessWidget {
     final studio = context.studio;
     final objects = studio.selectedObjects;
     if (objects.isEmpty) return const SizedBox.shrink();
-    if (studio.tool == Tool.cut) return const CutPanel();
+    switch (studio.tool) {
+      case Tool.cut:
+        return const CutPanel();
+      case Tool.heights:
+        return const HeightsPanel();
+      case Tool.ears:
+        return const EarsPanel();
+      case _:
+    }
     final count = studio.selection.length;
     final size = studio.selectedInstances.first.size;
     final slots = studio.presets.filaments;
@@ -598,22 +608,57 @@ class _MoreActions extends StatelessWidget {
         unawaited(run());
       },
     );
+    // Those that open a panel work on one object.
+    Future<void> open(Tool tool) async {
+      if (studio.selection.length > 1) await studio.select({object.instances.first.id});
+      await studio.setTool(tool);
+    }
+
     final triangles = objects.fold(0, (sum, o) => sum + o.triangles);
-    final open = objects.fold(0, (sum, o) => sum + o.openEdges);
+    final holes = objects.fold(0, (sum, o) => sum + o.openEdges);
     return ListView(
       shrinkWrap: true,
       children: [
         action(Icons.select_all, 'Tout sélectionner', null, studio.selectAll),
+        action(
+          printable ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+          printable ? 'Ne pas imprimer' : 'Imprimer à nouveau',
+          null,
+          () => studio.edit('printable', {...studio.target, 'value': !printable}),
+        ),
+        const SectionTitle('Impression'),
         action(Icons.auto_awesome_outlined, 'Orienter automatiquement', 'Le moins de supports et le plus d’appui', () => studio.edit('orient', studio.target)),
+        action(
+          Icons.radio_button_checked,
+          'Oreilles de bordure',
+          object.ears > 0 ? '${object.ears} sur cet objet' : 'Des disques qui tiennent les angles sur le plateau',
+          () => open(Tool.ears),
+        ),
+        action(
+          Icons.layers_outlined,
+          'Réglages par hauteur',
+          object.ranges.isEmpty
+              ? 'D’autres couches ou un autre remplissage entre deux hauteurs'
+              : '${object.ranges.length} tranche${object.ranges.length > 1 ? 's' : ''} sur cet objet',
+          () => open(Tool.heights),
+        ),
         action(
           Icons.height,
           object.variableLayers ? 'Couches régulières' : 'Couches variables',
           object.variableLayers ? 'Revenir à une hauteur unique' : 'Plus fines dans les courbes, plus épaisses ailleurs',
           () => studio.edit('layers.adaptive', {'object': object.id, if (object.variableLayers) 'off': true}),
         ),
+        const SectionTitle('Forme'),
         action(Icons.call_split, 'Séparer en objets', 'Pour les morceaux qui ne se touchent pas', () => studio.edit('split.objects', {'object': object.id})),
         action(Icons.account_tree_outlined, 'Séparer en parties', 'Un filament par partie', () => studio.edit('split.parts', {'object': object.id})),
         action(Icons.merge, 'Assembler', 'En un seul objet', () => studio.edit('merge', studio.targetObjects), enabled: objects.length > 1),
+        if (object.instances.length > 1)
+          action(
+            Icons.copy_all_outlined,
+            'Rendre les copies indépendantes',
+            'Pour les régler chacune à part',
+            () => studio.edit('separate', {'object': object.id}),
+          ),
         action(
           Icons.compress,
           'Alléger',
@@ -623,15 +668,9 @@ class _MoreActions extends StatelessWidget {
         action(
           Icons.build_outlined,
           'Réparer',
-          open == 0 ? 'Aucun trou trouvé' : '$open bords ouverts',
+          holes == 0 ? 'Aucun trou trouvé' : '$holes bords ouverts',
           () => studio.edit('repair', studio.targetObjects),
-          enabled: open > 0,
-        ),
-        action(
-          printable ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-          printable ? 'Ne pas imprimer' : 'Imprimer à nouveau',
-          null,
-          () => studio.edit('printable', {...studio.target, 'value': !printable}),
+          enabled: holes > 0,
         ),
         ListTile(
           leading: const Icon(Icons.ios_share),
@@ -730,6 +769,19 @@ class ObjectPage extends StatelessWidget {
               subtitle: Text(_describe(item.config)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => openPage<void>(context, _OwnSettings(title: item.name, create: (s) => SettingsModel.object(s, item.id))),
+            ),
+            ListTile(
+              leading: const Icon(Icons.layers_outlined),
+              title: const Text('Changer entre deux hauteurs'),
+              subtitle: Text(
+                item.ranges.isEmpty ? 'Aucune tranche' : [for (final r in item.ranges) '${formatNumber(r.from, 2)} – ${formatNumber(r.to, 2)} mm'].join(', '),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                Navigator.pop(context);
+                await studio.select({item.instances.first.id});
+                await studio.setTool(Tool.heights);
+              },
             ),
           ],
         ),

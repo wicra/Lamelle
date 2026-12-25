@@ -1,25 +1,5 @@
 # Nouveautés
 
-## 0.11.0
-
-**Couper en deux, comme sur PC et plus simplement**
-- Dans les trois directions, et inclinée. La coupe se voit pendant qu'on la règle.
-- Les moitiés tiennent ensemble : tenons, chevilles à part, clips ou queue d'aronde. L'app choisit la taille et la place ; un doigt en ajoute ou en enlève.
-
-**Vos profils du PC**
-- « Mes profils » : importer ceux du PC (archive ZIP, fichier JSON, configuration ElegooSlicer ou OrcaSlicer), les renommer, les supprimer, les renvoyer vers le PC.
-- Vos propres imprimantes apparaissent en premier dans le choix de l'imprimante.
-- Changer de profil, de filament ou d'imprimante ne perd plus vos réglages sans le demander : l'app dit lesquels, et propose de les garder.
-- Un profil à vous s'enregistre de nouveau en un geste.
-
-**Ouvrir plus de fichiers**
-- Archives ZIP : l'app montre les modèles qu'elles contiennent et ajoute ceux que vous cochez.
-- Un fichier est reconnu à son contenu, même si son nom a perdu son extension en route.
-
-**Corrigé**
-- Sur Android, une police de caractères ne pouvait pas être ajoutée.
-- Supprimer un profil pouvait changer celui qui était choisi.
-
 ## 0.10.0
 
 **Meilleure configuration**
@@ -33,9 +13,21 @@
 - Apparence claire, sombre, ou comme le téléphone. Boutons plus grands, noms lus par TalkBack, très grandes polices.
 - L'app dit ce qui ne va pas et propose le remède : ajouter les supports qui manquent, ranger un objet qui dépasse.
 
+**Couper en deux, comme sur PC et plus simplement**
+- Dans les trois directions, et inclinée. La coupe se voit pendant qu'on la règle.
+- Les moitiés tiennent ensemble : tenons, chevilles à part, clips ou queue d'aronde. L'app choisit la taille et la place ; un doigt en ajoute ou en enlève.
+
+**Vos profils du PC**
+- « Mes profils » : importer ceux du PC (archive ZIP, fichier JSON, configuration ElegooSlicer ou OrcaSlicer), les renommer, les supprimer, les renvoyer vers le PC.
+- Changer de profil, de filament ou d'imprimante ne perd plus vos réglages sans le demander : l'app dit lesquels, et propose de les garder.
+
 **Plus complet**
-- Fichiers **STEP** et SVG. Choix du plateau dans un projet 3MF qui en contient plusieurs.
+- Fichiers **STEP** et SVG, archives ZIP. Choix du plateau dans un projet 3MF qui en contient plusieurs. Un fichier est reconnu à son contenu, même si son nom a perdu son extension en route.
 - Pause, changement de filament ou G-code à la couche choisie, depuis l'aperçu.
+- Réglages par hauteur : d'autres couches ou un autre remplissage entre deux hauteurs d'un objet.
+- Oreilles de bordure : des disques qui tiennent les angles sur le plateau, au doigt ou à tous les angles.
+- Purge entre couleurs : la quantité jetée à chaque changement, en tout ou d'un filament à l'autre.
+- Objets l'un après l'autre, dans l'ordre que vous choisissez ; copies à rendre indépendantes.
 - Imprimante : suivi en direct depuis l'accueil, caméra, lumière, vitesse, et reprise des bobines en place dans le projet.
 - L'heure de fin, si l'impression est lancée maintenant.
 
@@ -44,6 +36,8 @@
 - Découper de nouveau un plateau inchangé donnait un G-code vide.
 - L'aperçu montrait les objets au lieu des couches après une deuxième découpe, et pouvait se fermer sur une erreur.
 - L'app restait bloquée quand Android recréait son écran, par exemple après un changement de fond d'écran.
+- Les réglages d'un objet proposaient aussi ceux qui n'ont d'effet que sur tout le plateau, et gardaient grisés ceux de ses propres supports.
+- Changer la couleur d'un filament remettait à zéro les volumes de purge du projet.
 
 **À savoir**
 - Pas encore essayée sur un vrai téléphone, ni avec une vraie impression : surveillez la première.

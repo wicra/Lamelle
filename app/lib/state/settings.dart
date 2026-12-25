@@ -12,6 +12,7 @@ class SettingsModel extends ChangeNotifier {
   SettingsModel(this.studio, this.type, {this.slot}) : target = const {};
   SettingsModel.object(this.studio, int id) : type = 'print', slot = null, target = {'object': id};
   SettingsModel.volume(this.studio, int id) : type = 'print', slot = null, target = {'volume': id};
+  SettingsModel.range(this.studio, int id, int index) : type = 'print', slot = null, target = {'object': id, 'range': index};
 
   final Studio studio;
   final String type;
@@ -20,16 +21,30 @@ class SettingsModel extends ChangeNotifier {
 
   bool get ofObject => target.isNotEmpty;
 
-  /// What the object or part has of its own.
-  Map<String, String> get own => {
-    for (final object in studio.scene.objects) ...{
-      if (object.id == target['object']) ...object.config,
-      for (final volume in object.volumes)
-        if (volume.id == target['volume']) ...volume.config,
-    },
-  };
+  /// The object concerned, or the one that has this part.
+  SceneObject? get _object => studio.scene.objects.where((o) => o.id == target['object'] || o.volumes.any((v) => v.id == target['volume'])).firstOrNull;
 
-  String text(String key) => own[key] ?? config!.text(key);
+  /// What the object, part or height range has of its own.
+  Map<String, String> get own =>
+      switch (target) {
+        {'range': final int index} => _object?.ranges.elementAtOrNull(index)?.config,
+        {'volume': final int id} => _object?.volumes.where((v) => v.id == id).firstOrNull?.config,
+        _ => _object?.config,
+      } ??
+      const {};
+
+  /// Whether what is set here can have its own value for this.
+  bool offers(String key) {
+    if (!ofObject) return true;
+    final range = target.containsKey('range');
+    return switch (definitions[key]!.scope) {
+      'part' => true,
+      'object' => range ? key == 'layer_height' : target.containsKey('object'),
+      _ => false,
+    };
+  }
+
+  String text(String key) => own[key] ?? (ofObject ? _object?.config[key] : null) ?? config!.text(key);
   bool modified(String key) => ofObject ? own.containsKey(key) : config!.saved.containsKey(key);
 
   Map<String, OptionDefinition> definitions = const {};
@@ -40,7 +55,7 @@ class SettingsModel extends ChangeNotifier {
   static final _definitions = <(SlicerEngine, String), Map<String, OptionDefinition>>{};
   static final _pages = <(SlicerEngine, String), List<OptionPage>>{};
 
-  Json get _target => {'type': type, 'slot': ?slot};
+  Json get _target => {'type': type, 'slot': ?slot, ...target};
 
   Future<void> load() async {
     await null; // called while the screen is being built
@@ -56,6 +71,15 @@ class SettingsModel extends ChangeNotifier {
     pages = _pages[(studio.engine, type)] ??= [
       for (final p in await studio.engine.call('layout', {'type': type}) as List) OptionPage(p as Json),
     ];
+    if (ofObject) {
+      const frequent = ['layer_height', 'sparse_infill_density', 'wall_loops', 'enable_support'];
+      pages = [
+        OptionPage.of('Essentiel', [
+          OptionGroup.of('', [for (final key in frequent) OptionLine.of(key)]),
+        ]),
+        ...pages,
+      ];
+    }
     await _reload();
   }
 
@@ -66,12 +90,24 @@ class SettingsModel extends ChangeNotifier {
 
   Future<void> reload() => studio.run(_reload);
 
+  /// Settings in words: "Parois 4 · Supports".
+  static String describe(Map<String, OptionDefinition> definitions, Map<String, String> config) => [
+    for (final MapEntry(:key, :value) in config.entries)
+      if (definitions[key] case final definition?)
+        switch (definition.type) {
+          'bool' => value == '1' ? definition.fullLabel : '${definition.fullLabel} : non',
+          'enum' => definition.choices.where((c) => c.value == value).firstOrNull?.label ?? value,
+          _ => '${definition.fullLabel} ${value.replaceFirst('.', ',')}${definition.unit.isEmpty || value.endsWith('%') ? '' : ' ${definition.unit}'}',
+        },
+  ].join(' · ');
+
   /// Sets one value; [value] null goes back to the saved one.
   Future<void> set(String key, Object? value, Ask ask) => ofObject ? _setOwn(key, value) : _setPreset(key, value, ask);
 
   Future<void> _setOwn(String key, Object? value) async {
     await studio.edit('object.config', {...target, 'key': key, 'value': value});
-    if (!_disposed) notifyListeners();
+    // Others may now be of use, or not.
+    await reload();
   }
 
   Future<void> _setPreset(String key, Object? value, Ask ask) => studio.run(() async {

@@ -11,6 +11,8 @@ import '../platform.dart';
 import 'advisor.dart';
 import 'calibration.dart';
 import 'cut.dart';
+import 'ears.dart';
+import 'heights.dart';
 import 'intake.dart';
 import 'printers.dart';
 import 'settings.dart';
@@ -68,7 +70,22 @@ class TextDraft {
 }
 
 /// What the bottom of the plate shows.
-enum Tool { none, move, rotate, scale, flat, cut, paint, copy, text }
+enum Tool {
+  none,
+  move,
+  rotate,
+  scale,
+  flat,
+  cut,
+  paint,
+  copy,
+  text,
+  heights,
+  ears;
+
+  /// Works on a single object, and takes the whole panel.
+  bool get one => this == cut || this == heights || this == ears;
+}
 
 enum PaintKind { support, seam, color, fuzzy }
 
@@ -122,7 +139,16 @@ class Studio extends ChangeNotifier {
 
   final _notices = StreamController<Notice>.broadcast();
   Stream<Notice> get notices => _notices.stream;
-  void notify(String text, {bool error = false}) => _notices.add((text: text, error: error));
+  void notify(String text, {bool error = false}) => _notices.add((text: _words[text] ?? text, error: error));
+
+  /// What the engine only has a code for.
+  static const _words = {
+    'too-large': 'Le modèle est plus grand que le plateau : réduisez-le ou coupez-le.',
+    'no-corner': 'Cet objet n’a pas d’angle vif. Touchez son bord là où il faut le tenir.',
+    'ears-lost': 'Les oreilles de bordure qui ne touchent plus le plateau ont été enlevées.',
+    'layers-lost': 'Les couches variables de cet objet ont été enlevées : elles passeraient avant cette hauteur de couche.',
+    'heights-lost': 'Les couches variables remplacent la hauteur de couche choisie par tranche.',
+  };
 
   /// What the printer of the user is doing.
   late final PrinterWatch watch = PrinterWatch(this);
@@ -132,6 +158,12 @@ class Studio extends ChangeNotifier {
 
   /// The object about to be cut.
   late final CutModel cut = CutModel(this);
+
+  /// Other settings between two heights of an object.
+  late final HeightsModel heights = HeightsModel(this);
+
+  /// What holds the corners of an object on the plate.
+  late final EarsModel ears = EarsModel(this);
 
   /// Opens the files the user chooses, or that other apps give.
   late final Intake intake = Intake(this);
@@ -320,7 +352,7 @@ class Studio extends ChangeNotifier {
     final done = await run(() async {
       final reply = await engine.call(method, arguments) as Json;
       if (reply['presets'] == true) presets = Presets(await engine.call('presets') as Json);
-      _adoptScene(reply);
+      adoptScene(reply);
       if (reply['note'] case final String note) notify(note);
       return true;
     });
@@ -335,8 +367,16 @@ class Studio extends ChangeNotifier {
     if (kept.length != selection.length) unawaited(select(kept));
     if (scene.isEmpty) hint = null;
     if (selection.isEmpty && tool != Tool.paint) unawaited(_setTool(Tool.none));
-    if (tool == Tool.cut) cut.begin(selectedInstances.first);
+    _follow();
     notifyListeners();
+  }
+
+  /// The open tool shows the object as it is now.
+  void _follow() {
+    if (selection.isEmpty) return;
+    if (tool == Tool.cut) cut.begin(selectedInstances.first);
+    if (tool == Tool.heights) heights.begin(selectedObjects.first);
+    if (tool == Tool.ears) ears.begin(selectedInstances.first);
   }
 
   // ---- Printer, filaments, profiles
@@ -346,10 +386,10 @@ class Studio extends ChangeNotifier {
   Future<void> adoptPresets(Json state) async {
     presets = Presets(state);
     outdated = true;
-    _adoptScene(await engine.call('scene') as Json);
+    adoptScene(await engine.call('scene') as Json);
   }
 
-  void _adoptScene(Json json) => _adopt(Scene(json));
+  void adoptScene(Json json) => _adopt(Scene(json));
 
   /// Set after the very first choice of a printer: the screen then offers to connect to it.
   bool offerLink = false;
@@ -374,6 +414,19 @@ class Studio extends ChangeNotifier {
   Future<void> deletePreset(String type, String name) => _presets('preset.delete', {'type': type, 'name': name});
   Future<void> renamePreset(String type, String name, String to) => _presets('preset.rename', {'type': type, 'name': name, 'to': to.trim()});
   Future<void> refreshPresets() => _presets('presets');
+
+  /// What each nozzle purges between two filaments, and the density of these in g/cm³.
+  Future<({List<Purge> nozzles, List<double> densities})> purge() async => _purge(await engine.call('flush') as Json);
+
+  /// Changes some of it, see `flush.set` in the engine.
+  Future<({List<Purge> nozzles, List<double> densities})?> setPurge(Json change) => run(() async {
+    final next = _purge(await engine.call('flush.set', change) as Json);
+    await adoptPresets(await engine.call('presets') as Json);
+    return next;
+  });
+
+  static ({List<Purge> nozzles, List<double> densities}) _purge(Json reply) =>
+      (nozzles: [for (final n in reply['nozzles'] as List) Purge(n as Json)], densities: [for (final d in reply['densities'] as List) (d as num).toDouble()]);
 
   /// The names of the settings changed since the profile was saved.
   Future<List<String>> changedSettings(String type) async {
@@ -424,10 +477,10 @@ class Studio extends ChangeNotifier {
         continue;
       }
       if (empty) projectName = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
-      _adoptScene(reply['scene'] as Json);
+      adoptScene(reply['scene'] as Json);
       added.addAll((reply['objects'] as List).cast<int>());
       for (final note in reply['notes'] as List) {
-        told.add(note == 'too-large' ? 'Le modèle est plus grand que le plateau : réduisez-le ou coupez-le.' : note as String);
+        told.add(_words[note] ?? note as String);
       }
       if (reply['settings'] == true) {
         presets = Presets(await engine.call('presets') as Json);
@@ -513,7 +566,7 @@ class Studio extends ChangeNotifier {
     result = null;
     preview = null;
     show(Stage.prepare);
-    _adoptScene(reply['scene'] as Json);
+    adoptScene(reply['scene'] as Json);
     await engine.call('view.look', {'direction': 'iso'});
   });
 
@@ -568,7 +621,7 @@ class Studio extends ChangeNotifier {
   Future<void> select(Set<int> instances) async {
     selection = instances;
     if (selection.isEmpty && tool != Tool.paint) await _setTool(Tool.none);
-    if (tool == Tool.cut) cut.begin(selectedInstances.first);
+    _follow();
     notifyListeners();
     await engine.call('view.select', {'instances': instances.toList()});
   }
@@ -586,13 +639,12 @@ class Studio extends ChangeNotifier {
   }
 
   Future<void> _setTool(Tool next) async {
-    if (next == Tool.cut) {
-      cut.begin(selectedInstances.first);
-    } else {
-      cut.end();
-    }
+    if (next != Tool.cut) cut.end();
+    if (next != Tool.heights) heights.end();
+    if (next != Tool.ears) ears.end();
     if (next != Tool.text) draft = draft.copyWith(volume: () => null, hit: () => null);
     tool = next;
+    _follow();
   }
 
   /// End of a drag on the plate.
@@ -617,7 +669,7 @@ class Studio extends ChangeNotifier {
     if (hit == null || draft.text.trim().isEmpty || scene.instance(hit.instance) == null) return;
     await run(() async {
       final reply = await engine.call('text.put', draft.request) as Json;
-      _adoptScene(reply);
+      adoptScene(reply);
       draft = draft.copyWith(volume: () => reply['volume'] as int);
     });
   }
@@ -781,6 +833,8 @@ class Studio extends ChangeNotifier {
     watch.dispose();
     advisor.dispose();
     cut.dispose();
+    heights.dispose();
+    ears.dispose();
     _notices.close();
     super.dispose();
   }

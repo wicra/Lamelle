@@ -174,11 +174,15 @@ json Engine::scene()
                                  {"printable", instance->printable},
                                  {"state", instance_state(instance->print_volume_state)}});
         }
+        json ranges = json::array();
+        for (auto &[range, config] : object->layer_config_ranges) ranges.push_back({{"from", range.first}, {"to", range.second}, {"config", object_config_state(config)}});
         const auto *extruder = object->config.option("extruder");
         objects.push_back({{"id", object->id().id},
                            {"name", object->name},
                            {"extruder", extruder == nullptr ? 1 : std::max(1, extruder->getInt())},
                            {"variableLayers", !object->layer_height_profile.empty()},
+                           {"ranges", ranges},
+                           {"ears", object->brim_points.size()},
                            {"volumes", volumes},
                            {"instances", instances},
                            {"config", object_config_state(object->config)}});
@@ -576,6 +580,8 @@ json Engine::add_file(const std::string &path, const std::string &given_name, bo
         notes.push_back(tr("The model looked like it was in inches, it was converted."));
     }
 
+    simplify_ranges(loaded, settings_loaded || !config.has("layer_height") ? m_presets->prints.get_edited_preset().config : config);
+
     std::string name = given_name.empty() ? fs::path(path).filename().string() : given_name;
     std::vector<ModelObject *> added;
     for (ModelObject *source : loaded.objects) {
@@ -665,6 +671,7 @@ void Engine::arrange(bool rotate, double distance)
 ModelConfig &Engine::config_target(const json &args)
 {
     if (args.contains("volume")) return volume_by_id(args["volume"].get<size_t>())->config;
+    if (args.contains("range")) return range_config(args);
     return object_by_id(args.at("object").get<size_t>())->config;
 }
 
@@ -682,6 +689,16 @@ void Engine::set_own_option(ModelConfig &target, const std::string &key, const j
         config.set_key_value(key, global->clone());
     }
     assign_option(config, key, value);
+    if (key == "layer_height") { // what the nozzle can do, as the desktop checks it for a height range
+        const DynamicPrintConfig &printer = m_presets->printers.get_edited_preset().config;
+        const double              low = printer.opt_float("min_layer_height", 0u), most = printer.opt_float("max_layer_height", 0u), nozzle = printer.opt_float("nozzle_diameter", 0u);
+        const double              high = most < EPSILON ? 0.75 * nozzle : most, chosen = config.opt_float(key);
+        if (chosen < low - EPSILON || chosen > high + EPSILON) {
+            char limits[64];
+            std::snprintf(limits, sizeof(limits), " (%g - %g mm)", low, high);
+            throw UserError(tr("Value is out of range.") + limits);
+        }
+    }
     target.assign_config(std::move(config));
 }
 
@@ -693,23 +710,22 @@ void Engine::save_project(const std::string &path)
     for (size_t o = 0; o < m_model.objects.size(); ++o)
         for (size_t i = 0; i < m_model.objects[o]->instances.size(); ++i) plate.objects_and_instances.emplace_back(int(o), int(i));
     ThumbnailData thumbnail = view.thumbnail(512, 512);
+    Model         model     = m_model;
+    complete_ranges(model, config);
 
     // A test tower means nothing without what changes along its height.
-    const auto info    = m_model.model_info;
-    m_model.model_info = std::make_shared<ModelInfo>();
-    if (calibration() != nullptr) m_model.model_info->metadata_items[CALIBRATION_KEY] = calibration()->dump();
+    model.model_info = std::make_shared<ModelInfo>();
+    if (calibration() != nullptr) model.model_info->metadata_items[CALIBRATION_KEY] = calibration()->dump();
 
     StoreParams params;
     params.path            = path.c_str();
-    params.model           = &m_model;
+    params.model           = &model;
     params.config          = &config;
     params.plate_data_list = {&plate};
     params.project_presets = m_presets->get_current_project_embedded_presets();
     params.thumbnail_data  = {&thumbnail};
     params.strategy        = SaveStrategy::Zip64 | SaveStrategy::Silence | SaveStrategy::SplitModel | SaveStrategy::ShareMesh | SaveStrategy::SkipAuxiliary;
-    const bool saved       = store_bbs_3mf(params);
-    m_model.model_info     = info;
-    if (!saved) throw UserError(tr("Failed to save the project."));
+    if (!store_bbs_3mf(params)) throw UserError(tr("Failed to save the project."));
 }
 
 Engine::Method Engine::edit(const char *name, std::function<void(const json &)> action, bool settings)
@@ -735,9 +751,10 @@ Engine::Method Engine::edit(const char *name, std::function<void(const json &)> 
 
 void Engine::register_model()
 {
-    auto settle = [](ModelInstance *instance) {
+    auto settle = [this](ModelInstance *instance) {
         instance->get_object()->invalidate_bounding_box();
         if (instance->auto_drop) instance->get_object()->ensure_on_bed();
+        forget_lost_ears(*instance->get_object());
     };
 
     m_methods["scene"] = [this](const json &) { return scene(); };
@@ -896,10 +913,11 @@ void Engine::register_model()
             item.mesh                      = object->mesh();
             const auto *angle              = object->config.option("support_threshold_angle");
             item.overhang_angle            = angle == nullptr ? config.opt_int("support_threshold_angle") : angle->getInt();
-            item.setter                    = [instance](const orientation::OrientMesh &result) {
+            item.setter                    = [this, instance](const orientation::OrientMesh &result) {
                 instance->rotate(result.rotation_matrix);
                 instance->get_object()->invalidate_bounding_box();
                 instance->get_object()->ensure_on_bed();
+                forget_lost_ears(*instance->get_object());
             };
             meshes.push_back(std::move(item));
         }
@@ -932,6 +950,28 @@ void Engine::register_model()
             }
         }
         arrange(false, 0.);
+    });
+    // Objects printed one after the other are printed in this order. {object, to: index}
+    m_methods["order"] = edit("Order", [this](const json &a) {
+        ModelObject *object = object_by_id(a.at("object").get<size_t>());
+        auto        &all    = m_model.objects;
+        const size_t to     = a.at("to");
+        if (to >= all.size()) throw UserError(tr("Invalid value"));
+        all.erase(std::find(all.begin(), all.end(), object));
+        all.insert(all.begin() + long(to), object);
+    });
+    // Copies that can then differ.
+    m_methods["separate"] = edit("Separate copies", [this](const json &a) {
+        ModelObject *object = object_by_id(a.at("object").get<size_t>());
+        for (size_t i = 1; i < object->instances.size(); ++i) {
+            ModelObject *copy = m_model.add_object(*object);
+            std::rotate(m_model.objects.begin() + long(std::find(m_model.objects.begin(), m_model.objects.end(), object) - m_model.objects.begin() + long(i)),
+                        m_model.objects.end() - 1, m_model.objects.end());
+            while (copy->instances.size() > i + 1) copy->delete_last_instance();
+            while (copy->instances.size() > 1) copy->delete_instance(0);
+            copy->name = object->name + " " + std::to_string(i + 1);
+        }
+        while (object->instances.size() > 1) object->delete_last_instance();
     });
     m_methods["fill"] = edit("Fill plate", [this](const json &a) {
         ModelObject *object = objects_of(a).at(0);
@@ -984,10 +1024,16 @@ void Engine::register_model()
                 if (added->config.option("extruder") == nullptr || added->extruder_id() == 0)
                     added->config.set("extruder", std::max(1, volume->extruder_id()));
             }
+            for (const auto &range : source->layer_config_ranges) result->layer_config_ranges.emplace(range);
+            for (BrimPoint ear : source->brim_points) {
+                ear.set_transform(placed);
+                result->brim_points.push_back(ear);
+            }
         }
         result->add_instance();
         const Vec3d shift = result->instance_bounding_box(0).center();
         for (ModelVolume *volume : result->volumes) volume->set_offset(volume->get_offset() - shift);
+        for (BrimPoint &ear : result->brim_points) ear.pos -= shift.cast<float>();
         result->instances.front()->set_offset(shift);
         result->invalidate_bounding_box();
         for (ModelObject *source : sources) m_model.delete_object(source);
@@ -1055,7 +1101,19 @@ void Engine::register_model()
     });
 
     // Settings of one object or part. {object|volume, key, value (null: back to the plate's)}
-    m_methods["object.config"] = edit("Object settings", [this](const json &a) { set_own_option(config_target(a), a.at("key"), a.at("value")); });
+    m_methods["object.config"] = edit("Object settings", [this](const json &a) {
+        const std::string key  = a.at("key");
+        const bool        part = a.contains("volume"), range = a.contains("range");
+        if (!a.at("value").is_null() && !(part ? of_part(key) : range ? of_part(key) || key == "layer_height" : of_object(key)))
+            throw UserError("This setting is for the whole plate: " + key);
+        set_own_option(config_target(a), key, a["value"]);
+        if (!range || key != "layer_height" || a["value"].is_null()) return;
+        // The heights painted along the object would come before those of the range.
+        ModelObject *object = object_by_id(a.at("object").get<size_t>());
+        if (object->layer_height_profile.empty()) return;
+        object->layer_height_profile.clear();
+        m_note = "layers-lost";
+    });
     // What the assistant proposed, see advisor.cpp.
     m_methods["advice.apply"] = edit("Best settings", [this](const json &a) { apply_plan(a); }, true);
     m_methods["layers.adaptive"] = edit("Variable layer height", [this](const json &a) {
@@ -1070,6 +1128,11 @@ void Engine::register_model()
         const int                smooth  = a.value("smooth", 5);
         if (smooth > 0) profile = smooth_height_profile(profile, params, HeightProfileSmoothingParams(unsigned(smooth), false));
         object->layer_height_profile.set(std::move(profile));
+        for (auto &[range, own] : object->layer_config_ranges)
+            if (own.has("layer_height")) {
+                own.erase("layer_height");
+                m_note = "heights-lost";
+            }
     });
 
     m_methods["tower.move"] = [this](const json &a) {

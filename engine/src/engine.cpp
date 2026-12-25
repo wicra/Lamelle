@@ -47,8 +47,11 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
 
     register_presets();
     register_profiles();
+    register_flush();
     register_model();
     register_cut();
+    register_ranges();
+    register_ears();
     register_paint();
     register_slicing();
     register_advisor();
