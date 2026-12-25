@@ -1735,6 +1735,70 @@ class Advisor(unittest.TestCase):
         self.assertTrue(bridge(40, 30)["needed"])
         self.assertFalse(bridge(1, 30)["needed"])
 
+    def hollow(self, name="hollow", slot=0):
+        # A closed box with walls of 3 mm, 26 mm apart: its ceiling holds from one to the other when it stands. With a slot, nothing holds it.
+        path = f"{work}/{name}.stl"
+        inside = [triangle[::-1] for triangle in box_triangles(3, 3, 3, 29, 87, 77)]
+        shell = box_triangles(0, 0, 0, 32, 90, 80) + inside
+        if slot:
+            left, right = 16 - slot / 2, 16 + slot / 2
+            shell = (
+                box_triangles(0, 0, 0, 3, 90, 80) + box_triangles(29, 0, 0, 32, 90, 80) + box_triangles(0, 0, 0, 32, 90, 3)
+                + box_triangles(3, 0, 77, left, 90, 80) + box_triangles(right, 0, 77, 29, 90, 80)
+            )
+        write_stl(path, shell)
+        return self.add(path)
+
+    def test_ceilings_that_hold_by_themselves(self):
+        standing = engine("advice", object=self.hollow())[0]
+        self.assertAlmostEqual(standing["bridged"], 26 * 84, delta=120)
+        self.assertLess(standing["hanging"], 60)
+        self.assertFalse(standing["needed"])
+        engine("clear")
+        # The same ceiling cut in the middle: two shelves that nothing holds.
+        cut = engine("advice", object=self.hollow("slot", slot=10))[0]
+        self.assertLess(cut["bridged"], 60)
+        self.assertGreater(cut["hanging"], 1000)
+        self.assertTrue(cut["needed"])
+
+    def test_no_supports_under_bridges(self):
+        object = self.hollow()
+        engine("shape.add", object=object, shape="cube", type="part", size=[20, 30, 3], at=[42, 45, 51.5])
+        full = engine("advice.try")
+        self.assertTrue(full["needed"])
+        self.assertFalse(full["bridges"])
+        free = engine("advice.try", bridges=True)
+        self.assertTrue(free["needed"])
+        self.assertTrue(free["bridges"])
+        self.assertLess(free["supports"], full["supports"] * 0.5)
+        self.assertFalse(engine("scene")["objects"][0]["volumes"][0]["supportPainted"])
+
+        # What was tried is what one gets, and one step takes it back.
+        scene = engine("advice.apply", bridges=True, values={"enable_support": True})
+        self.assertTrue(scene["objects"][0]["volumes"][0]["supportPainted"])
+        self.assertAlmostEqual(engine("slice")["time"], free["time"], delta=1)
+        # This paint is not a choice of the user: the next search may change it.
+        again = engine("advice.try")
+        self.assertTrue(again["needed"])
+        self.assertAlmostEqual(again["time"], free["time"], delta=1)
+        self.assertAlmostEqual(engine("advice.try", bridges=False)["time"], full["time"], delta=1)
+        self.assertFalse(engine("undo")["objects"][0]["volumes"][0]["supportPainted"])
+
+    def test_stands_along_its_walls(self):
+        # A tab at two corners: the smallest box around it is tilted, but nobody would print it so.
+        path = f"{work}/tabs.stl"
+        write_stl(path, box_triangles(0, 0, 0, 40, 50, 150) + box_triangles(40, 0, 0, 52, 50, 4) + box_triangles(-12, 0, 146, 0, 50, 150))
+        object = self.add(path)
+        scene = engine("advice.apply", turns=[{"object": object, "up": [0, 1, 0]}])
+        place = scene["objects"][0]["instances"][0]
+        size = sorted(high - low for low, high in zip(place["min"], place["max"]))
+        for got, wanted in zip(size, (50, 64, 150)):
+            self.assertAlmostEqual(got, wanted, delta=0.05)
+
+    def test_no_posture_on_an_edge(self):
+        list = engine("advice", object=self.hollow())
+        self.assertGreater(min(p["base"] for p in list[:3]), 20)
+
     def test_try_changes_nothing(self):
         object = self.add()
         engine("config.set", type="print", values={"wall_loops": 4})

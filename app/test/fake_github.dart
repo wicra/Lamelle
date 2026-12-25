@@ -104,7 +104,8 @@ class FakeGitHub {
         if (cut != null && end > cut) break; // closing before the end breaks the connection
         response.add(whole.sublist(at, end));
         await response.flush();
-        if (slow) await Future<void>.delayed(const Duration(milliseconds: 150));
+        // Slower and slower: it must not be over before the test looks at it.
+        if (slow) await Future<void>.delayed(Duration(milliseconds: at < whole.length * .4 ? 150 : 3000));
       }
       await response.close();
     } on Exception catch (_) {

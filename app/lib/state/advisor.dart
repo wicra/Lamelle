@@ -16,6 +16,7 @@ class Posture {
       height = _number(j['height']),
       support = _number(j['support']),
       hanging = _number(j['hanging']),
+      bridged = _number(j['bridged']),
       scars = _number(j['scars']),
       shallow = _number(j['shallow']),
       risk = _number(j['risk']),
@@ -26,8 +27,9 @@ class Posture {
   /// What will point up. [0, 0, 1] is how the object stands now.
   final List<double> up;
 
-  /// In mm, cm³ of supports, then mm²: held by supports, marked by supports standing on the object, gentle slopes.
-  final double height, support, hanging, scars, shallow;
+  /// In mm, cm³ of supports, then mm²: held by supports, printed in the air from one wall to the other, marked by
+  /// supports standing on the object, gentle slopes.
+  final double height, support, hanging, bridged, scars, shallow;
 
   /// Of a fall, then everything together. In minutes, more or less.
   final double risk, cost;
@@ -50,13 +52,16 @@ class Posture {
 
 /// What would change: the side some objects rest on, the profile, a few settings.
 class Plan {
-  const Plan({this.objects, this.postures = const {}, this.preset, this.values = const {}});
+  const Plan({this.objects, this.postures = const {}, this.preset, this.values = const {}, this.bridges = false});
 
   /// The only ones concerned, or null for the whole plate.
   final List<int>? objects;
   final Map<int, Posture> postures;
   final String? preset;
   final Json values;
+
+  /// No supports under what holds from one wall to the other, unless the user painted them.
+  final bool bridges;
 
   Json get request => {
     'objects': ?objects,
@@ -66,16 +71,17 @@ class Plan {
     ],
     'preset': ?preset,
     if (values.isNotEmpty) 'values': values,
+    if (bridges) 'bridges': true,
   };
 
-  Plan withProfile(Profile profile) => Plan(objects: objects, postures: postures, preset: profile.preset, values: profile.values);
+  Plan withProfile(Profile profile) => Plan(objects: objects, postures: postures, preset: profile.preset, values: profile.values, bridges: true);
 
   double get height => postures.values.fold(0, (most, p) => math.max(most, p.height));
 
   /// "Couchée", when something turns.
   String get words {
     final turned = postures.values.where((p) => !p.current).toList();
-    if (turned.isEmpty) return '';
+    if (turned.isEmpty) return bridges && preset == null && values.isEmpty ? 'Creux sans supports' : '';
     return postures.length == 1
         ? turned.single.words
         : '${turned.length} objet${turned.length > 1 ? 's' : ''} sur ${postures.length} posé${turned.length > 1 ? 's' : ''} autrement';
@@ -90,6 +96,7 @@ class Trial {
       supports = _number(j['supports']),
       layers = j['layers'] as int? ?? 0,
       needed = j['needed'] as bool?,
+      bridges = j['bridges'] == true,
       picture = j['picture'] as String? ?? '';
 
   final Plan plan;
@@ -104,16 +111,21 @@ class Trial {
 
   /// Whether supports must be on. Null when that is left as it is.
   final bool? needed;
+
+  /// Some places are left without supports, because they hold by themselves.
+  final bool bridges;
   final String picture;
 
   double get minutes => time.inSeconds / 60;
 
   /// The lower the better: minutes of printing, with what the supports to take off, the marks and the risks are worth.
-  double get score => minutes + 2 * supports + plan.postures.values.fold(0.0, (sum, p) => sum + p.risk + (needed ?? true ? p.marks : 0));
+  double get score =>
+      minutes + 2 * supports + plan.postures.values.fold(0.0, (sum, p) => sum + p.risk + (needed ?? true ? p.marks + (bridges ? 0 : .02 * p.bridged) : 0));
 
   Json get request => {
     ...plan.request,
     'values': {...plan.values, 'enable_support': ?needed},
+    if (plan.bridges) 'bridges': bridges,
   };
 }
 
@@ -135,15 +147,19 @@ typedef Profile = ({String? preset, Json values, String words});
 
 /// The present posture of every object, then others worth a real slicing, the most promising first.
 List<Plan> posturePlans(Map<int, List<Posture>> postures, {List<int>? objects}) {
-  Plan plan(Posture Function(List<Posture>) choose) => Plan(objects: objects, postures: postures.map((id, list) => MapEntry(id, choose(list))));
-  final now = plan((list) => list.first);
+  Plan plan(Posture Function(List<Posture>) choose, {bool bridges = true}) =>
+      Plan(objects: objects, postures: postures.map((id, list) => MapEntry(id, choose(list))), bridges: bridges);
+  final now = plan((list) => list.first, bridges: false);
+  // The same posture, when supports would fill what holds by itself.
+  final free = postures.values.any((list) => list.first.fits && list.first.bridged > _worthFreeing);
   if (postures.length > 1) {
     // Too many combinations: the best one of each object, unless it hardly changes anything.
     final other = plan((list) => list.length > 1 && worthTurning(list.first, list[1]) ? list[1] : list.first);
-    return [now, if (other.words.isNotEmpty) other];
+    return [now, if (free || other.postures.values.any((p) => !p.current)) other];
   }
   final others = postures.values.first.skip(1).toList();
-  if (others.isEmpty) return [now];
+  final same = [if (free) plan((list) => list.first)];
+  if (others.isEmpty) return [now, ...same];
   // The engine sorted them by what they cost altogether. The one with the least supports, then the flattest one, may
   // turn out better once sliced.
   final chosen = <Posture>{others.first};
@@ -151,8 +167,16 @@ List<Plan> posturePlans(Map<int, List<Posture>> postures, {List<int>? objects}) 
   final near = others.where((p) => p.cost < others.first.cost * 2 + 10);
   chosen.add(near.reduce((a, b) => b.height < a.height ? b : a));
   chosen.addAll(near.take(4));
-  return [now, for (final posture in chosen.take(4)) plan((_) => posture)];
+  final turned = [for (final posture in chosen.take(4)) plan((_) => posture)];
+  // Last, unless the object already stands well.
+  return [
+    now,
+    if (now.postures.values.single.cost <= others.first.cost) ...[...same, ...turned] else ...[...turned.take(4 - same.length), ...same],
+  ];
 }
+
+/// In mm². Below, a few grams at most.
+const _worthFreeing = 60.0;
 
 bool worthTurning(Posture now, Posture other) => !now.fits && other.fits || now.cost - other.cost > math.max(1.5, now.cost * .1);
 

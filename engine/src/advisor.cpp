@@ -23,6 +23,8 @@ constexpr double TOO_LOW       = 0.8;  // no support fits under an overhang this
 constexpr double SMALL_CEILING = 8.;   // the top of a hole this low closes by itself
 constexpr double HANGING       = 60.;  // an object with more than this hanging needs supports
 constexpr double EDGE          = 2.;   // on less than this, it stands on an edge or a corner
+constexpr double BRIDGE        = 30.;  // from one wall to the other: a flat ceiling this wide is printed in the air
+constexpr float  FLAT          = 0.985f;
 constexpr size_t SAMPLES       = 12000;
 const ColorRGBA  SUPPORT_COLOR(0.36f, 0.80f, 0.47f, 1.f);
 
@@ -103,6 +105,7 @@ struct Posture
     double contact = 0.; // on the plate
     double base    = 0.; // the smallest width of what is on the plate
     double hanging = 0.; // seen from below, without the ceilings that close by themselves
+    double bridged = 0.; // those that close from one wall to the other
     double support = 0.; // the space below, down to the plate or the object
     double scars   = 0.; // the supports that would stand on the object itself
     double shallow = 0.; // gentle slopes, where the layers show
@@ -131,16 +134,16 @@ public:
             if (!volume->is_model_part()) continue;
             const Transform3d           world = instance.get_matrix_no_offset() * volume->get_matrix();
             const indexed_triangle_set &its   = volume->mesh().its;
-            m_parts.push_back({view.ray_to(volume->mesh_ptr().get()), world.inverse(), &its});
+            m_parts.push_back({volume, view.ray_to(volume->mesh_ptr().get()), world.inverse(), &its});
             const int   first  = int(m_points.size());
             const float inside = world.linear().determinant() < 0. ? -1.f : 1.f;
             for (const stl_vertex &p : its.vertices) m_points.push_back((world * p.cast<double>()).cast<float>());
-            for (const stl_triangle_vertex_indices &corners : its.indices) {
-                const Vec3i32 at     = corners + Vec3i32(first, first, first);
+            for (size_t i = 0; i < its.indices.size(); ++i) {
+                const Vec3i32 at     = its.indices[i] + Vec3i32(first, first, first);
                 const Vec3f   across = (m_points[at.y()] - m_points[at.x()]).cross(m_points[at.z()] - m_points[at.x()]) * inside;
                 const float   length = across.norm();
                 if (!(length > 1e-9f)) continue;
-                m_facets.push_back({across / length, length / 2.f, at});
+                m_facets.push_back({across / length, length / 2.f, at, int(m_parts.size()) - 1, int(i)});
                 total += length / 2.f;
             }
         }
@@ -231,6 +234,10 @@ public:
             const auto [gap, on_object] = space_below(sample.at.cast<double>(), down, above);
             if (gap < 0.3 || (on_object && gap < SMALL_CEILING)) continue;
             const double area = m_sample_area * -facing;
+            if (facing < -FLAT && between_walls(sample.at.cast<double>(), direction)) {
+                posture.bridged += area;
+                continue;
+            }
             posture.hanging += area;
             posture.support += area * gap;
             if (on_object) posture.scars += area;
@@ -238,9 +245,42 @@ public:
         return posture;
     }
 
+    // The ceilings that hold by themselves, painted as places without supports: one painting for each part of the object, if it has any.
+    std::map<const ModelVolume *, std::unique_ptr<TriangleSelector>> bridges() const
+    {
+        const Vec3f up  = Vec3f::UnitZ();
+        float       low = std::numeric_limits<float>::max();
+        for (const Vec3f &p : m_points) low = std::min(low, p.z());
+        std::vector<char> found(m_facets.size(), 0);
+        tbb::parallel_for(size_t(0), m_facets.size(), [&](size_t n) {
+            const Facet &facet = m_facets[n];
+            if (facet.normal.dot(up) > -FLAT) return;
+            const Vec3f &p = m_points[facet.corners.x()], &q = m_points[facet.corners.y()], &r = m_points[facet.corners.z()];
+            if (std::min({p.z(), q.z(), r.z()}) - low < TOO_LOW) return;
+            // Many places in a large triangle, and never on its sides.
+            const int steps = std::clamp(int(std::max({(q - p).norm(), (r - q).norm(), (p - r).norm()}) / 4.f), 1, 16);
+            for (int i = 0; i <= steps; ++i)
+                for (int j = 0; i + j <= steps; ++j) {
+                    const float a = 0.02f + 0.94f * float(i) / float(steps), b = 0.02f + 0.94f * float(j) / float(steps);
+                    if (!between_walls((p + (q - p) * a + (r - p) * b).cast<double>(), up.cast<double>())) return;
+                }
+            found[n] = 1;
+        });
+        std::map<const ModelVolume *, std::unique_ptr<TriangleSelector>> paint;
+        for (size_t n = 0; n < m_facets.size(); ++n) {
+            if (found[n] == 0) continue;
+            const ModelVolume *volume   = m_parts[m_facets[n].part].volume;
+            auto              &selector = paint[volume];
+            if (!selector) selector = std::make_unique<TriangleSelector>(volume->mesh());
+            selector->set_facet(m_facets[n].index, EnforcerBlockerType::BLOCKER);
+        }
+        return paint;
+    }
+
 private:
     struct Part
     {
+        const ModelVolume          *volume;
         View::Ray                   ray;
         Transform3d                 to_mesh;
         const indexed_triangle_set *its;
@@ -250,6 +290,7 @@ private:
         Vec3f   normal; // outwards
         float   area;
         Vec3i32 corners;
+        int     part, index;
     };
     struct Sample
     {
@@ -276,6 +317,34 @@ private:
         return {gap, on_object};
     }
 
+    // How far the object is this way. Further than the limit: the limit.
+    double reach(const Vec3d &from, const Vec3d &way, double limit) const
+    {
+        for (const Part &part : m_parts)
+            if (part.ray)
+                if (const auto hit = part.ray(part.to_mesh * from, part.to_mesh.linear() * way); hit && hit->first < limit) limit = hit->first;
+        return limit;
+    }
+
+    // Under a flat ceiling: a wall on either side, close enough, and the ceiling goes all the way from one to the other.
+    bool between_walls(const Vec3d &at, const Vec3d &up) const
+    {
+        constexpr double below = 0.25, step = 1.5;
+        const Vec3d      from = at - up * below, side = up.unitOrthogonal(), other = up.cross(side);
+        for (int i = 0; i < 8; ++i) {
+            const double angle = PI * double(i) / 8.;
+            const Vec3d  way   = side * std::cos(angle) + other * std::sin(angle);
+            const double ahead = reach(from, way, BRIDGE + 1.);
+            if (ahead > BRIDGE) continue;
+            const double behind = reach(from, -way, BRIDGE + 1.);
+            if (ahead + behind > BRIDGE) continue;
+            bool whole = true;
+            for (double t = -behind + 0.1; whole && t < ahead; t += step) whole = reach(from + way * t, up, 1.) < below + 0.35;
+            if (whole) return true;
+        }
+        return false;
+    }
+
     std::vector<Part>   m_parts;
     std::vector<Vec3f>  m_points, m_outline;
     std::vector<Facet>  m_facets;
@@ -286,12 +355,12 @@ private:
 // In minutes, more or less: printing the supports then taking them off, the layers, the marks left, and the risk to fall.
 void weigh(Posture &posture, double layer_height)
 {
-    const double supports = posture.support * 0.12 / 480. + posture.hanging * 0.01 + posture.scars * 0.01;
+    const double supports = posture.support * 0.12 / 480. + posture.hanging * 0.01 + posture.scars * 0.01 + posture.bridged * 0.0005;
     const double layers   = posture.height / layer_height * 0.04;
     // The larger the object, the more it needs to hold on; and nothing tall stands well on a narrow base.
     const double enough   = std::clamp(posture.width * posture.depth * 0.03, 25., 250.);
     const double grip     = std::clamp((enough - posture.contact) / enough, 0., 1.) * 12.;
-    const double balance  = std::clamp(posture.height / std::max(1., posture.base) - 4., 0., 14.) * 2.;
+    const double balance  = std::max(0., posture.height / std::max(0.5, posture.base) - 4.) * 2.;
     posture.risk          = grip + balance;
     posture.cost          = supports + layers + posture.shallow * 0.002 + posture.risk;
 }
@@ -303,6 +372,42 @@ double overhang_threshold(const ModelObject &object, const DynamicPrintConfig &c
     return angle > 0 ? std::min(angle, 80) : 30.;
 }
 
+// The angle of the sides of an object seen from above: that of its walls when most of them agree, or else of the smallest box around it.
+double straight(const ModelInstance &instance, const Points &outline)
+{
+    const SmallestBox box = smallest_box(outline);
+
+    constexpr int       PARTS = 180; // of a quarter of a turn
+    std::vector<double> walls(PARTS, 0.), beside(PARTS, 0.); // their size, and how far they are from the middle of their part
+    double              total = 0.;
+    for (const ModelVolume *volume : instance.get_object()->volumes) {
+        if (!volume->is_model_part()) continue;
+        const Transform3f           world = (instance.get_matrix_no_offset() * volume->get_matrix()).cast<float>();
+        const indexed_triangle_set &its   = volume->mesh().its;
+        for (const stl_triangle_vertex_indices &corners : its.indices) {
+            const Vec3f a = world * its.vertices[corners[0]], b = world * its.vertices[corners[1]], c = world * its.vertices[corners[2]];
+            const Vec3f across = (b - a).cross(c - a);
+            const float size = across.norm();
+            if (size < 1e-6f || std::abs(across.z()) > size * 0.02f) continue;
+            const double turn = std::atan2(across.y(), across.x()) / (PI / 2.), at = (turn - std::floor(turn)) * PARTS, middle = std::floor(at + 0.5);
+            const size_t part = size_t(middle) % PARTS;
+            walls[part] += size;
+            beside[part] += size * (at - middle);
+            total += size;
+        }
+    }
+    const int    best  = int(std::max_element(walls.begin(), walls.end()) - walls.begin());
+    if (total <= 0. || walls[best] < total * 0.4) return box.angle;
+    const double angle = (double(best) + beside[best] / walls[best]) / PARTS * PI / 2.;
+    BoundingBox around;
+    for (Point p : outline) {
+        p.rotate(-angle);
+        around.merge(p);
+    }
+    const Vec2d size = unscaled(around.size());
+    return size.x() * size.y() <= box.size.x() * box.size.y() * 1.5 ? angle : box.angle;
+}
+
 // Turns an object around until this direction points up, with its sides along those of the plate.
 void stand(ModelInstance &instance, const Vec3d &up)
 {
@@ -312,7 +417,7 @@ void stand(ModelInstance &instance, const Vec3d &up)
     };
     turn(Eigen::Quaterniond().setFromTwoVectors(up, Vec3d::UnitZ()));
     const Polygon outline = instance.get_object()->convex_hull_2d(instance.get_matrix());
-    if (const double angle = std::remainder(-smallest_box(outline.points).angle, PI / 2.); std::abs(angle) > radians(0.5))
+    if (const double angle = std::remainder(-straight(instance, outline.points), PI / 2.); std::abs(angle) > radians(0.5))
         turn(Eigen::Quaterniond(Eigen::AngleAxisd(angle, Vec3d::UnitZ())));
     instance.get_object()->invalidate_bounding_box();
     instance.get_object()->ensure_on_bed();
@@ -351,6 +456,43 @@ indexed_triangle_set support_blocks(const Print &print)
     }
     return mesh;
 }
+
+// Whether the user said where the supports go. The bridges left without supports by a former plan do not count.
+bool has_own_supports(const ModelObject &object, View &view)
+{
+    bool painted = false;
+    for (const ModelVolume *volume : object.volumes) {
+        if (volume->is_support_enforcer()) return true;
+        painted |= volume->is_fdm_support_painted();
+    }
+    if (!painted || object.instances.empty()) return painted;
+    const auto paint = Shape(object, *object.instances.front(), view).bridges();
+    return std::any_of(object.volumes.begin(), object.volumes.end(), [&](const ModelVolume *volume) {
+        const auto found = paint.find(volume);
+        return found == paint.end() ? volume->is_fdm_support_painted() : !(volume->supported_facets.get_data() == found->second->serialize());
+    });
+}
+
+// Returns how large they are, in mm².
+double leave_bridges_free(ModelObject &object, View &view)
+{
+    const auto paint = Shape(object, *object.instances.front(), view).bridges();
+    for (ModelVolume *volume : object.volumes)
+        if (const auto found = paint.find(volume); found != paint.end())
+            volume->supported_facets.set(*found->second);
+        else if (volume->is_model_part())
+            volume->supported_facets.reset();
+    double size = 0.;
+    for (const auto &[volume, selector] : paint) {
+        const Transform3d world = object.instances.front()->get_matrix_no_offset() * volume->get_matrix_no_offset();
+        for (const auto &[triangle, start] : selector->serialize().triangles_to_split) {
+            const stl_triangle_vertex_indices &corners = volume->mesh().its.indices[triangle];
+            const Vec3d a = volume->mesh().its.vertices[corners[0]].cast<double>(), b = volume->mesh().its.vertices[corners[1]].cast<double>(), c = volume->mesh().its.vertices[corners[2]].cast<double>();
+            size += (world.linear() * (b - a)).cross(world.linear() * (c - a)).norm() / 2.;
+        }
+    }
+    return size;
+}
 } // namespace
 
 // {object} -> the present posture first, then those worth a try, the most promising first.
@@ -385,16 +527,25 @@ json Engine::postures(const json &args)
     json list = json::array();
     for (const Posture &posture : kept)
         list.push_back({{"up", to_json(posture.up)}, {"height", posture.height}, {"width", posture.width}, {"depth", posture.depth}, {"contact", posture.contact},
-                        {"base", posture.base}, {"hanging", posture.hanging}, {"support", posture.support / 1000.}, {"scars", posture.scars},
+                        {"base", posture.base}, {"hanging", posture.hanging}, {"bridged", posture.bridged}, {"support", posture.support / 1000.}, {"scars", posture.scars},
                         {"shallow", posture.shallow}, {"fits", posture.fits}, {"needed", posture.needs_supports()}, {"risk", posture.risk}, {"cost", posture.cost}});
     return list;
 }
 
-// {turns?: [{object, up}], preset?, values?: {key: value}, objects?: [ids]}
+// {turns?: [{object, up}], preset?, values?: {key: value}, objects?: [ids], bridges?: true}
 // With objects, the values are for these ones only. Without, they go in the settings of the plate.
-void Engine::apply_plan(const json &plan)
+// bridges: no supports under the ceilings that hold from one wall to the other. It is painted, for the user to see and to change.
+// Returns how large they are, in mm².
+double Engine::apply_plan(const json &plan)
 {
-    if (plan.contains("objects") && objects_of(plan).empty()) throw UserError("Unknown object");
+    const bool                       partly  = plan.contains("objects");
+    const std::vector<ModelObject *> objects = partly ? objects_of(plan) : std::vector<ModelObject *>(m_model.objects.begin(), m_model.objects.end());
+    if (partly && objects.empty()) throw UserError("Unknown object");
+    std::set<const ModelObject *> free; // for this plan to choose where the supports go
+    if (plan.contains("bridges"))
+        for (const ModelObject *object : objects)
+            if (!object->instances.empty() && !has_own_supports(*object, view)) free.insert(object);
+
     std::vector<ModelInstance *> turned;
     for (const json &item : plan.value("turns", json::array())) {
         ModelObject &object = *object_by_id(item.at("object").get<size_t>());
@@ -416,8 +567,8 @@ void Engine::apply_plan(const json &plan)
         }
     }
     if (const json values = plan.value("values", json::object()); !values.empty()) {
-        if (plan.contains("objects")) {
-            for (ModelObject *object : objects_of(plan))
+        if (partly) {
+            for (ModelObject *object : objects)
                 for (const auto &[key, value] : values.items()) set_own_option(object->config, key, value);
         } else {
             if (values.contains("enable_support"))
@@ -426,7 +577,14 @@ void Engine::apply_plan(const json &plan)
             set_options({{"type", "print"}, {"values", values}, {"answers", {true, true, true}}});
         }
     }
-    if (turned.empty()) return;
+    double bridges = 0.;
+    for (ModelObject *object : objects)
+        if (free.count(object) != 0) {
+            if (plan["bridges"].get<bool>()) bridges += leave_bridges_free(*object, view);
+            else
+                for (ModelVolume *volume : object->volumes) volume->supported_facets.reset();
+        }
+    if (turned.empty()) return bridges;
 
     update_volume_states();
     bool crowded = false;
@@ -436,6 +594,7 @@ void Engine::apply_plan(const json &plan)
         for (const ModelInstance *other : instances_of(json::object())) crowded |= other != instance && box.intersects(other->get_object()->instance_bounding_box(*other));
     }
     if (crowded) put_aside(shown().locked ? place(turned) : arrange(false, 0.));
+    return bridges;
 }
 
 // Slices what a plan would give, apart from the plate, which does not change. With supports only if the object needs them.
@@ -451,6 +610,7 @@ json Engine::try_plan(const json &plan)
     Calib_Params       test;
     std::set<size_t>   decided; // the user already painted the supports of these objects
     bool               hanging = false;
+    double             bridges = 0.;
     Vec3d              size    = Vec3d::Zero();
     {
         struct Borrowed // the plate and the settings, given back whatever happens
@@ -471,9 +631,8 @@ json Engine::try_plan(const json &plan)
             m_model.plates_custom_gcodes.clear();
         }
         for (const ModelObject *object : m_model.objects)
-            if (std::any_of(object->volumes.begin(), object->volumes.end(), [](const ModelVolume *v) { return v->is_fdm_support_painted() || v->is_support_enforcer(); }))
-                decided.insert(object->id().id);
-        apply_plan(plan);
+            if (has_own_supports(*object, view)) decided.insert(object->id().id);
+        bridges = apply_plan(plan);
         update_volume_states();
         place_tower_inside();
         BoundingBoxf3 around;
@@ -543,6 +702,7 @@ json Engine::try_plan(const json &plan)
     reply["contact"]  = contact;
     reply["supports"] = support;
     reply["needed"]   = !needed && !decided.empty() ? json() : json(needed); // null: painted supports need the setting as it is
+    reply["bridges"]  = bridges > (needed ? 0. : HANGING); // small ones are not worth any painting when there are no supports
     reply["picture"]  = picture;
     reply["seconds"]  = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
     reply.erase("path");

@@ -89,7 +89,7 @@ void main() {
     final [head, rest] = File('test/fixtures/peg.step').readAsStringSync().split('DATA;\n');
     final [body, tail] = rest.split('ENDSEC;');
     final number = RegExp(r'#(\d+)'), drawing = data('Dessin.step'), text = StringBuffer('${head}DATA;\n');
-    for (var copy = 0; copy < 220; copy++) {
+    for (var copy = 0; copy < 500; copy++) {
       text.write(body.replaceAllMapped(number, (m) => '#${int.parse(m[1]!) + copy * 1000}'));
     }
     drawing.writeAsStringSync('${text}ENDSEC;$tail');
@@ -99,7 +99,9 @@ void main() {
     phone.device.picked = [(path: drawing.path, name: 'Dessin.step')];
     await tester.tap(find.text('Ouvrir un fichier'));
     await phone.until(() => find.textContaining('Lecture de la pièce').evaluate().isNotEmpty);
-    await phone.until(() => studio.percent > 0);
+    while (studio.percent <= 0) {
+      await phone.wait(30);
+    }
     await phone.shoot('120-reading');
     await tester.tap(find.text('Annuler'));
     await phone.idle();

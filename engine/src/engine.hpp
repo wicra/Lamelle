@@ -382,7 +382,7 @@ private:
 
     // ---- the best way to print an object (advisor.cpp)
     json postures(const json &args);
-    void apply_plan(const json &plan);
+    double apply_plan(const json &plan);
     json try_plan(const json &plan);
     int  m_trials = 0;
 

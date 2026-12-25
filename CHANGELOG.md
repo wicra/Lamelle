@@ -15,6 +15,11 @@
 - Elle s'arrête d'elle-même quand une face est à plat sur le plateau, avec une petite vibration.
 - « Déplacer » montre des flèches, « Échelle » un coin à tirer. Un doigt sur la pièce la déplace, comme avant.
 
+**Une meilleure configuration pour les pièces creuses**
+- « Comparer » reconnaît ce qui tient tout seul d'une paroi à l'autre : plus de supports au fond d'un caisson ou d'un tiroir. Sur certaines pièces, c'est des heures d'impression en moins.
+- Ces endroits sont peints sur la pièce : ils se voient, et se changent avec « Peindre », puis « Supports ».
+- Plus de posture en équilibre sur une arête. Une pièce se pose droite, le long de ses parois.
+
 **L'imprimante au complet**
 - « Contrôle » : chauffer, ventiler, déplacer la tête et le plateau, charger une bobine et dire ce qu'elle contient, mesurer le plateau, tout arrêter.
 - « Fichiers » : imprimer un fichier déjà dans l'imprimante, relancer une ancienne impression, retrouver ses vidéos.

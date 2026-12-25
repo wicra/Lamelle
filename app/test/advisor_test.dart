@@ -5,13 +5,20 @@ import 'package:slicer_mobile/state/advisor.dart';
 import 'package:slicer_mobile/ui/advisor_sheet.dart';
 
 /// Postures with the measures that matter to the test.
-Posture posture({List<double> up = const [0, 0, 1], double height = 50, double support = 0, double hanging = 0, double cost = 20, bool fits = true}) =>
-    Posture({'up': up, 'height': height, 'support': support, 'hanging': hanging, 'cost': cost, 'fits': fits, 'needed': hanging > 60});
+Posture posture({
+  List<double> up = const [0, 0, 1],
+  double height = 50,
+  double support = 0,
+  double hanging = 0,
+  double bridged = 0,
+  double cost = 20,
+  bool fits = true,
+}) => Posture({'up': up, 'height': height, 'support': support, 'hanging': hanging, 'bridged': bridged, 'cost': cost, 'fits': fits, 'needed': hanging > 60});
 
 const down = [0.0, 0.0, -1.0], side = [1.0, 0.0, 0.0], leaning = [0.6, 0.0, 0.8];
 
-Trial trial(Plan plan, {double minutes = 60, double grams = 20, double supports = 0, bool? needed = false}) =>
-    Trial(plan, {'time': minutes * 60, 'grams': grams, 'supports': supports, 'needed': needed});
+Trial trial(Plan plan, {double minutes = 60, double grams = 20, double supports = 0, bool? needed = false, bool bridges = false}) =>
+    Trial(plan, {'bridges': bridges, 'time': minutes * 60, 'grams': grams, 'supports': supports, 'needed': needed});
 
 Presets presets({String print = '0.20mm Standard', bool own = false}) => Presets({
   'printer': {
@@ -56,6 +63,35 @@ void main() {
     expect(plans[1].request['turns'], [
       {'object': 7, 'up': down},
     ]);
+  });
+
+  test('a hollow object is also tried without supports under what holds by itself', () {
+    // Already standing well: that comes first.
+    final well = posturePlans({
+      7: [posture(hanging: 100, bridged: 900, cost: 10), posture(up: side, cost: 30)],
+    });
+    expect([for (final p in well) p.words], ['', 'Creux sans supports', 'Couchée']);
+    expect([for (final p in well) p.request['bridges']], [null, true, true]);
+    // Or else what turns it, as a large object only gets one more trial.
+    final badly = posturePlans({
+      7: [posture(hanging: 900, bridged: 900, cost: 50), posture(up: side, cost: 10), posture(up: down, cost: 11), posture(up: leaning, cost: 12)],
+    });
+    expect([for (final p in badly) p.words], ['', 'Couchée', 'Retournée', 'Basculée de 37°', 'Creux sans supports']);
+    // Several objects that stand well.
+    final many = posturePlans({
+      1: [posture(bridged: 300)],
+      2: [posture()],
+    });
+    expect([for (final p in many) p.words], ['', 'Creux sans supports']);
+    // What was tried is what is asked for.
+    expect(trial(well[1], needed: true, bridges: true).request, {
+      'turns': <Json>[],
+      'values': {'enable_support': true},
+      'bridges': true,
+    });
+    expect(trial(well[2]).request['bridges'], false);
+    // Supports inside of a hollow object leave their marks there.
+    expect(trial(well[0], needed: true).score, greaterThan(trial(well[1], needed: true, bridges: true).score));
   });
 
   test('with several objects, only those that gain something turn', () {
