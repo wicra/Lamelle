@@ -35,13 +35,19 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | Path | Role |
 |---|---|
 | `src/engine.h` | C API: `sc_call(method, json)` for everything that computes, `sc_view_*` for touch and drawing. |
-| `src/presets.cpp` | Printers, filaments, print settings, user presets, limits and linked settings. |
-| `src/model.cpp` | Plate: import, move, cut, arrange, orient, repair, undo, 3MF projects. |
+| `src/presets.cpp` | Printers, print settings, limits and linked settings, the session kept between two starts. |
+| `src/profiles.cpp`, `src/archive.hpp` | The user's own profiles, and those of the desktop: import and export. Zip archives. |
+| `src/filaments.cpp`, `src/flush.cpp` | The filaments of the plate, and what is purged between two of them. |
+| `src/model.cpp` | Plate: import, move, arrange, orient, repair, undo, 3MF projects. |
 | `src/plates.cpp` | One plate of a project that has several, as `PartPlateList` of the desktop. |
+| `src/cut.cpp` | Cutting an object: any direction, tenons, pins, clips, dovetail. |
+| `src/ranges.cpp`, `src/ears.cpp` | Settings between two heights of an object. Brim ears. |
 | `src/paint.cpp` | Painting supports, seam, colours and fuzzy skin with the finger. |
 | `src/text.cpp` | Text raised from an object or carved into it. |
 | `src/calibration.cpp` | Test prints that tune a filament. |
+| `src/tower.cpp` | Size and place of the prime tower before slicing. |
 | `src/slicing.cpp`, `src/preview.cpp` | Slicing, statistics, thumbnails, layer preview. |
+| `src/advisor.cpp` | The best way to print an object: measures its postures, then slices plans apart from the plate. |
 | `src/view/` | OpenGL ES 3 view on its own thread, camera, picking. |
 | `src/gui/` | Stands in for wxWidgets so that `ConfigManipulation.cpp` of the desktop compiles unchanged. |
 | `src/desktop_only.cpp`, `shims/` | Replace OpenVDB, OpenSSL... and the headers of OpenCASCADE where they are not needed. |

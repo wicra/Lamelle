@@ -448,6 +448,9 @@ class _PrepareBar extends StatelessWidget {
     // Arranging only helps what is not larger than the plate.
     final fits = outside.every((i) => i.size[0] <= presets.size[0] && i.size[1] <= presets.size[1] && i.size[2] <= presets.size[2]);
     final fresh = studio.result != null && !studio.outdated;
+    // Names take room: only when they tell something.
+    final count = presets.filaments.length;
+    final named = count == 1 || count <= 3 && presets.filaments.map((f) => f.label).toSet().length > 1;
     return Padding(
       padding: const EdgeInsets.all(10),
       child: Column(
@@ -479,9 +482,8 @@ class _PrepareBar extends StatelessWidget {
                       onPressed: () => _openSettings(context),
                     ),
                   ),
-                // With their names, several would push the button that adds one off the screen.
                 for (final (i, f) in presets.filaments.indexed)
-                  presets.filaments.length > (wide ? 3 : 1)
+                  !named
                       ? DotButton(
                           name: 'Filament ${i + 1}, ${f.label}',
                           color: f.color,

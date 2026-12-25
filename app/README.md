@@ -4,12 +4,18 @@ A complete slicer for Elegoo printers that runs entirely on the phone: no server
 Internet. It uses ElegooSlicer's own engine ([`../engine`](../engine/README.md)), so it produces the same G-code.
 Independent application, not affiliated with ELEGOO. AGPL-3.0.
 
-**Does:** STL / STEP / 3MF (one plate or all) / OBJ / AMF / SVG import (also "Open with", sharing and zip archives), several objects, move / turn / resize /
-lay flat / copy / cut / arrange / auto-orient / repair / variable layers, painted supports, seam, colours and rough
-surface, raised or carved text, parts and modifiers, settings per object, every setting of the desktop with search and user profiles, up to 16
-filaments, test prints to calibrate a filament (temperature, flow, pressure advance, retraction, maximum flow), layer
-preview with G-code, pause / filament change / G-code at a layer, 3MF projects, G-code export, sending and following a print on the local network
-(Centauri 2, Centauri Carbon 2, Klipper/Moonraker) or from anywhere through Home Assistant, choice of the tray of each filament, camera, light and speed of the printer, slicing with the screen off, light and dark themes, tablets.
+**Does:**
+
+- Import STL / STEP / 3MF (one plate or all) / OBJ / AMF / SVG, also with "Open with", sharing and zip archives.
+- Best settings: compares postures and profiles by really slicing them, with fewer supports in mind.
+- Several objects and copies: move, turn, resize, lay flat, arrange, orient, repair, simplify, split, merge, cut with connectors.
+- Raised or carved text, parts and modifiers, painted supports, seam, colours and rough surface, brim ears, variable layers.
+- Every setting of the desktop with search, for the plate, one object, or between two heights of it. User profiles, shared with the desktop.
+- Up to 16 filaments, purge volumes, test prints to calibrate one (temperature, flow, pressure advance, retraction, maximum flow).
+- Layer preview with G-code; pause, filament change or G-code at a layer. 3MF projects, G-code export.
+- Sending and following a print on the local network (Centauri 2, Centauri Carbon 2, Klipper/Moonraker) or from anywhere through Home
+  Assistant; choice of the tray of each filament, camera, light and speed of the printer.
+- Slicing with the screen off, light and dark themes, tablets.
 
 **Does not:** the first Centauri Carbon over the network, iOS (needs a Mac to build).
 
@@ -47,7 +53,7 @@ For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) i
 |---|---|
 | `lib/engine/` | `native.dart` binds the C API, `engine.dart` runs the heavy calls in one background isolate, `models.dart` types the answers. |
 | `lib/state/studio.dart` | State of the app: plate, presets, slicing, projects. Every action goes through `run` / `edit`. |
-| `lib/state/` | `settings.dart` (one preset or object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers), `watch.dart` (the printer followed live). |
+| `lib/state/` | `intake.dart` (files given to the app), `advisor.dart` (best settings), `settings.dart` (one preset or object), `cut.dart`, `heights.dart`, `ears.dart` (tools on an object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers), `watch.dart` (the printer followed live). |
 | `lib/ui/` | Screens. `home.dart` is the plate; `plate_view.dart` turns fingers into camera, moves and paint. |
 | `lib/printer/` | `PrinterLink` port, with `centauri2.dart` (MQTT + HTTP), `moonraker.dart` and `home_assistant.dart` (Elegoo integration, needs its actions `upload_gcode` and `start_print`). |
 | `lib/platform.dart` | `Device` port: files, sharing, texture, notification. Android side in `MainActivity.kt`, channel `slicer/device`. |
