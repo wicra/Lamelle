@@ -499,6 +499,19 @@ class Slicing(unittest.TestCase):
         self.assertIn("; filament used [g]", text)
         self.assertIn("thumbnail begin", text)
 
+    def test_twice(self):
+        """Nothing changed, or a change was undone: the same G-code, not an empty one."""
+        engine("model.add", path=str(TSHAPE))
+        first = engine("slice")
+        self.assertGreater(first["grams"], 1)
+        self.assertEqual(engine("slice"), first)
+        engine("rotate", axis=[1, 0, 0], angle=90)
+        engine("undo")
+        self.assertEqual(engine("slice"), first)
+        engine("preview.show", on=True)
+        self.assertEqual(len(engine("preview.info")["layers"]), first["layers"])
+        engine("preview.show", on=False)
+
     def test_problems_found_while_slicing_are_explained(self):
         write_stl(f"{work}/foot.stl", box_triangles(0, 0, 0, 0.05, 0.05, 3) + box_triangles(0, 0, 3, 20, 20, 20))
         engine("model.add", path=f"{work}/foot.stl")
@@ -596,11 +609,11 @@ class Step(unittest.TestCase):
                 result = engine("model.add", path=path)
                 item = result["scene"]["objects"][-1]
                 self.assertEqual(item["name"], "Boîte")
-                self.assertEqual(item["openEdges"], 0)
+                self.assertEqual([part["openEdges"] for part in item["volumes"]], [0, 0])
                 box = item["instances"][0]
                 for low, high, wanted in zip(box["min"], box["max"], (30, 20, 20)):
                     self.assertAlmostEqual(high - low, wanted, delta=0.02)
-                self.assertGreater(item["triangles"], 60)
+                self.assertGreater(sum(part["triangles"] for part in item["volumes"]), 60)
         self.assertEqual([part["name"] for part in item["volumes"]], ["Plate", "Peg"])
 
     def test_broken(self):

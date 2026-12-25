@@ -146,7 +146,8 @@ if (ENGINE_STEP)
     add_library(slic3r_step STATIC "${S}/Model.cpp" "${S}/Format/STEP.cpp")
     target_compile_definitions(slic3r_step PRIVATE USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
     target_include_directories(slic3r_step BEFORE PRIVATE ${OpenCASCADE_INCLUDE_DIR} ${_engine_includes} "${DEPS_INCLUDE_DIR}")
-    target_link_libraries(slic3r_step PUBLIC TKXDESTEP PRIVATE admesh libigl mcut miniz boost_libs clipper Clipper2 semver nlohmann_json Eigen3::Eigen TBB::tbb)
+    # A static OpenCASCADE does not tell which of its libraries needs which.
+    target_link_libraries(slic3r_step PUBLIC -Wl,--start-group ${OpenCASCADE_LIBRARIES} -Wl,--end-group PRIVATE admesh libigl mcut miniz boost_libs clipper Clipper2 semver nlohmann_json Eigen3::Eigen TBB::tbb)
     set_source_files_properties(src/desktop_only.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_WITH_STEP)
 endif ()
 

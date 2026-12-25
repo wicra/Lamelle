@@ -48,6 +48,7 @@ void main() {
         touched.add('drag $from');
         await tester.timedDragFrom(from, anywhere() - from, const Duration(milliseconds: 120));
       } else if (choice < 17) {
+        if (find.byType(PlateView).evaluate().isEmpty) continue; // another page is open
         touched.add('hold');
         await tester.longPressAt(tester.getCenter(find.byType(PlateView)) + Offset(random.nextDouble() * 60 - 30, random.nextDouble() * 60 - 30));
       } else if (choice < 19) {
