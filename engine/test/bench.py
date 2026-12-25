@@ -3,6 +3,7 @@
     SLICER_ENGINE_LIB=... SLICER_RESOURCES=... ELEGOO_SLICER=/opt/slicer python3 bench.py [runs]
 
 Both start, open a project, slice it and write its G-code. The best of the runs is kept: the others tell what else the computer did.
+The engine leaves a core to the phone, so the desktop is measured twice: with as many cores as the engine uses, and with all.
 Prints a table for docs/PERFORMANCES.md.
 """
 import json
@@ -60,50 +61,54 @@ def measure(command, env=None):
     return time.monotonic() - start, usage.ru_maxrss / 1024, said
 
 
-def main():
-    here = pathlib.Path(__file__).parent
-    sys.path.insert(0, str(here))
+def prepare(folder):
+    """The projects, in a process of their own: a child begins with the memory of its parent, which would be counted."""
     from engine import Engine
 
-    runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
-    with tempfile.TemporaryDirectory() as folder:
-        engine = Engine(LIBRARY, RESOURCES, f"{folder}/data", f"{folder}/temp")
-        engine("printer.select", preset="Elegoo Centauri 2 0.4 nozzle")
-        vase(f"{folder}/vase.stl", 1000, 500)
-        pieces = {
-            "Benchy": [dict(ready="benchy", name="Benchy")],
-            "Lapin de Stanford, supports en arbre": [dict(ready="bunny", name="Bunny")],
-            "Test complet d’Autodesk": [dict(ready="fdm-test", name="Test")],
-            "Vase d’un million de triangles": [dict(path=f"{folder}/vase.stl", name="vase.stl")],
-            "Plateau de 9 Benchy": [dict(ready="benchy", name="Benchy")],
-        }
-        projects = {}
-        for name, files in pieces.items():
-            engine("clear")
-            engine("config.set", type="print", values={"enable_support": "arbre" in name, "support_type": "tree(auto)"})
-            for file in files:
-                objects = engine("model.add", settings=False, **file)["objects"]
-            if "9" in name:
-                engine("duplicate", objects=objects, copies=8)
-                engine("arrange")
-            projects[name] = f"{folder}/{len(projects)}.3mf"
-            engine("project.save", path=projects[name])
-            engine("config.set", type="print", values={"enable_support": False})
-        engine("clear")
-        engine("memory", trim=True)
+    engine = Engine(LIBRARY, RESOURCES, f"{folder}/data", f"{folder}/temp")
+    engine("printer.select", preset="Elegoo Centauri 2 0.4 nozzle")
+    vase(f"{folder}/vase.stl", 1000, 500)
+    projects = {}
 
-        official = dict(os.environ, LD_LIBRARY_PATH=f"{DESKTOP}/bin:{DESKTOP}/lib:{DESKTOP}/usr/lib")
-        for name, project in projects.items():
-            ours, theirs = [], []
+    def project(title, copies=1, supports=False, **file):
+        engine("clear")
+        engine("config.set", type="print", values={"enable_support": supports, "support_type": "tree(auto)"})
+        objects = engine("model.add", settings=False, **file)["objects"]
+        if copies > 1:
+            engine("duplicate", objects=objects, copies=copies - 1)
+            engine("arrange")
+        projects[title] = f"{folder}/{len(projects)}.3mf"
+        engine("project.save", path=projects[title])
+
+    project("Benchy", ready="benchy", name="Benchy")
+    project("Lapin de Stanford, supports en arbre", ready="bunny", name="Bunny", supports=True)
+    project("Test complet d’Autodesk", ready="fdm-test", name="Test")
+    project("Vase d’un million de triangles", path=f"{folder}/vase.stl", name="vase.stl")
+    project("Plateau de 9 Benchy", ready="benchy", name="Benchy", copies=9)
+    print(json.dumps(projects))
+
+
+def main():
+    here = pathlib.Path(__file__).resolve()
+    sys.path.insert(0, str(here.parent))
+    if sys.argv[1:2] == ["prepare"]:
+        return prepare(sys.argv[2])
+    runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+    official = dict(os.environ, LD_LIBRARY_PATH=f"{DESKTOP}/bin:{DESKTOP}/lib:{DESKTOP}/usr/lib")
+    with tempfile.TemporaryDirectory() as folder:
+        for name, project in json.loads(measure([sys.executable, str(here), "prepare", folder])[2].splitlines()[-1]).items():
+            ours, theirs, all_cores = [], [], []
             for run in range(runs):
                 pathlib.Path(f"{folder}/{run}").mkdir(exist_ok=True)
-                spent, memory, said = measure([sys.executable, "-c", ALONE, str(here), LIBRARY, RESOURCES, f"{folder}/{run}", project, f"{folder}/ours.gcode"])
+                spent, memory, said = measure([sys.executable, "-c", ALONE, str(here.parent), LIBRARY, RESOURCES, f"{folder}/{run}", project, f"{folder}/ours.gcode"])
                 ours.append((spent, memory, json.loads(said.splitlines()[-1])["slicing"]))
-                out = pathlib.Path(f"{folder}/out")
-                out.mkdir(exist_ok=True)
-                theirs.append(measure(["xvfb-run", "-a", f"{DESKTOP}/bin/elegoo-slicer", "--slice", "0", "--outputdir", str(out), project], official)[:2])
-            best = [min(column) for column in zip(*ours)], [min(column) for column in zip(*theirs)]
-            print(f"| {name} | {best[0][0]:.1f} s | {best[1][0]:.1f} s | {best[0][1]:.0f} Mo | {best[1][1]:.0f} Mo | {best[0][2]:.1f} s |", flush=True)
+                pathlib.Path(f"{folder}/out").mkdir(exist_ok=True)
+                desktop = ["xvfb-run", "-a", f"{DESKTOP}/bin/elegoo-slicer", "--slice", "0", "--outputdir", f"{folder}/out", project]
+                cores = sorted(os.sched_getaffinity(0))
+                theirs.append(measure(["taskset", "-c", ",".join(map(str, cores[1:] or cores)), *desktop], official)[:2])
+                all_cores.append(measure(desktop, official)[:2])
+            (spent, memory, slicing), (spent2, memory2), (spent3, _) = [[min(column) for column in zip(*runs)] for runs in (ours, theirs, all_cores)]
+            print(f"| {name} | {spent:.1f} s | {spent2:.1f} s | {spent3:.1f} s | {memory:.0f} Mo | {memory2:.0f} Mo | {slicing:.1f} s |", flush=True)
 
 
 if __name__ == "__main__":

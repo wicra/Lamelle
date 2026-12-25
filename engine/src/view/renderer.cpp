@@ -24,7 +24,7 @@ namespace sc {
 namespace {
 // How many segments of the layers are drawn while the view moves, from what the last pictures took in milliseconds.
 constexpr size_t SEGMENTS = 150000, SEGMENTS_LEAST = 30000, SEGMENTS_MOST = 1200000;
-constexpr double GOAL = 9., SLOW = 13., FAST = 6.;
+constexpr double GOAL = 12., SLOW = 17., FAST = 8.;
 // How long the GPU is kept at a time for the whole picture.
 constexpr double PART = 10.;
 
@@ -658,13 +658,16 @@ double Renderer::wait_for_gpu()
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
-void Renderer::learn(size_t drawn, double milliseconds)
+void Renderer::learn(size_t drawn, bool light, double milliseconds)
 {
     size_t &most = m_speed.segments;
-    if (milliseconds > SLOW && drawn > SEGMENTS_LEAST)
-        most = std::max(SEGMENTS_LEAST, size_t(double(std::min(drawn, most)) * std::clamp(GOAL / milliseconds, 0.35, 0.85)));
-    else if (milliseconds < FAST && drawn > most * 2 / 3)
-        most = std::min(SEGMENTS_MOST, most + most / 3);
+    if (milliseconds > SLOW && drawn > SEGMENTS_LEAST) {
+        most        = std::max(SEGMENTS_LEAST, size_t(double(std::min(drawn, most)) * std::clamp(GOAL / milliseconds, 0.35, 0.85)));
+        m_too_many = drawn; // not again before long: the picture would go back and forth between two amounts of details
+    } else if (milliseconds < FAST) {
+        m_too_many = std::min(SEGMENTS_MOST, m_too_many + m_too_many / 200);
+        if (light) most = std::max(most, std::min({SEGMENTS_MOST, m_too_many - 1, most + most / 3}));
+    }
 }
 
 bool Renderer::draw_window(const Frame &frame)
@@ -679,14 +682,14 @@ bool Renderer::draw_window(const Frame &frame)
     if (frame.gcode) {
         m_viewer.set_budget(m_speed.segments);
         light = m_viewer.is_light();
-        drawn = light ? m_speed.segments : m_viewer.get_shown_segments_count();
+        drawn = m_viewer.get_drawn_segments_count();
     }
     const auto start = std::chrono::steady_clock::now();
     draw(frame, width, height);
     if (!swap()) return false;
     wait_for_gpu();
     const double taken = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    if (frame.gcode) learn(drawn, taken);
+    if (frame.gcode) learn(drawn, light, taken);
     m_speed.width   = width;
     m_speed.height  = height;
     m_speed.last    = taken;

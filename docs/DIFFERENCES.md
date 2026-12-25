@@ -47,7 +47,7 @@ diffèrent les commentaires de date et de version.
 
 | Sur le PC | Dans Lamelle | |
 |---|---|---|
-| Aperçu par couche, par vitesse, débit, température… | Pareil. L'aperçu se simplifie pendant qu'on le tourne, pour rester fluide. | ✅ |
+| Aperçu par couche, par vitesse, débit, température… | Pareil. Pendant qu'on le tourne, les traits trop petits pour être vus sont reliés : il reste fluide et net. | ✅ |
 | Pause, changement de filament, G-code à une couche | Pareil. | ✅ |
 | Voir le G-code | Pareil. | ✅ |
 | Ouvrir un G-code existant | Sur son propre plateau, sans fermer le projet, et **il peut partir à l'imprimante**. Comprend aussi PrusaSlicer, Cura, Bambu Studio, Simplify3D et ideaMaker. L'app demande avant d'envoyer celui d'une autre imprimante. | ➕ |

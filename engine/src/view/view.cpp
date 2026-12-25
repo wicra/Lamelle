@@ -706,6 +706,16 @@ void View::load_preview(GCodeProcessorResult &gcode, std::vector<std::string> co
 {
     const libvgcode::Viewer *shown = nullptr;
     on_gl([&](Renderer &renderer) { shown = &renderer.viewer(); });
+    // The numbers of a G-code are rounded, which gives each move a flow of its own. The viewer would start a new line for each.
+    for (size_t i = 1, first = 0; i < gcode.moves.size(); ++i) {
+        const GCodeProcessorResult::MoveVertex &start = gcode.moves[first];
+        GCodeProcessorResult::MoveVertex       &move  = gcode.moves[i];
+        if (move.type == start.type && move.extrusion_role == start.extrusion_role && move.width == start.width && move.height == start.height &&
+            std::abs(move.mm3_per_mm - start.mm3_per_mm) <= 0.05f * start.mm3_per_mm)
+            move.mm3_per_mm = start.mm3_per_mm;
+        else
+            first = i;
+    }
     // Here, and without the drawing thread. The viewer only tells this function from its brothers.
     libvgcode::GCodeInputData data = libvgcode::convert(gcode, colors, {}, *shown);
     std::vector<GCodeProcessorResult::MoveVertex>().swap(gcode.moves);

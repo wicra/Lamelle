@@ -101,7 +101,7 @@ private:
     bool   draw(const Frame &frame, int width, int height, const Layers &layers = {});
     bool   swap();
     double wait_for_gpu(); // milliseconds
-    void   learn(size_t drawn, double milliseconds);
+    void   learn(size_t drawn, bool light, double milliseconds);
     void   draw_bed(const Frame &frame, const Matrix4f &matrix);
     void   draw_items(const std::vector<Frame::Item> &items, const Frame &frame, const Matrix4f &view, const Matrix4f &projection);
     void   draw_lines(const std::vector<Vec3f> &points, const Matrix4f &matrix, const ColorRGBA &color);
@@ -125,5 +125,6 @@ private:
     libvgcode::Viewer m_viewer;
     Speed             m_speed;
     double            m_rate = 0.; // segments drawn in a millisecond
+    size_t            m_too_many = size_t(-1) / 2; // segments that took too long
 };
 } // namespace sc

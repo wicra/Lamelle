@@ -5,16 +5,17 @@ Corrections: follow the switch of the desktop shaders to four components (it no 
 G-code they come from.
 
 Speed: what can appear is listed once, and moving a slider only chooses a part of the list; the vertices of a segment are shared
-and segments are drawn by batches; set_budget() gives a lighter picture while the view moves, and render_part() draws the whole
-one in several times. A layer is found without reading all the vertices.
+and segments are drawn by batches; set_budget() gives a lighter picture while the view moves: small segments are joined first, and
+layers skipped only when that is not enough. render_part() draws the whole one in several times. A layer is found without reading
+all the vertices.
 
 Memory: half floats for sizes and angles, and nothing is kept twice.
 
 diff --git a/include/Viewer.hpp b/include/Viewer.hpp
-index fa3236f..7b22872 100644
+index fa3236f..776aaf9 100644
 --- a/include/Viewer.hpp
 +++ b/include/Viewer.hpp
-@@ -60,6 +60,19 @@ public:
+@@ -60,6 +60,20 @@ public:
      // using the given camera matrices.
      //
      void render(const Mat4x4& view_matrix, const Mat4x4& projection_matrix);
@@ -25,6 +26,7 @@ index fa3236f..7b22872 100644
 +    //
 +    void set_budget(size_t segments);
 +    bool is_light();
++    size_t get_drawn_segments_count();
 +    //
 +    // For a drawing made in several times: how many segments it has, and to draw some of them. The options come with the last ones.
 +    //
@@ -164,58 +166,69 @@ index f104eef..265b566 100644
      // Size of the data sent to gpu, in bytes.
      //
 diff --git a/src/ShadersES.hpp b/src/ShadersES.hpp
-index e688fa7..d3da57a 100644
+index e688fa7..b3671bc 100644
 --- a/src/ShadersES.hpp
 +++ b/src/ShadersES.hpp
-@@ -12,7 +12,8 @@ namespace libvgcode {
+@@ -10,9 +10,12 @@
  
+ namespace libvgcode {
+ 
++// Each shader of the segments has a second version, with LAYERS: one layer drawn as high as several, with their ridges painted on it.
  static const char* Segments_Vertex_Shader_ES =
  "#version 300 es\n"
 -"precision lowp usampler2D;\n"
++"#line 1\n"
 +"precision highp sampler2D;\n"
 +"precision highp usampler2D;\n"
  "#define POINTY_CAPS\n"
  "#define FIX_TWISTING\n"
  "const vec3  light_top_dir = vec3(-0.4574957, 0.4574957, 0.7624929);\n"
-@@ -31,7 +32,10 @@ static const char* Segments_Vertex_Shader_ES =
+@@ -31,7 +34,14 @@ static const char* Segments_Vertex_Shader_ES =
  "uniform sampler2D height_width_angle_tex;\n"
  "uniform sampler2D color_tex;\n"
  "uniform usampler2D segment_index_tex;\n"
 -"in float vertex_id_float;\n"
 +"uniform int first;          // place in segment_index_tex of the first one of this drawing\n"
++"#ifdef LAYERS\n"
 +"uniform float stretch;      // one layer stands for this many\n"
++"out vec3 lights;            // of a ridge: towards the camera on top or under, on its side, then what turns away\n"
++"out vec3 ridges;            // how many layers from the edge; how one of them is seen: share of what turns away, start of the rest\n"
++"#endif\n"
 +"uniform int grey_below;     // vertices of the layers under the one looked at\n"
 +"uniform float grey;\n"
  "out vec3 color;\n"
  "vec3 decode_color(float color) {\n"
  "  int c = int(round(color));\n"
-@@ -56,8 +60,9 @@ static const char* Segments_Vertex_Shader_ES =
+@@ -56,9 +66,11 @@ static const char* Segments_Vertex_Shader_ES =
  "  return (tex_size.y == 1) ? ivec2(id, 0) : ivec2(id % tex_size.x, id / tex_size.x);\n"
  "}\n"
  "void main() {\n"
 -"  int vertex_id = int(vertex_id_float);\n"
 -"  int id_a = int(texelFetch(segment_index_tex, tex_coord_u(segment_index_tex, gl_InstanceID), 0).r);\n"
+-"  int id_b = id_a + 1;\n"
 +"  // eight vertices for each segment, SEGMENTS_BATCH segments for each instance\n"
 +"  int vertex_id = gl_VertexID & 7;\n"
-+"  int id_a = int(texelFetch(segment_index_tex, tex_coord_u(segment_index_tex, first + gl_InstanceID * 64 + (gl_VertexID >> 3)), 0).r);\n"
- "  int id_b = id_a + 1;\n"
++"  uint place = texelFetch(segment_index_tex, tex_coord_u(segment_index_tex, first + gl_InstanceID * 64 + (gl_VertexID >> 3)), 0).r;\n"
++"  int id_a = int(place & 0xFFFFFFu);\n"
++"  int id_b = id_a + 1 + int(place >> 24); // several small segments drawn as one\n"
  "  vec3 pos_a = texelFetch(position_tex, tex_coord(position_tex, id_a), 0).xyz;\n"
  "  vec3 pos_b = texelFetch(position_tex, tex_coord(position_tex, id_b), 0).xyz;\n"
-@@ -100,12 +105,23 @@ static const char* Segments_Vertex_Shader_ES =
+ "  vec3 line = pos_b - pos_a;\n"
+@@ -100,31 +112,72 @@ static const char* Segments_Vertex_Shader_ES =
  "    );\n"
  "  int id = vertex_id < 4 ? id_a : id_b;\n"
  "  vec3 endpoint_pos = vertex_id < 4 ? pos_a : pos_b;\n"
 -"  vec3 height_width_angle = texelFetch(height_width_angle_tex, tex_coord(height_width_angle_tex, id), 0).xyz;\n"
 +"  vec4 hwa_a = texelFetch(height_width_angle_tex, tex_coord(height_width_angle_tex, id_a), 0);\n"
 +"  vec4 hwa_b = texelFetch(height_width_angle_tex, tex_coord(height_width_angle_tex, id_b), 0);\n"
-+"  if (stretch > 1.0) {\n"
-+"    // down to the next layer drawn, but not under the plate\n"
-+"    float height = vertex_id < 4 ? hwa_a.x : hwa_b.x;\n"
-+"    float top = endpoint_pos.z + 0.5 * height;\n"
-+"    endpoint_pos.z = top - 0.5 * min(height * stretch, max(top, height));\n"
-+"    hwa_a.x = min(hwa_a.x * stretch, max(pos_a.z + 0.5 * hwa_a.x, hwa_a.x));\n"
-+"    hwa_b.x = min(hwa_b.x * stretch, max(pos_b.z + 0.5 * hwa_b.x, hwa_b.x));\n"
-+"  }\n"
++"#ifdef LAYERS\n"
++"  // down to the next layer drawn, but not under the plate\n"
++"  float height = vertex_id < 4 ? hwa_a.x : hwa_b.x;\n"
++"  float top = endpoint_pos.z + 0.5 * height;\n"
++"  endpoint_pos.z = top - 0.5 * min(height * stretch, max(top, height));\n"
++"  hwa_a.x = min(hwa_a.x * stretch, max(pos_a.z + 0.5 * hwa_a.x, hwa_a.x));\n"
++"  hwa_b.x = min(hwa_b.x * stretch, max(pos_b.z + 0.5 * hwa_b.x, hwa_b.x));\n"
++"#endif\n"
 +"  vec4 hwa = vertex_id < 4 ? hwa_a : hwa_b;\n"
 +"  vec3 height_width_angle = hwa.xyz;\n"
  "#ifdef FIX_TWISTING\n"
@@ -229,19 +242,104 @@ index e688fa7..d3da57a 100644
  "  vec3 diagonal_dir_border = normalize(closer_height_width_angle.x * line_up_dir + closer_height_width_angle.y * line_right_dir);\n"
  "#else\n"
  "  vec3 camera_view_dir = normalize(endpoint_pos - camera_position);\n"
-@@ -141,8 +157,10 @@ static const char* Segments_Vertex_Shader_ES =
+ "  vec3 diagonal_dir_border = normalize(height_width_angle.x * line_up_dir + height_width_angle.y * line_right_dir);\n"
+ "#endif\n"
++"#ifdef LAYERS\n"
++"  bool is_vertical_view = false; // the height is always seen\n"
++"#else\n"
+ "  bool is_vertical_view = abs(dot(camera_view_dir, line_up_dir)) / abs(dot(diagonal_dir_border, line_up_dir)) >\n"
+ "    abs(dot(camera_view_dir, line_right_dir)) / abs(dot(diagonal_dir_border, line_right_dir));\n"
++"#endif\n"
+ "  vec2 signs = horizontal_vertical_view_signs_array[vertex_id + 8 * int(is_vertical_view)];\n"
+ "#ifndef POINTY_CAPS\n"
+ "  if (vertex_id == 2 || vertex_id == 7) signs = -horizontal_vertical_view_signs_array[(vertex_id - 2) + 8 * int(is_vertical_view)];\n"
+ "#endif\n"
+ "  float view_right_sign = sign(dot(-camera_view_dir, line_right_dir));\n"
+ "  float view_top_sign = sign(dot(-camera_view_dir, line_up_dir));\n"
++"#ifdef LAYERS\n"
++"  if (view_right_sign == 0.0) view_right_sign = 1.0;\n"
++"#endif\n"
+ "  float half_height = 0.5 * height_width_angle.x;\n"
+ "  float half_width = 0.5 * height_width_angle.y;\n"
+ "  vec3 horizontal_dir = half_width * line_right_dir;\n"
+ "  vec3 vertical_dir = half_height * line_up_dir;\n"
+ "  float horizontal_sign = signs.x * view_right_sign;\n"
+ "  float vertical_sign = signs.y * view_top_sign;\n"
++"#ifdef LAYERS\n"
++"  // the edge of the first ridge, then straight down to the edge of the next layer drawn\n"
++"  // wider towards the inside of the object, over what a slope would leave open up to the next layer drawn\n"
++"  float wide = min(2.0 * height_width_angle.x / height, 9.0);\n"
++"  float inside = sign(hwa_a.w) * view_right_sign;\n"
++"  float near = inside > 0.0 ? wide : 1.0;\n"
++"  float far = inside < 0.0 ? wide : inside > 0.0 ? 1.0 : min(0.5 + 0.25 * wide, 3.0);\n"
++"  float edge = 1.0 - height / height_width_angle.x;\n"
++"  float down = 0.5;\n"
++"  if (signs.y > 0.0) {\n"
++"    down = 0.0;\n"
++"    horizontal_sign = -view_right_sign * far;\n"
++"  }\n"
++"  else if (signs.y < 0.0) {\n"
++"    down = height_width_angle.x / height + 0.5;\n"
++"    horizontal_sign = view_right_sign * near;\n"
++"    vertical_sign = -view_top_sign * (2.0 - edge);\n"
++"  }\n"
++"  else {\n"
++"    horizontal_sign *= near;\n"
++"    vertical_sign = view_top_sign * edge;\n"
++"  }\n"
++"#endif\n"
+ "  vec3 pos = endpoint_pos + horizontal_sign * horizontal_dir + vertical_sign * vertical_dir;\n"
+ "  if (vertex_id == 2 || vertex_id == 7) {\n"
+ "    float line_dir_sign = (vertex_id == 2) ? -1.0 : 1.0;\n"
+@@ -141,24 +194,55 @@ static const char* Segments_Vertex_Shader_ES =
  "    }\n"
  "  }\n"
  "  vec3 eye_position = (view_matrix * vec4(pos, 1.0)).xyz;\n"
 +"  // bias of wipes and options, against z-fighting\n"
 +"  eye_position.z += hwa.w;\n"
++"  vec3 color_base = decode_color(id < grey_below ? grey : texelFetch(color_tex, tex_coord(color_tex, id), 0).r);\n"
++"#ifdef LAYERS\n"
++"  color = color_base;\n"
++"  vec3 facing = mat3(view_matrix) * (view_top_sign * line_up_dir);\n"
++"  vec3 aside = mat3(view_matrix) * (view_right_sign * line_right_dir);\n"
++"  lights = vec3(lighting(eye_position, facing), lighting(eye_position, aside), lighting(eye_position, -facing));\n"
++"  // a ridge hides a part of the one behind it: seen from high enough, only what faces the camera is left\n"
++"  float slope = height_width_angle.y / height * abs(dot(camera_view_dir, line_up_dir)) / max(abs(dot(camera_view_dir, line_right_dir)), 1e-3);\n"
++"  ridges = vec3(down, max(0.0, 0.5 - 0.5 * slope), max(0.0, 1.0 - 2.0 / (1.0 + slope)));\n"
++"#else\n"
  "  vec3 eye_normal = (view_matrix * vec4(normalize(pos - endpoint_pos), 0.0)).xyz;\n"
 -"  vec3 color_base = decode_color(texelFetch(color_tex, tex_coord(color_tex, id), 0).r);\n"
-+"  vec3 color_base = decode_color(id < grey_below ? grey : texelFetch(color_tex, tex_coord(color_tex, id), 0).r);\n"
  "  color = color_base * lighting(eye_position, eye_normal);\n"
++"#endif\n"
  "  gl_Position = projection_matrix * vec4(eye_position, 1.0);\n"
  "}\n";
-@@ -158,7 +176,8 @@ static const char* Segments_Fragment_Shader_ES =
+ 
+ static const char* Segments_Fragment_Shader_ES =
+ "#version 300 es\n"
++"#line 1\n"
+ "precision highp float;\n"
+ "in vec3 color;\n"
++"#ifdef LAYERS\n"
++"in vec3 lights;\n"
++"in vec3 ridges;\n"
++"#endif\n"
+ "out vec4 fragment_color;\n"
+ "void main() {\n"
++"#ifdef LAYERS\n"
++"  float light = mix(lights.x, lights.y, min(2.0 * ridges.x, 1.0));\n"
++"  if (ridges.x > 0.5) {\n"
++"    float start = mix(lights.x, lights.y, ridges.z);\n"
++"    float place = fract(ridges.x - 0.5);\n"
++"    light = place < ridges.y ? mix(lights.y, lights.z, place / ridges.y) : mix(start, lights.y, (place - ridges.y) / (1.0 - ridges.y));\n"
++"    // too thin to be told apart\n"
++"    float mean = 0.5 * mix(start + lights.y, lights.y + lights.z, ridges.y);\n"
++"    light = mix(light, mean, smoothstep(0.35, 0.8, fwidth(ridges.x)));\n"
++"  }\n"
++"  fragment_color = vec4(color * light, 1.0);\n"
++"#else\n"
+ "  fragment_color = vec4(color, 1.0);\n"
++"#endif\n"
+ "}\n";
  
  static const char* Options_Vertex_Shader_ES =
  "#version 300 es\n"
@@ -251,7 +349,7 @@ index e688fa7..d3da57a 100644
  "const vec3  light_top_dir = vec3(-0.4574957, 0.4574957, 0.7624929);\n"
  "const float light_top_diffuse = 0.6 * 0.8;\n"
  "const float light_top_specular = 0.6 * 0.125;\n"
-@@ -174,6 +193,9 @@ static const char* Options_Vertex_Shader_ES =
+@@ -174,6 +258,9 @@ static const char* Options_Vertex_Shader_ES =
  "uniform sampler2D height_width_angle_tex;\n"
  "uniform sampler2D color_tex;\n"
  "uniform usampler2D segment_index_tex;\n"
@@ -261,7 +359,7 @@ index e688fa7..d3da57a 100644
  "in vec3 in_position;\n"
  "in vec3 in_normal;\n"
  "out vec3 color;\n"
-@@ -200,8 +222,9 @@ static const char* Options_Vertex_Shader_ES =
+@@ -200,8 +287,9 @@ static const char* Options_Vertex_Shader_ES =
  "  return (tex_size.y == 1) ? ivec2(id, 0) : ivec2(id % tex_size.x, id / tex_size.x);\n"
  "}\n"
  "void main() {\n"
@@ -273,7 +371,7 @@ index e688fa7..d3da57a 100644
  "  vec3 offset = texelFetch(position_tex, tex_coord(position_tex, id), 0).xyz - vec3(0.0, 0.0, 0.5 * height_width.x);\n"
  "  height_width *= scaling_factor;\n"
  "  mat3 scale_matrix = mat3(\n"
-@@ -209,8 +232,9 @@ static const char* Options_Vertex_Shader_ES =
+@@ -209,8 +297,9 @@ static const char* Options_Vertex_Shader_ES =
  "    0.0, height_width.y, 0.0,\n"
  "    0.0, 0.0, height_width.x);\n"
  "  vec3 eye_position = (view_matrix * vec4(scale_matrix * in_position + offset, 1.0)).xyz;\n"
@@ -285,10 +383,10 @@ index e688fa7..d3da57a 100644
  "  gl_Position = projection_matrix * vec4(eye_position, 1.0);\n"
  "}\n";
 diff --git a/src/Viewer.cpp b/src/Viewer.cpp
-index 612a1ed..e0e7a37 100644
+index 612a1ed..432cc02 100644
 --- a/src/Viewer.cpp
 +++ b/src/Viewer.cpp
-@@ -42,6 +42,28 @@ void Viewer::render(const Mat4x4& view_matrix, const Mat4x4& projection_matrix)
+@@ -42,6 +42,33 @@ void Viewer::render(const Mat4x4& view_matrix, const Mat4x4& projection_matrix)
      m_impl->render(view_matrix, projection_matrix);
  }
  
@@ -301,6 +399,11 @@ index 612a1ed..e0e7a37 100644
 +bool Viewer::is_light()
 +{
 +    return m_impl->is_light();
++}
++
++size_t Viewer::get_drawn_segments_count()
++{
++    return m_impl->get_drawn_segments_count();
 +}
 +
 +size_t Viewer::get_shown_segments_count()
@@ -318,10 +421,20 @@ index 612a1ed..e0e7a37 100644
  {
      return m_impl->get_view_type();
 diff --git a/src/ViewerImpl.cpp b/src/ViewerImpl.cpp
-index 1c52ffe..7272ef6 100644
+index 1c52ffe..f912edc 100644
 --- a/src/ViewerImpl.cpp
 +++ b/src/ViewerImpl.cpp
-@@ -349,7 +349,7 @@ void ViewerImpl::TextureData::init(size_t vertices_count)
+@@ -337,7 +337,8 @@ void ViewerImpl::TextureData::init(size_t vertices_count)
+     size_t rows_count = vertices_count / m_width;
+     if (vertices_count > rows_count * m_width)
+         ++rows_count;
+-    m_height = std::min(rows_count, OpenGLWrapper::max_texture_size());
++    // 24 bits for a vertex: the lists use the others
++    m_height = std::min({ rows_count, OpenGLWrapper::max_texture_size(), (size_t(1) << 24) / m_width });
+     m_count = rows_count / m_height;
+     if (rows_count > m_count * m_height)
+         ++m_count;
+@@ -349,7 +350,7 @@ void ViewerImpl::TextureData::init(size_t vertices_count)
      m_tex_ids = std::vector<TexIds>(m_count);
  }
  
@@ -330,7 +443,7 @@ index 1c52ffe..7272ef6 100644
  {
      if (m_count == 0)
          return;
-@@ -383,17 +383,17 @@ void ViewerImpl::TextureData::set_positions(const std::vector<Vec3>& positions)
+@@ -383,17 +384,17 @@ void ViewerImpl::TextureData::set_positions(const std::vector<Vec3>& positions)
          glsafe(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST));
          glsafe(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0));
          if (remaining >= tex_capacity) {
@@ -354,7 +467,7 @@ index 1c52ffe..7272ef6 100644
  
          remaining = (remaining > tex_capacity) ? remaining - tex_capacity: 0;
      }
-@@ -402,7 +402,7 @@ void ViewerImpl::TextureData::set_positions(const std::vector<Vec3>& positions)
+@@ -402,7 +403,7 @@ void ViewerImpl::TextureData::set_positions(const std::vector<Vec3>& positions)
      glsafe(glPixelStorei(GL_UNPACK_ALIGNMENT, curr_unpack_alignment));
  }
  
@@ -363,7 +476,7 @@ index 1c52ffe..7272ef6 100644
  {
      if (m_count == 0)
          return;
-@@ -436,17 +436,17 @@ void ViewerImpl::TextureData::set_heights_widths_angles(const std::vector<Vec3>&
+@@ -436,17 +437,17 @@ void ViewerImpl::TextureData::set_heights_widths_angles(const std::vector<Vec3>&
          glsafe(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST));
          glsafe(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0));
          if (remaining >= tex_capacity) {
@@ -387,7 +500,7 @@ index 1c52ffe..7272ef6 100644
  
          remaining = (remaining > tex_capacity) ? remaining - tex_capacity : 0;
      }
-@@ -496,8 +496,8 @@ void ViewerImpl::TextureData::set_colors(const std::vector<float>& colors)
+@@ -496,8 +497,8 @@ void ViewerImpl::TextureData::set_colors(const std::vector<float>& colors)
              // the last row is only partially fitted with data, send it separately
              glsafe(glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, static_cast<GLsizei>(w), static_cast<GLsizei>(h), 0, GL_RED, GL_FLOAT, nullptr));
              glsafe(glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h - 1), GL_RED, GL_FLOAT, &colors[offset]));
@@ -398,12 +511,12 @@ index 1c52ffe..7272ef6 100644
          }
          m_colors_size += m_tex_ids[i].colors.second * sizeof(float);
  
-@@ -508,21 +508,11 @@ void ViewerImpl::TextureData::set_colors(const std::vector<float>& colors)
+@@ -508,21 +509,11 @@ void ViewerImpl::TextureData::set_colors(const std::vector<float>& colors)
      glsafe(glPixelStorei(GL_UNPACK_ALIGNMENT, curr_unpack_alignment));
  }
  
 -void ViewerImpl::TextureData::set_enabled_segments(const std::vector<uint32_t>& enabled_segments)
-+void ViewerImpl::TextureData::set_list(EList list, const std::vector<uint32_t>& vertices)
++void ViewerImpl::TextureData::set_list(EList list, const std::vector<uint32_t>& vertices, const std::vector<uint8_t>& more)
  {
      if (m_count == 0)
          return;
@@ -421,7 +534,7 @@ index 1c52ffe..7272ef6 100644
      int curr_bound_texture = 0;
      glsafe(glGetIntegerv(GL_TEXTURE_BINDING_2D, &curr_bound_texture));
      int curr_unpack_alignment = 0;
-@@ -531,113 +521,44 @@ void ViewerImpl::TextureData::set_enabled_segments(const std::vector<uint32_t>&
+@@ -531,113 +522,44 @@ void ViewerImpl::TextureData::set_enabled_segments(const std::vector<uint32_t>&
      glsafe(glPixelStorei(GL_UNPACK_ALIGNMENT, 1));
  
      const size_t tex_capacity = max_texture_capacity();
@@ -546,10 +659,10 @@ index 1c52ffe..7272ef6 100644
 -                curr_options.push_back(opt - static_cast<uint32_t>(curr_tex_id * tex_capacity));
 +        // places in the textures of the vertices
 +        std::vector<uint32_t> own;
-+        if (offset > 0) {
++        if (offset > 0 || !more.empty()) {
 +            own.reserve(part.count);
 +            for (size_t j = part.first; j < part.first + part.count; ++j) {
-+                own.push_back(vertices[j] - offset);
++                own.push_back((vertices[j] - offset) | (more.empty() ? 0 : uint32_t(more[j]) << 24));
              }
          }
 +        const uint32_t* data = own.empty() ? vertices.data() : own.data();
@@ -570,7 +683,7 @@ index 1c52ffe..7272ef6 100644
      }
  
      glsafe(glBindTexture(GL_TEXTURE_2D, curr_bound_texture));
-@@ -647,8 +568,9 @@ void ViewerImpl::TextureData::set_enabled_options(const std::vector<uint32_t>& e
+@@ -647,8 +569,9 @@ void ViewerImpl::TextureData::set_enabled_options(const std::vector<uint32_t>& e
  void ViewerImpl::TextureData::reset()
  {
      for (TexIds& ids : m_tex_ids) {
@@ -582,7 +695,7 @@ index 1c52ffe..7272ef6 100644
          delete_textures(ids.colors.first);
          delete_textures(ids.heights_widths_angles.first);
          delete_textures(ids.positions.first);
-@@ -662,8 +584,7 @@ void ViewerImpl::TextureData::reset()
+@@ -662,8 +585,7 @@ void ViewerImpl::TextureData::reset()
      m_positions_size = 0;
      m_height_width_angle_size = 0;
      m_colors_size = 0;
@@ -592,7 +705,7 @@ index 1c52ffe..7272ef6 100644
  }
  
  std::pair<unsigned int, size_t> ViewerImpl::TextureData::get_positions_tex_id(size_t id) const
-@@ -684,44 +605,15 @@ std::pair<unsigned int, size_t> ViewerImpl::TextureData::get_colors_tex_id(size_
+@@ -684,44 +606,15 @@ std::pair<unsigned int, size_t> ViewerImpl::TextureData::get_colors_tex_id(size_
      return m_tex_ids[id].colors;
  }
  
@@ -640,20 +753,43 @@ index 1c52ffe..7272ef6 100644
      return ret;
  }
  #endif // ENABLE_OPENGL_ES
-@@ -763,6 +655,12 @@ void ViewerImpl::init(const std::string& opengl_context_version)
-     m_uni_segments_height_width_angle_tex_id = glGetUniformLocation(m_segments_shader_id, "height_width_angle_tex");
-     m_uni_segments_colors_tex_id             = glGetUniformLocation(m_segments_shader_id, "color_tex");
-     m_uni_segments_segment_index_tex_id      = glGetUniformLocation(m_segments_shader_id, "segment_index_tex");
-+#ifdef ENABLE_OPENGL_ES
-+    m_uni_segments_first_id                  = glGetUniformLocation(m_segments_shader_id, "first");
-+    m_uni_segments_stretch_id                = glGetUniformLocation(m_segments_shader_id, "stretch");
-+    m_uni_segments_grey_below_id             = glGetUniformLocation(m_segments_shader_id, "grey_below");
-+    m_uni_segments_grey_id                   = glGetUniformLocation(m_segments_shader_id, "grey");
+@@ -752,9 +645,26 @@ void ViewerImpl::init(const std::string& opengl_context_version)
+     // segments shader
+ #ifdef ENABLE_OPENGL_ES
+     m_segments_shader_id = init_shader("segments", Segments_Vertex_Shader_ES, Segments_Fragment_Shader_ES);
++    const auto with_layers = [](std::string shader) {
++        return shader.replace(shader.find("#line"), 0, "#define LAYERS\n");
++    };
++    m_layers_shader_id = init_shader("layers", with_layers(Segments_Vertex_Shader_ES).c_str(), with_layers(Segments_Fragment_Shader_ES).c_str());
++    for (const auto& [id, uniforms] : { std::make_pair(m_segments_shader_id, &m_uni_segments), std::make_pair(m_layers_shader_id, &m_uni_layers) }) {
++        uniforms->view_matrix = glGetUniformLocation(id, "view_matrix");
++        uniforms->projection_matrix = glGetUniformLocation(id, "projection_matrix");
++        uniforms->camera_position = glGetUniformLocation(id, "camera_position");
++        uniforms->position_tex = glGetUniformLocation(id, "position_tex");
++        uniforms->height_width_angle_tex = glGetUniformLocation(id, "height_width_angle_tex");
++        uniforms->color_tex = glGetUniformLocation(id, "color_tex");
++        uniforms->segment_index_tex = glGetUniformLocation(id, "segment_index_tex");
++        uniforms->first = glGetUniformLocation(id, "first");
++        uniforms->stretch = glGetUniformLocation(id, "stretch");
++        uniforms->grey_below = glGetUniformLocation(id, "grey_below");
++        uniforms->grey = glGetUniformLocation(id, "grey");
++    }
++    glcheck();
+ #else
+     m_segments_shader_id = init_shader("segments", Segments_Vertex_Shader, Segments_Fragment_Shader);
+-#endif // ENABLE_OPENGL_ES
+ 
+     m_uni_segments_view_matrix_id            = glGetUniformLocation(m_segments_shader_id, "view_matrix");
+     m_uni_segments_projection_matrix_id      = glGetUniformLocation(m_segments_shader_id, "projection_matrix");
+@@ -771,6 +681,7 @@ void ViewerImpl::init(const std::string& opengl_context_version)
+            m_uni_segments_height_width_angle_tex_id != -1 &&
+            m_uni_segments_colors_tex_id != -1 &&
+            m_uni_segments_segment_index_tex_id != -1);
 +#endif // ENABLE_OPENGL_ES
-     glcheck();
-     assert(m_uni_segments_view_matrix_id != -1 &&
-            m_uni_segments_projection_matrix_id != -1 &&
-@@ -787,6 +685,11 @@ void ViewerImpl::init(const std::string& opengl_context_version)
+ 
+     m_segment_template.init();
+ 
+@@ -787,6 +698,11 @@ void ViewerImpl::init(const std::string& opengl_context_version)
      m_uni_options_height_width_angle_tex_id = glGetUniformLocation(m_options_shader_id, "height_width_angle_tex");
      m_uni_options_colors_tex_id             = glGetUniformLocation(m_options_shader_id, "color_tex");
      m_uni_options_segment_index_tex_id      = glGetUniformLocation(m_options_shader_id, "segment_index_tex");
@@ -665,7 +801,20 @@ index 1c52ffe..7272ef6 100644
      glcheck();
      assert(m_uni_options_view_matrix_id != -1 &&
             m_uni_options_projection_matrix_id != -1 &&
-@@ -880,14 +783,29 @@ void ViewerImpl::reset()
+@@ -860,6 +776,12 @@ void ViewerImpl::shutdown()
+         glsafe(glDeleteProgram(m_segments_shader_id));
+         m_segments_shader_id = 0;
+     }
++#ifdef ENABLE_OPENGL_ES
++    if (m_layers_shader_id != 0) {
++        glsafe(glDeleteProgram(m_layers_shader_id));
++        m_layers_shader_id = 0;
++    }
++#endif // ENABLE_OPENGL_ES
+     m_initialized = false;
+     OpenGLWrapper::unload_opengl();
+ }
+@@ -880,14 +802,33 @@ void ViewerImpl::reset()
      m_cog_marker.reset();
  #endif // VGCODE_ENABLE_COG_AND_TOOL_MARKERS
  
@@ -680,6 +829,10 @@ index 1c52ffe..7272ef6 100644
 +    m_options_vertices = std::vector<uint32_t>();
 +    m_faces = std::vector<uint32_t>();
 +    m_walls = std::vector<uint32_t>();
++    m_open_walls = BitSet<>();
++    m_walls_left = BitSet<>();
++    m_walls_right = BitSet<>();
++    m_joined = {};
 +    m_light_whole.clear();
 +    m_segments_shown = { 0, 0 };
 +    m_options_shown = { 0, 0 };
@@ -697,7 +850,7 @@ index 1c52ffe..7272ef6 100644
      delete_textures(m_enabled_options_tex_id);
      delete_buffers(m_enabled_options_buf_id);
      delete_textures(m_enabled_segments_tex_id);
-@@ -1003,6 +921,9 @@ void ViewerImpl::load(GCodeInputData&& gcode_data)
+@@ -1003,6 +944,9 @@ void ViewerImpl::load(GCodeInputData&& gcode_data)
          const PathVertex& v = m_vertices[i];
  
          m_layers.update(v, static_cast<uint32_t>(i));
@@ -707,7 +860,7 @@ index 1c52ffe..7272ef6 100644
  
          for (size_t j = 0; j < TIME_MODES_COUNT; ++j) {
              m_total_time[j] += v.times[j];
-@@ -1066,15 +987,22 @@ void ViewerImpl::load(GCodeInputData&& gcode_data)
+@@ -1066,15 +1010,27 @@ void ViewerImpl::load(GCodeInputData&& gcode_data)
      // the last component is a dummy float to comply with GL_RGBA32F format
      std::vector<Vec4> positions;
      std::vector<Vec4> heights_widths_angles;
@@ -719,6 +872,10 @@ index 1c52ffe..7272ef6 100644
      heights_widths_angles.reserve(m_vertices.size());
      extract_pos_and_or_hwa(m_vertices, m_travels_radius, m_wipes_radius, m_valid_lines_bitset, &positions, &heights_widths_angles, true);
 +#endif // ENABLE_OPENGL_ES
++
++#ifdef ENABLE_OPENGL_ES
++    study_walls();
++#endif // ENABLE_OPENGL_ES
  
      if (!positions.empty()) {
  #ifdef ENABLE_OPENGL_ES
@@ -727,10 +884,11 @@ index 1c52ffe..7272ef6 100644
          m_texture_data.set_positions(positions);
 +        positions = std::vector<Vec4>();
 +        extract_pos_and_or_hwa(m_vertices, m_travels_radius, m_wipes_radius, m_valid_lines_bitset, nullptr, &heights_widths_angles);
++        add_walls_sides(heights_widths_angles);
          // create and fill height, width and angle textures
          m_texture_data.set_heights_widths_angles(heights_widths_angles);
  #else
-@@ -1132,8 +1060,10 @@ void ViewerImpl::update_enabled_entities()
+@@ -1132,8 +1088,10 @@ void ViewerImpl::update_enabled_entities()
      if (m_vertices.empty())
          return;
  
@@ -741,7 +899,7 @@ index 1c52ffe..7272ef6 100644
      Interval range = m_view_range.get_visible();
  
      // when top layer only visualization is enabled, we need to render
-@@ -1153,6 +1083,18 @@ void ViewerImpl::update_enabled_entities()
+@@ -1153,6 +1111,18 @@ void ViewerImpl::update_enabled_entities()
              --range[0];
      }
  
@@ -760,7 +918,7 @@ index 1c52ffe..7272ef6 100644
      for (size_t i = range[0]; i < range[1]; ++i) {
          const PathVertex& v = m_vertices[i];
  
-@@ -1183,10 +1125,6 @@ void ViewerImpl::update_enabled_entities()
+@@ -1183,10 +1153,6 @@ void ViewerImpl::update_enabled_entities()
              enabled_segments.push_back(static_cast<uint32_t>(i));
      }
  
@@ -771,17 +929,135 @@ index 1c52ffe..7272ef6 100644
      m_enabled_segments_count = enabled_segments.size();
      m_enabled_options_count = enabled_options.size();
  
-@@ -1215,6 +1153,190 @@ void ViewerImpl::update_enabled_entities()
+@@ -1215,6 +1181,410 @@ void ViewerImpl::update_enabled_entities()
      m_settings.update_enabled_entities = false;
  }
  
 +#ifdef ENABLE_OPENGL_ES
++void ViewerImpl::study_walls()
++{
++    // about the width of a line, in mm
++    static const float CELL = 0.4f;
++
++    m_open_walls = BitSet<>();
++    m_walls_left = BitSet<>();
++    m_walls_right = BitSet<>();
++    if (!m_regular || m_layers.count() < 2)
++        return;
++
++    std::array<float, 4> box = { FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX };
++    for (const PathVertex& v : m_vertices) {
++        if (v.is_extrusion())
++            box = { std::min(box[0], v.position[0]), std::min(box[1], v.position[1]), std::max(box[2], v.position[0]), std::max(box[3], v.position[1]) };
++    }
++    if (box[0] > box[2])
++        return;
++    // an empty cell all around
++    const size_t columns = static_cast<size_t>((box[2] - box[0]) / CELL) + 3;
++    const size_t rows = static_cast<size_t>((box[3] - box[1]) / CELL) + 3;
++    if (columns > 4096 || rows > 4096)
++        return;
++
++    m_open_walls = BitSet<>(m_vertices.size());
++    m_walls_left = BitSet<>(m_vertices.size());
++    m_walls_right = BitSet<>(m_vertices.size());
++    std::vector<uint8_t> above(columns * rows, 0);
++    std::vector<uint8_t> own(columns * rows, 0);
++    const auto along = [&](size_t i, float step, const auto& use) {
++        const Vec3& a = m_vertices[i].position;
++        const Vec3& b = m_vertices[i + 1].position;
++        const float dx = b[0] - a[0];
++        const float dy = b[1] - a[1];
++        const int parts = 1 + static_cast<int>(std::sqrt(dx * dx + dy * dy) / step);
++        for (int j = 0; j < parts; ++j) {
++            const float at = (static_cast<float>(j) + 0.5f) / static_cast<float>(parts);
++            const size_t column = 1 + static_cast<size_t>((a[0] + at * dx - box[0]) / CELL);
++            const size_t row = 1 + static_cast<size_t>((a[1] + at * dy - box[1]) / CELL);
++            if (!use(row * columns + column))
++                return;
++        }
++    };
++    for (size_t layer = m_layers.count(); layer-- > 0;) {
++        const Interval& range = m_layers.get_layer_range(layer);
++        const size_t last = std::min<size_t>(range[1] + 1, m_vertices.size() - 1);
++        for (size_t i = range[0]; i < last; ++i) {
++            const PathVertex& v = m_vertices[i];
++            if (!m_valid_lines_bitset[i] || !v.is_extrusion())
++                continue;
++            if (v.role == EGCodeExtrusionRole::Perimeter || v.role == EGCodeExtrusionRole::ExternalPerimeter || v.role == EGCodeExtrusionRole::GapFill) {
++                along(i, 2.0f, [&](size_t cell) {
++                    const bool covered = above[cell] != 0 || above[cell - 1] != 0 || above[cell + 1] != 0 || above[cell - columns] != 0 || above[cell + columns] != 0;
++                    if (!covered)
++                        m_open_walls.set(i);
++                    return covered;
++                });
++            }
++            along(i, CELL, [&](size_t cell) { own[cell] = 1; return true; });
++        }
++        // the object is where there is something else next to the wall
++        for (size_t i = range[0]; i < last; ++i) {
++            const PathVertex& v = m_vertices[i];
++            if (!m_valid_lines_bitset[i] || !v.is_extrusion() || v.role != EGCodeExtrusionRole::ExternalPerimeter)
++                continue;
++            const Vec3& a = v.position;
++            const Vec3& b = m_vertices[i + 1].position;
++            const float dx = b[0] - a[0];
++            const float dy = b[1] - a[1];
++            const float away = 1.1f * v.width / std::max(std::sqrt(dx * dx + dy * dy), 1e-3f);
++            const auto filled = [&](float side) {
++                const float x = 0.5f * (a[0] + b[0]) - side * away * dy - box[0];
++                const float y = 0.5f * (a[1] + b[1]) + side * away * dx - box[1];
++                const float column = 1.0f + x / CELL;
++                const float row = 1.0f + y / CELL;
++                return column >= 0.0f && row >= 0.0f && column < static_cast<float>(columns) && row < static_cast<float>(rows) &&
++                    own[static_cast<size_t>(row) * columns + static_cast<size_t>(column)] != 0;
++            };
++            const bool left = filled(1.0f);
++            const bool right = filled(-1.0f);
++            if (left && !right)
++                m_walls_left.set(i);
++            else if (right && !left)
++                m_walls_right.set(i);
++        }
++        std::swap(above, own);
++        std::fill(own.begin(), own.end(), uint8_t(0));
++    }
++}
++
++void ViewerImpl::add_walls_sides(std::vector<Vec4>& heights_widths_angles) const
++{
++    // The bias of an extrusion is not used: far too small to be one, it tells on which side of the wall the object is.
++    for (size_t i = 0; i < std::min(m_walls_left.size, heights_widths_angles.size()); ++i) {
++        if (m_walls_left[i])
++            heights_widths_angles[i][3] = -1e-4f;
++        else if (m_walls_right[i])
++            heights_widths_angles[i][3] = 1e-4f;
++    }
++}
++
++bool ViewerImpl::is_hidden(size_t id) const
++{
++    const PathVertex& v = m_vertices[id];
++    if (!v.is_extrusion() || (m_open_walls.size > id && m_open_walls[id]))
++        return false;
++    switch (v.role)
++    {
++    case EGCodeExtrusionRole::Perimeter:
++    case EGCodeExtrusionRole::InternalInfill:
++    case EGCodeExtrusionRole::SolidInfill:
++    case EGCodeExtrusionRole::GapFill:
++    case EGCodeExtrusionRole::InternalBridgeInfill: { return true; }
++    default: { return false; }
++    }
++}
++
 +void ViewerImpl::collect_visible()
 +{
 +    m_segments.clear();
 +    m_options_vertices.clear();
 +    m_faces.clear();
 +    m_walls.clear();
++    m_joined = {};
 +
 +    const auto shown = [this](EGCodeExtrusionRole role) { return m_settings.extrusion_roles_visibility[size_t(role)]; };
 +    // the outside hides the rest, when it is there and shown
@@ -800,7 +1076,6 @@ index 1c52ffe..7272ef6 100644
 +        }
 +        if (!m_valid_lines_bitset[i])
 +            continue;
-+        bool inside = false;
 +        bool face = false;
 +        if (v.is_travel()) {
 +            if (!m_settings.options_visibility[size_t(EOptionType::Travels)])
@@ -813,30 +1088,80 @@ index 1c52ffe..7272ef6 100644
 +        else if (v.is_extrusion()) {
 +            if (!shown(v.role))
 +                continue;
-+            switch (v.role)
-+            {
-+            case EGCodeExtrusionRole::Perimeter:
-+            case EGCodeExtrusionRole::InternalInfill:
-+            case EGCodeExtrusionRole::SolidInfill:
-+            case EGCodeExtrusionRole::GapFill:
-+            case EGCodeExtrusionRole::InternalBridgeInfill: { inside = true; break; }
-+            case EGCodeExtrusionRole::TopSolidInfill:
-+            case EGCodeExtrusionRole::Ironing:
-+            case EGCodeExtrusionRole::BridgeInfill:
-+            case EGCodeExtrusionRole::BottomSurface: { face = true; break; }
-+            default: { break; }
-+            }
++            face = v.role == EGCodeExtrusionRole::TopSolidInfill || v.role == EGCodeExtrusionRole::Ironing ||
++                v.role == EGCodeExtrusionRole::BridgeInfill || v.role == EGCodeExtrusionRole::BottomSurface ||
++                (m_open_walls.size > i && m_open_walls[i]);
 +        }
 +        else
 +            continue;
 +        m_segments.push_back(id);
-+        if (filled && !inside)
++        if (filled && !is_hidden(i))
 +            (face ? m_faces : m_walls).push_back(id);
 +    }
 +
 +    m_texture_data.set_list(TextureData::EList::Segments, m_segments);
 +    m_texture_data.set_list(TextureData::EList::Options, m_options_vertices);
 +    m_lists_outdated = false;
++}
++
++const ViewerImpl::Joined& ViewerImpl::joined(size_t level)
++{
++    // how far from the real path, in mm: less than a pixel of a phone that shows a whole object
++    static const std::array<float, 3> TOLERANCES = { 0.02f, 0.05f, 0.1f };
++
++    Joined& ret = m_joined[level];
++    if (!ret.ids.empty())
++        return ret;
++
++    const std::vector<uint32_t>& all = m_walls.empty() ? m_segments : m_walls;
++    const float tolerance = TOLERANCES[level];
++    const size_t tex_capacity = std::max<size_t>(1, m_texture_data.max_texture_capacity());
++    const auto alike = [this](const PathVertex& a, const PathVertex& b) {
++        return a.type == b.type && a.role == b.role && a.extruder_id == b.extruder_id && a.color_id == b.color_id && a.layer_id == b.layer_id &&
++            std::abs(a.height - b.height) < 0.02f && std::abs(a.width - b.width) < 0.1f * a.width && std::abs(a.feedrate - b.feedrate) <= 0.15f * a.feedrate;
++    };
++
++    ret.ids.reserve(all.size() / 2);
++    ret.more.reserve(all.size() / 2);
++    for (size_t i = 0; i < all.size();) {
++        const uint32_t from = all[i];
++        const PathVertex& start = m_vertices[from];
++        // The directions, seen from the start, in which a straight line stays close to all the points passed.
++        float left_x = 0.0f, left_y = 0.0f, right_x = 0.0f, right_y = 0.0f, reached = 0.0f;
++        bool bounded = false;
++        size_t next = i;
++        for (; next < all.size() && next - i < 255; ++next) {
++            const uint32_t id = all[next];
++            if (id != from + (next - i) || (id + 1) / tex_capacity != from / tex_capacity || (next > i && !alike(start, m_vertices[id])))
++                break;
++            const Vec3& to = m_vertices[id + 1].position;
++            const float x = to[0] - start.position[0];
++            const float y = to[1] - start.position[1];
++            const float far = std::sqrt(x * x + y * y);
++            // never back, nor out of what the former points allow
++            if (next > i && (far < reached || (bounded && (left_x * y - left_y * x > 0.0f || right_x * y - right_y * x < 0.0f))))
++                break;
++            reached = far;
++            if (far <= tolerance)
++                continue;
++            const float side_x = -y / far * tolerance;
++            const float side_y = x / far * tolerance;
++            if (!bounded || left_x * (y + side_y) - left_y * (x + side_x) < 0.0f) {
++                left_x = x + side_x;
++                left_y = y + side_y;
++            }
++            if (!bounded || right_x * (y - side_y) - right_y * (x - side_x) > 0.0f) {
++                right_x = x - side_x;
++                right_y = y - side_y;
++            }
++            bounded = true;
++        }
++        next = std::max(next, i + 1);
++        ret.ids.push_back(from);
++        ret.more.push_back(static_cast<uint8_t>(next - i - 1));
++        i = next;
++    }
++    return ret;
 +}
 +
 +void ViewerImpl::update_light()
@@ -860,55 +1185,96 @@ index 1c52ffe..7272ef6 100644
 +        const auto first_it = std::lower_bound(list.begin(), list.end(), low);
 +        return std::make_pair(static_cast<size_t>(first_it - list.begin()), static_cast<size_t>(std::lower_bound(first_it, list.end(), high) - list.begin()));
 +    };
++    size_t low = layers_range[0];
++    size_t high = layers_range[1];
++    const auto count = [&](const std::vector<uint32_t>& list, size_t first_layer, size_t last_layer) {
++        const auto [first, last] = part(list, first_layer, last_layer);
++        return last - first;
++    };
 +
 +    // The last layer is seen from above, over what it does not cover of the one before. The first one from under.
 +    size_t whole = 0;
-+    size_t low = layers_range[0];
-+    size_t high = layers_range[1];
 +    const auto keep = [&](size_t layer) {
 +        const auto [first, last] = part(m_segments, layer, layer);
-+        if (whole > 0 && whole + last - first > m_budget / 3)
-+            return;
 +        whole += last - first;
-+        if (last > first)
++        const auto above = std::find_if(m_light_whole.begin(), m_light_whole.end(), [next = last](const auto& range) { return range.first == next; });
++        if (above != m_light_whole.end()) {
++            above->first = first;
++            above->second += last - first;
++        }
++        else if (last > first)
 +            m_light_whole.emplace_back(first, last - first);
 +        if (layer == high)
 +            --high;
 +        else
 +            ++low;
 +    };
-+    keep(high);
-+    keep(high);
-+    keep(low);
++    for (const bool top : { true, true, false }) {
++        const size_t layer = top ? high : low;
++        if (whole == 0 || whole + count(m_segments, layer, layer) <= m_budget / 3)
++            keep(layer);
++    }
 +
 +    static const std::vector<uint32_t> NOTHING;
-+    const bool filled = !m_walls.empty();
-+    const std::vector<uint32_t>& walls = filled ? m_walls : m_segments;
-+    const std::vector<uint32_t>& faces = filled ? m_faces : NOTHING;
-+    const auto count = [&](const std::vector<uint32_t>& list) {
-+        const auto [first, last] = part(list, low, high);
-+        return last - first;
-+    };
-+    const size_t walls_count = count(walls);
-+    const size_t faces_count = count(faces);
++    const std::vector<uint32_t>& faces = m_walls.empty() ? NOTHING : m_faces;
++
++    // An open object shows what is inside, which goes through the layers as walls do.
++    std::vector<uint32_t> inside;
++    m_light_inside_stretch = 1.0f;
++    if (!m_walls.empty() && layers_range[1] + 1 < m_layers.count()) {
++        const size_t deepest = high - std::min<size_t>(high - low, 40);
++        const auto [first, last] = part(m_segments, deepest, high);
++        const size_t hidden = std::count_if(m_segments.begin() + first, m_segments.begin() + last, [this](uint32_t id) { return is_hidden(id); });
++        const size_t stride = 1 + hidden / std::max<size_t>(m_budget / 4, 1);
++        for (size_t layer = deepest; layer <= high; ++layer) {
++            if ((high - layer) % stride != 0)
++                continue;
++            const auto [layer_first, layer_last] = part(m_segments, layer, layer);
++            std::copy_if(m_segments.begin() + layer_first, m_segments.begin() + layer_last, std::back_inserter(inside), [this](uint32_t id) { return is_hidden(id); });
++        }
++        m_light_inside_stretch = static_cast<float>(stride);
++        whole += inside.size();
++    }
++    m_light_inside_count = inside.size();
++    m_texture_data.set_list(TextureData::EList::Inside, inside);
++
 +    const size_t room = std::max(m_budget / 4, m_budget - std::min(whole, m_budget));
-+    // A surface is only on its layer, while a wall goes through many.
++    const size_t faces_count = count(faces, low, high);
++    // First without anything that can be seen: what the outside hides is left out, then its small segments are joined.
++    const std::vector<uint32_t>* walls = m_walls.empty() ? &m_segments : &m_walls;
++    const std::vector<uint8_t>* more = nullptr;
++    size_t walls_count = count(*walls, low, high);
++    for (size_t level = 0; level < m_joined.size() && walls_count + faces_count > room; ++level) {
++        const Joined& smaller = joined(level);
++        walls = &smaller.ids;
++        more = &smaller.more;
++        walls_count = count(*walls, low, high);
++    }
++    // Then one layer stands for several. A surface is only on its layer, while a wall goes through many.
 +    const bool all_faces = faces_count <= room / 2;
 +    const size_t steps = all_faces ? (walls_count + room - faces_count - 1) / (room - faces_count) : (walls_count + faces_count + room - 1) / room;
 +    const size_t stride = std::clamp<size_t>(steps, 1, std::max<size_t>(1, (high - low + 1) / 6));
 +
 +    std::vector<uint32_t> light;
-+    light.reserve((walls_count + faces_count) / stride + faces_count);
++    std::vector<uint8_t> light_more;
++    light.reserve(walls_count / stride + faces_count);
++    if (more != nullptr)
++        light_more.reserve(light.capacity());
 +    for (size_t layer = low; layer <= high; ++layer) {
-+        const bool drawn = (high - layer) % stride == 0;
-+        const auto [wall_first, wall_last] = drawn ? part(walls, layer, layer) : std::make_pair<size_t, size_t>(0, 0);
-+        const auto [face_first, face_last] = (drawn || all_faces) ? part(faces, layer, layer) : std::make_pair<size_t, size_t>(0, 0);
-+        std::merge(walls.begin() + wall_first, walls.begin() + wall_last, faces.begin() + face_first, faces.begin() + face_last, std::back_inserter(light));
++        const bool drawn = (high - layer) % stride == 0 || layer == low; // with the brim
++        auto [wall, wall_last] = drawn ? part(*walls, layer, layer) : std::make_pair<size_t, size_t>(0, 0);
++        auto [face, face_last] = (drawn || all_faces) ? part(faces, layer, layer) : std::make_pair<size_t, size_t>(0, 0);
++        while (wall < wall_last || face < face_last) {
++            const bool is_wall = face == face_last || (wall < wall_last && (*walls)[wall] < faces[face]);
++            if (more != nullptr)
++                light_more.push_back(is_wall ? (*more)[wall] : 0);
++            light.push_back(is_wall ? (*walls)[wall++] : faces[face++]);
++        }
 +    }
 +    m_light = true;
 +    m_light_count = light.size();
 +    m_light_stretch = static_cast<float>(stride);
-+    m_texture_data.set_list(TextureData::EList::Light, light);
++    m_texture_data.set_list(TextureData::EList::Light, light, light_more);
 +}
 +
 +void ViewerImpl::set_budget(size_t segments)
@@ -940,6 +1306,18 @@ index 1c52ffe..7272ef6 100644
 +    return m_light;
 +}
 +
++size_t ViewerImpl::get_drawn_segments_count()
++{
++    const size_t shown = get_shown_segments_count();
++    if (!m_light)
++        return shown;
++    size_t ret = m_light_count + m_light_inside_count;
++    for (const auto& [first, count] : m_light_whole) {
++        ret += count;
++    }
++    return ret;
++}
++
 +size_t ViewerImpl::get_shown_segments_count()
 +{
 +    update_all();
@@ -962,7 +1340,7 @@ index 1c52ffe..7272ef6 100644
  static float encode_color(const Color& color) {
      const int r = static_cast<int>(color[0]);
      const int g = static_cast<int>(color[1]);
-@@ -1234,6 +1356,19 @@ void ViewerImpl::update_colors_texture()
+@@ -1234,6 +1604,19 @@ void ViewerImpl::update_colors_texture()
      const size_t top_layer_id = m_settings.top_layer_only_view_range ? m_layers.get_view_range()[1] : 0;
      const bool color_top_layer_only = m_view_range.get_full()[1] != m_view_range.get_visible()[1];
  
@@ -982,7 +1360,7 @@ index 1c52ffe..7272ef6 100644
      // Based on current settings and slider position, we might want to render some
      // vertices as dark grey. Use either that or the normal color (from the cache).
      std::vector<float> colors(m_vertices_colors.size());
-@@ -1279,15 +1414,25 @@ void ViewerImpl::update_colors()
+@@ -1279,15 +1662,25 @@ void ViewerImpl::update_colors()
      // If some part of the preview should be rendered in dark grey, it is taken
      // care of in update_colors_texture. That is to avoid the need to recalculate
      // the "normal" color on every slider move.
@@ -1008,7 +1386,7 @@ index 1c52ffe..7272ef6 100644
      if (m_settings.update_view_full_range)
          update_view_full_range();
  
-@@ -1296,10 +1441,24 @@ void ViewerImpl::render(const Mat4x4& view_matrix, const Mat4x4& projection_matr
+@@ -1296,10 +1689,25 @@ void ViewerImpl::render(const Mat4x4& view_matrix, const Mat4x4& projection_matr
  
      if (m_settings.update_colors)
          update_colors();
@@ -1023,6 +1401,7 @@ index 1c52ffe..7272ef6 100644
 +            runs.push_back({ TextureData::EList::Segments, first, count, 1.0f });
 +        }
 +        runs.push_back({ TextureData::EList::Light, 0, m_light_count, m_light_stretch });
++        runs.push_back({ TextureData::EList::Inside, 0, m_light_inside_count, m_light_inside_stretch });
 +    }
 +    else
 +        runs.push_back({ TextureData::EList::Segments, m_segments_shown.first, m_segments_shown.second - m_segments_shown.first, 1.0f });
@@ -1033,7 +1412,7 @@ index 1c52ffe..7272ef6 100644
      render_options(view_matrix, projection_matrix);
  
  #if VGCODE_ENABLE_COG_AND_TOOL_MARKERS
-@@ -1420,6 +1579,9 @@ bool ViewerImpl::is_option_visible(EOptionType type) const
+@@ -1420,6 +1828,9 @@ bool ViewerImpl::is_option_visible(EOptionType type) const
  void ViewerImpl::toggle_option_visibility(EOptionType type)
  {
      m_settings.options_visibility[size_t(type)] = ! m_settings.options_visibility[size_t(type)];
@@ -1043,7 +1422,7 @@ index 1c52ffe..7272ef6 100644
      const Interval old_enabled_range = m_view_range.get_enabled();
      update_view_full_range();
      const Interval& new_enabled_range = m_view_range.get_enabled();
-@@ -1442,6 +1604,9 @@ bool ViewerImpl::is_extrusion_role_visible(EGCodeExtrusionRole role) const
+@@ -1442,6 +1853,9 @@ bool ViewerImpl::is_extrusion_role_visible(EGCodeExtrusionRole role) const
  void ViewerImpl::toggle_extrusion_role_visibility(EGCodeExtrusionRole role)
  {
      m_settings.extrusion_roles_visibility[size_t(role)] = ! m_settings.extrusion_roles_visibility[size_t(role)];
@@ -1053,7 +1432,7 @@ index 1c52ffe..7272ef6 100644
      update_view_full_range();
      m_settings.update_enabled_entities = true;
      m_settings.update_colors = true;
-@@ -1460,6 +1625,21 @@ void ViewerImpl::set_view_visible_range(Interval::value_type min, Interval::valu
+@@ -1460,6 +1874,21 @@ void ViewerImpl::set_view_visible_range(Interval::value_type min, Interval::valu
  
  float ViewerImpl::get_estimated_time_at(size_t id) const
  {
@@ -1075,7 +1454,7 @@ index 1c52ffe..7272ef6 100644
      return std::accumulate(m_vertices.begin(), m_vertices.begin() + id + 1, 0.0f, 
          [this](float a, const PathVertex& v) { return a + v.times[static_cast<size_t>(m_settings.time_mode)]; });
  }
-@@ -1732,6 +1912,10 @@ void ViewerImpl::update_view_full_range()
+@@ -1732,6 +2161,10 @@ void ViewerImpl::update_view_full_range()
      const bool wipes_visible   = m_settings.options_visibility[size_t(EOptionType::Wipes)];
  
      auto first_it = m_vertices.begin();
@@ -1086,7 +1465,7 @@ index 1c52ffe..7272ef6 100644
      while (first_it != m_vertices.end() &&
             (first_it->layer_id < layers_range[0] || !is_visible(*first_it, m_settings))) {
          ++first_it;
-@@ -1754,6 +1938,10 @@ void ViewerImpl::update_view_full_range()
+@@ -1754,6 +2187,10 @@ void ViewerImpl::update_view_full_range()
          }
  
          auto last_it = first_it;
@@ -1097,7 +1476,7 @@ index 1c52ffe..7272ef6 100644
          while (last_it != m_vertices.end() && last_it->layer_id <= layers_range[1]) {
              ++last_it;
          }
-@@ -1795,6 +1983,15 @@ void ViewerImpl::update_view_full_range()
+@@ -1795,6 +2232,15 @@ void ViewerImpl::update_view_full_range()
              const Interval& full_range = m_view_range.get_full();
              auto top_first_it = m_vertices.begin() + full_range[0];
              bool shortened = false;
@@ -1113,7 +1492,7 @@ index 1c52ffe..7272ef6 100644
              while (top_first_it != m_vertices.end() && (top_first_it->layer_id < layers_range[1] || !is_visible(*top_first_it, m_settings))) {
                  ++top_first_it;
                  shortened = true;
-@@ -1880,7 +2077,7 @@ void ViewerImpl::update_color_ranges()
+@@ -1880,9 +2326,12 @@ void ViewerImpl::update_color_ranges()
  void ViewerImpl::update_heights_widths()
  {
  #ifdef ENABLE_OPENGL_ES
@@ -1121,8 +1500,13 @@ index 1c52ffe..7272ef6 100644
 +    std::vector<Vec4> heights_widths_angles;
      heights_widths_angles.reserve(m_vertices.size());
      extract_pos_and_or_hwa(m_vertices, m_travels_radius, m_wipes_radius, m_valid_lines_bitset, nullptr, &heights_widths_angles);
++#ifdef ENABLE_OPENGL_ES
++    add_walls_sides(heights_widths_angles);
++#endif // ENABLE_OPENGL_ES
      m_texture_data.set_heights_widths_angles(heights_widths_angles);
-@@ -1910,13 +2107,17 @@ void ViewerImpl::update_heights_widths()
+ #else
+     if (m_heights_widths_angles_buf_id == 0)
+@@ -1910,13 +2359,17 @@ void ViewerImpl::update_heights_widths()
  #endif // ENABLE_OPENGL_ES
  }
  
@@ -1141,17 +1525,33 @@ index 1c52ffe..7272ef6 100644
  #else
      if (m_enabled_segments_count == 0)
  #endif // ENABLE_OPENGL_ES
-@@ -1945,19 +2146,32 @@ void ViewerImpl::render_segments(const Mat4x4& view_matrix, const Mat4x4& projec
+@@ -1929,6 +2382,7 @@ void ViewerImpl::render_segments(const Mat4x4& view_matrix, const Mat4x4& projec
+     const bool curr_cull_face = glIsEnabled(GL_CULL_FACE);
+     glcheck();
+ 
++#ifndef ENABLE_OPENGL_ES
+     glsafe(glUseProgram(m_segments_shader_id));
+ 
+     glsafe(glUniform1i(m_uni_segments_positions_tex_id, 0));
+@@ -1938,6 +2392,7 @@ void ViewerImpl::render_segments(const Mat4x4& view_matrix, const Mat4x4& projec
+     glsafe(glUniformMatrix4fv(m_uni_segments_view_matrix_id, 1, GL_FALSE, view_matrix.data()));
+     glsafe(glUniformMatrix4fv(m_uni_segments_projection_matrix_id, 1, GL_FALSE, projection_matrix.data()));
+     glsafe(glUniform3fv(m_uni_segments_camera_position_id, 1, camera_position.data()));
++#endif // ENABLE_OPENGL_ES
+ 
+     glsafe(glDisable(GL_CULL_FACE));
+ 
+@@ -1945,19 +2400,47 @@ void ViewerImpl::render_segments(const Mat4x4& view_matrix, const Mat4x4& projec
      int curr_bound_texture = 0;
      glsafe(glGetIntegerv(GL_TEXTURE_BINDING_2D, &curr_bound_texture));
  
-+    glsafe(glUniform1i(m_uni_segments_grey_below_id, m_grey_below));
-+    glsafe(glUniform1f(m_uni_segments_grey_id, encode_color(DUMMY_COLOR)));
-+
-     for (size_t i = 0; i < m_texture_data.get_count(); ++i) {
+-    for (size_t i = 0; i < m_texture_data.get_count(); ++i) {
 -        const auto [id, count] = m_texture_data.get_enabled_segments_tex_id(i);
 -        if (count == 0)
--            continue;
++    for (const bool layers : { false, true }) {
++        const auto drawn = [layers](const SegmentsRun& run) { return run.count > 0 && (run.stretch > 1.0f) == layers; };
++        if (std::none_of(runs.begin(), runs.end(), drawn))
+             continue;
 -        glsafe(glActiveTexture(GL_TEXTURE0));
 -        glsafe(glBindTexture(GL_TEXTURE_2D, m_texture_data.get_positions_tex_id(i).first));
 -        glsafe(glActiveTexture(GL_TEXTURE1));
@@ -1161,32 +1561,47 @@ index 1c52ffe..7272ef6 100644
 -        glsafe(glActiveTexture(GL_TEXTURE3));
 -        glsafe(glBindTexture(GL_TEXTURE_2D, id));
 -        m_segment_template.render(count);
-+        bool bound = false;
-+        for (const SegmentsRun& run : runs) {
-+            const TextureData::ListPart& part = m_texture_data.get_list_part(run.list, i);
-+            const size_t first = std::max(run.first, part.first);
-+            const size_t last = std::min(run.first + run.count, part.first + part.count);
-+            if (first >= last)
-+                continue;
-+            if (!bound) {
-+                glsafe(glActiveTexture(GL_TEXTURE0));
-+                glsafe(glBindTexture(GL_TEXTURE_2D, m_texture_data.get_positions_tex_id(i).first));
-+                glsafe(glActiveTexture(GL_TEXTURE1));
-+                glsafe(glBindTexture(GL_TEXTURE_2D, m_texture_data.get_heights_widths_angles_tex_id(i).first));
-+                glsafe(glActiveTexture(GL_TEXTURE2));
-+                glsafe(glBindTexture(GL_TEXTURE_2D, m_texture_data.get_colors_tex_id(i).first));
-+                glsafe(glUniform1i(m_uni_segments_grey_below_id, m_grey_below - static_cast<int>(i * m_texture_data.max_texture_capacity())));
-+                bound = true;
++
++        const SegmentsUniforms& uniforms = layers ? m_uni_layers : m_uni_segments;
++        glsafe(glUseProgram(layers ? m_layers_shader_id : m_segments_shader_id));
++        glsafe(glUniform1i(uniforms.position_tex, 0));
++        glsafe(glUniform1i(uniforms.height_width_angle_tex, 1));
++        glsafe(glUniform1i(uniforms.color_tex, 2));
++        glsafe(glUniform1i(uniforms.segment_index_tex, 3));
++        glsafe(glUniformMatrix4fv(uniforms.view_matrix, 1, GL_FALSE, view_matrix.data()));
++        glsafe(glUniformMatrix4fv(uniforms.projection_matrix, 1, GL_FALSE, projection_matrix.data()));
++        glsafe(glUniform3fv(uniforms.camera_position, 1, camera_position.data()));
++        glsafe(glUniform1f(uniforms.grey, encode_color(DUMMY_COLOR)));
++
++        for (size_t i = 0; i < m_texture_data.get_count(); ++i) {
++            bool bound = false;
++            for (const SegmentsRun& run : runs) {
++                const TextureData::ListPart& part = m_texture_data.get_list_part(run.list, i);
++                const size_t first = std::max(run.first, part.first);
++                const size_t last = std::min(run.first + run.count, part.first + part.count);
++                if (first >= last || !drawn(run))
++                    continue;
++                if (!bound) {
++                    glsafe(glActiveTexture(GL_TEXTURE0));
++                    glsafe(glBindTexture(GL_TEXTURE_2D, m_texture_data.get_positions_tex_id(i).first));
++                    glsafe(glActiveTexture(GL_TEXTURE1));
++                    glsafe(glBindTexture(GL_TEXTURE_2D, m_texture_data.get_heights_widths_angles_tex_id(i).first));
++                    glsafe(glActiveTexture(GL_TEXTURE2));
++                    glsafe(glBindTexture(GL_TEXTURE_2D, m_texture_data.get_colors_tex_id(i).first));
++                    glsafe(glUniform1i(uniforms.grey_below, m_grey_below - static_cast<int>(i * m_texture_data.max_texture_capacity())));
++                    bound = true;
++                }
++                glsafe(glActiveTexture(GL_TEXTURE3));
++                glsafe(glBindTexture(GL_TEXTURE_2D, part.tex_id));
++                if (layers)
++                    glsafe(glUniform1f(uniforms.stretch, run.stretch));
++                m_segment_template.render(first - part.first, last - first, uniforms.first);
 +            }
-+            glsafe(glActiveTexture(GL_TEXTURE3));
-+            glsafe(glBindTexture(GL_TEXTURE_2D, part.tex_id));
-+            glsafe(glUniform1f(m_uni_segments_stretch_id, run.stretch));
-+            m_segment_template.render(first - part.first, last - first, m_uni_segments_first_id);
 +        }
      }
  #else
      std::array<int, 4> curr_bound_texture = { 0, 0, 0, 0 };
-@@ -2004,7 +2218,7 @@ void ViewerImpl::render_options(const Mat4x4& view_matrix, const Mat4x4& project
+@@ -2004,7 +2487,7 @@ void ViewerImpl::render_options(const Mat4x4& view_matrix, const Mat4x4& project
          return;
  
  #ifdef ENABLE_OPENGL_ES
@@ -1195,7 +1610,7 @@ index 1c52ffe..7272ef6 100644
  #else
      if (m_enabled_options_count == 0)
  #endif // ENABLE_OPENGL_ES
-@@ -2032,9 +2246,13 @@ void ViewerImpl::render_options(const Mat4x4& view_matrix, const Mat4x4& project
+@@ -2032,9 +2515,13 @@ void ViewerImpl::render_options(const Mat4x4& view_matrix, const Mat4x4& project
      int curr_bound_texture = 0;
      glsafe(glGetIntegerv(GL_TEXTURE_BINDING_2D, &curr_bound_texture));
  
@@ -1211,7 +1626,7 @@ index 1c52ffe..7272ef6 100644
              continue;
          glsafe(glActiveTexture(GL_TEXTURE0));
          glsafe(glBindTexture(GL_TEXTURE_2D, m_texture_data.get_positions_tex_id(i).first));
-@@ -2043,8 +2261,10 @@ void ViewerImpl::render_options(const Mat4x4& view_matrix, const Mat4x4& project
+@@ -2043,8 +2530,10 @@ void ViewerImpl::render_options(const Mat4x4& view_matrix, const Mat4x4& project
          glsafe(glActiveTexture(GL_TEXTURE2));
          glsafe(glBindTexture(GL_TEXTURE_2D, m_texture_data.get_colors_tex_id(i).first));
          glsafe(glActiveTexture(GL_TEXTURE3));
@@ -1225,10 +1640,10 @@ index 1c52ffe..7272ef6 100644
  #else
      std::array<int, 4> curr_bound_texture = { 0, 0, 0, 0 };
 diff --git a/src/ViewerImpl.hpp b/src/ViewerImpl.hpp
-index a574003..40aea82 100644
+index a574003..3bd8781 100644
 --- a/src/ViewerImpl.hpp
 +++ b/src/ViewerImpl.hpp
-@@ -71,6 +71,19 @@ public:
+@@ -71,6 +71,20 @@ public:
      // Render the toolpaths
      //
      void render(const Mat4x4& view_matrix, const Mat4x4& projection_matrix);
@@ -1239,6 +1654,7 @@ index a574003..40aea82 100644
 +    //
 +    void set_budget(size_t segments);
 +    bool is_light();
++    size_t get_drawn_segments_count();
 +    //
 +    // For a drawing made in several times: how many segments it has, and to draw some of them. The options come with the last ones.
 +    //
@@ -1248,7 +1664,7 @@ index a574003..40aea82 100644
  
      EViewType get_view_type() const { return m_settings.view_type; }
      void set_view_type(EViewType type);
-@@ -351,23 +364,33 @@ private:
+@@ -351,23 +365,35 @@ private:
  #ifdef ENABLE_OPENGL_ES
      class TextureData
      {
@@ -1266,8 +1682,10 @@ index a574003..40aea82 100644
 +        //
 +        // Sorted lists of vertices, each one drawn as a segment or as an option
 +        //
-+        enum class EList { Segments, Options, Light, COUNT };
-+        void set_list(EList list, const std::vector<uint32_t>& vertices);
++        enum class EList { Segments, Options, Light, Inside, COUNT };
++        // more: how many of the next segments each one stands for, or nothing
++        //
++        void set_list(EList list, const std::vector<uint32_t>& vertices, const std::vector<uint8_t>& more = {});
 +        //
 +        // What of a list belongs to one of the textures: its texture, the place in the list of its first vertex, how many
 +        //
@@ -1291,7 +1709,7 @@ index a574003..40aea82 100644
  
          size_t max_texture_capacity() const { return m_width * m_height; }
          size_t get_used_gpu_memory() const;
-@@ -391,8 +414,7 @@ private:
+@@ -391,8 +417,7 @@ private:
          size_t m_positions_size{ 0 };
          size_t m_height_width_angle_size{ 0 };
          size_t m_colors_size{ 0 };
@@ -1301,15 +1719,15 @@ index a574003..40aea82 100644
  
          struct TexIds
          {
-@@ -409,19 +431,57 @@ private:
+@@ -409,19 +434,96 @@ private:
              //
              std::pair<unsigned int, size_t> colors{ 0, 0 };
              //
 -            // OpenGL texture to store enabled segments
--            //
--            std::pair<unsigned int, size_t> enabled_segments{ 0, 0 };
 +            // OpenGL textures to store the lists
              //
+-            std::pair<unsigned int, size_t> enabled_segments{ 0, 0 };
+-            //
 -            // OpenGL texture to store enabled options
 -            //
 -            std::pair<unsigned int, size_t> enabled_options{ 0, 0 };
@@ -1334,6 +1752,28 @@ index a574003..40aea82 100644
 +    std::vector<uint32_t> m_faces;
 +    std::vector<uint32_t> m_walls;
 +    //
++    // Walls that the layer above does not cover: on a gentle slope they are seen from above, even the inner ones
++    //
++    BitSet<> m_open_walls;
++    //
++    // The outer walls that have the object on their right, or on their left
++    //
++    BitSet<> m_walls_left;
++    BitSet<> m_walls_right;
++    void study_walls();
++    bool is_hidden(size_t id) const;
++    void add_walls_sides(std::vector<std::array<float, 4>>& heights_widths_angles) const;
++    //
++    // The outside with its small segments joined, as long as they stay within a tolerance. Made when it is needed.
++    //
++    struct Joined
++    {
++        std::vector<uint32_t> ids;
++        std::vector<uint8_t> more;
++    };
++    std::array<Joined, 3> m_joined;
++    const Joined& joined(size_t level);
++    //
 +    // Lighter drawing: a list of its own, where one layer stands for m_light_stretch, and parts of m_segments
 +    //
 +    size_t m_budget{ 0 };
@@ -1341,6 +1781,8 @@ index a574003..40aea82 100644
 +    bool m_light{ false };
 +    size_t m_light_count{ 0 };
 +    float m_light_stretch{ 1.0f };
++    size_t m_light_inside_count{ 0 };
++    float m_light_inside_stretch{ 1.0f };
 +    std::vector<std::pair<size_t, size_t>> m_light_whole;
 +    //
 +    // Vertices under this one are grey
@@ -1351,10 +1793,25 @@ index a574003..40aea82 100644
 +    //
 +    bool m_regular{ false };
 +
-+    int m_uni_segments_first_id{ -1 };
-+    int m_uni_segments_stretch_id{ -1 };
-+    int m_uni_segments_grey_below_id{ -1 };
-+    int m_uni_segments_grey_id{ -1 };
++    // The shader where one layer stands for several, and the caches for OpenGL uniforms id for each of the two
++    //
++    unsigned int m_layers_shader_id{ 0 };
++    struct SegmentsUniforms
++    {
++        int view_matrix{ -1 };
++        int projection_matrix{ -1 };
++        int camera_position{ -1 };
++        int position_tex{ -1 };
++        int height_width_angle_tex{ -1 };
++        int color_tex{ -1 };
++        int segment_index_tex{ -1 };
++        int first{ -1 };
++        int stretch{ -1 };
++        int grey_below{ -1 };
++        int grey{ -1 };
++    };
++    SegmentsUniforms m_uni_segments;
++    SegmentsUniforms m_uni_layers;
 +    int m_uni_options_first_id{ -1 };
 +    int m_uni_options_grey_below_id{ -1 };
 +    int m_uni_options_grey_id{ -1 };
@@ -1365,7 +1822,7 @@ index a574003..40aea82 100644
  #else
      //
      // OpenGL buffers to store positions
-@@ -463,7 +523,18 @@ private:
+@@ -463,7 +565,18 @@ private:
      void update_view_full_range();
      void update_color_ranges();
      void update_heights_widths();

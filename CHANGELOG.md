@@ -15,6 +15,10 @@
 **Mélanger des matières**
 - Des filaments faits pour des températures différentes, comme le PLA et le PETG, s'impriment ensemble si vous le voulez : l'app prévient du risque et demande.
 
+**Un aperçu net, même en mouvement**
+- L'aperçu des couches garde ses détails pendant qu'on le tourne : plus de rayures ni de trous. Les traits trop petits pour être vus sont reliés, au lieu de sauter des couches.
+- Il prend aussi moins de mémoire.
+
 **Plus rapide à l'ouverture**
 - Une pièce qui vient de s'ouvrir se manipule tout de suite. Le conseil sur sa posture se cherche en arrière-plan, et s'efface devant ce que vous faites.
 

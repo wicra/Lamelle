@@ -2093,23 +2093,34 @@ class Smooth(unittest.TestCase):
         engine("preview.show", on=False)
 
     def test_a_light_picture_looks_like_the_whole_one(self):
-        engine("model.add", path=self.vase)
+        """While the view moves, on a usual phone, then on the slowest one: from above, from the side, and once open."""
+        engine("model.add", ready="bunny", name="Bunny")
         engine("slice")
         engine("preview.show", on=True)
-        engine("view.look", direction="iso")
         self.addCleanup(lambda: (engine("view.segments", most=0), engine("preview.show", on=False)))
-        engine.picture()
-        time.sleep(0.35)
-        whole = picture("layers-whole")
-        engine("view.segments", most=20000)
-        light = picture("layers-light")
-        self.assertNotEqual(whole, light)
-        engine("preview.show", on=False)
-        empty = engine.picture()
-        drawn = [i for i in range(0, len(whole) - 3, 4 * 13) if abs(whole[i] - empty[i]) > 25]
-        near = sum(all(abs(whole[i + c] - light[i + c]) < 70 for c in range(3)) for i in drawn)
-        self.assertGreater(len(drawn), 500)
-        self.assertGreater(near / len(drawn), 0.85)
+        layers = len(engine("preview.info")["layers"])
+
+        def seen(name, most):
+            engine("view.segments", most=most)
+            engine.picture()
+            time.sleep(0.35)
+            return picture(f"layers-{name}-{most}")
+
+        for name, look, last in (("iso", "iso", layers - 1), ("top", "top", layers - 1), ("front", "front", layers - 1), ("open", "iso", layers // 2)):
+            engine("view.look", direction=look)
+            engine.lib.sc_view_layers(engine.handle, 0, last)
+            whole = seen(name, 0)
+            engine("preview.show", on=False)
+            empty = engine.picture()
+            engine("preview.show", on=True)
+            drawn = [i for i in range(0, len(whole) - 3, 4 * 13) if sum(abs(whole[i + c] - empty[i + c]) for c in range(3)) > 40]
+            self.assertGreater(len(drawn), 500)
+            for most, share in ((150000, 0.96), (40000, 0.7)):
+                light = seen(name, most)
+                self.assertNotEqual(whole, light)
+                near = sum(all(abs(whole[i + c] - light[i + c]) < 60 for c in range(3)) for i in drawn) / len(drawn)
+                with self.subTest(name=name, most=most, near=round(near, 3)):
+                    self.assertGreater(near, share)
 
     def test_memory(self):
         engine("model.add", path=self.vase)
