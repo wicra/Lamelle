@@ -1,6 +1,6 @@
 # Nouveautés
 
-## À venir
+## 0.11.0
 
 **Ne fige plus le téléphone**
 - Les grosses pièces restent fluides, même quand elles comptent des centaines de milliers de triangles : le plateau et l'aperçu répondent au doigt pendant que l'app calcule, et le téléphone aussi.
@@ -18,9 +18,10 @@
 **L'imprimante au complet**
 - « Contrôle » : chauffer, ventiler, déplacer la tête et le plateau, charger une bobine et dire ce qu'elle contient, mesurer le plateau, tout arrêter.
 - « Fichiers » : imprimer un fichier déjà dans l'imprimante, relancer une ancienne impression, retrouver ses vidéos.
+- Un problème de l'imprimante (plus de filament, bobine coincée…) se voit dès l'écran d'accueil, avec ce qu'il faut faire.
 
 **L'app s'appelle maintenant Lamelle**
-- Un nouveau nom et un nouveau logo. C'est la même app : elle se met à jour toute seule, avec vos projets, vos réglages et vos imprimantes.
+- Un nouveau nom et un nouveau logo. C'est la même app : la mise à jour garde vos projets, vos réglages et vos imprimantes.
 
 **Ouvrir un G-code**
 - Un fichier déjà découpé s'ouvre comme un objet : ses couches se voient, avec le temps, la matière et les filaments, puis il part vers l'imprimante. ElegooSlicer, OrcaSlicer, Bambu Studio, PrusaSlicer, Cura, Simplify3D, ideaMaker.
@@ -36,6 +37,7 @@
 **Corrigé**
 - Après une nouvelle découpe, les couleurs de l'aperçu (vitesse, temps de couche…) suivaient l'échelle de la découpe d'avant.
 - Un avertissement sur la température du plateau revenait à chaque impression en PLA. C'est maintenant un simple conseil, et seulement pour une imprimante fermée.
+- Un message ne cache plus le bouton « Ouvrir un fichier ».
 - La sauvegarde d'Android pouvait dépasser sa limite et ne rien garder. Vos projets y ont maintenant toute la place.
 
 ## 0.10.0

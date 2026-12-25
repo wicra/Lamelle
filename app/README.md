@@ -25,7 +25,8 @@ Independent application, not affiliated with ELEGOO. AGPL-3.0.
 
 **Checked how far:** the links to the printer are tested against stand-ins (`test/fake_*.dart`), and were tried by hand against
 the simulated Centauri Carbon 2 of [elegoo-homeassistant](https://github.com/danielcherubini/elegoo-homeassistant), directly and
-through a real Home Assistant. No print was started on a real printer yet.
+through a real Home Assistant. On a real Centauri 2, a G-code of this engine was sent and started through Home Assistant; the app itself was not
+used for that yet.
 
 ## Get the APK
 
