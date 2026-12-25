@@ -28,6 +28,7 @@
 - Une pièce mise en miroir puis tournée d'un quart de tour s'aplatissait avec « Ajuster au plateau », et son échelle affichait 0 %.
 - « Fusionner les parties » fermait l'app quand un modificateur avait absorbé la dernière partie pleine de l'objet.
 - Ajouter une pièce fermait l'app quand une autre, sur le plateau, était devenue trop petite pour avoir un contour.
+- Convertir par erreur une pièce en mètres pouvait bloquer l'app sans fin (« Séparer en objets », peinture). Elle refuse maintenant de dépasser 10 m, et le dit.
 - « Couches variables » fermait l'app quand l'objet avait une tranche de hauteur réglée sans hauteur de couche à elle.
 
 ## 0.11.0

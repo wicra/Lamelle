@@ -508,6 +508,29 @@ class Plate(unittest.TestCase):
                     self.assertGreater(min(ratios), 5)
                     self.assertAlmostEqual(min(ratios), max(ratios), places=3)
 
+    def test_something_enormous(self):
+        """A file may bring a building. Nothing makes one here, and what would go through each of its millimetres is refused or stays short."""
+        cube = engine("shape.add", shape="cube", size=20)["objects"][0]
+        before = engine("scene")["objects"]
+        for method, arguments in (("units", {"objects": [cube["id"]], "unit": "meter"}), ("scale", {"instances": [cube["instances"][0]["id"]], "by": [1, 1, 900]}),
+                                  ("shape.add", {"object": cube["id"], "shape": "cube", "size": [10, 1e6, 10]}), ("shape.add", {"shape": "cube", "size": 1e6})):
+            with self.subTest(method=method), self.assertRaisesRegex(EngineError, "too-large|Invalid value"):
+                engine(method, **arguments)
+            self.assertEqual(engine("scene")["objects"], before)
+        reset()
+        house = pathlib.Path(f"{work}/house.stl")
+        write_stl(house, box_triangles(0, 0, 0, 20000, 20000, 9000) + box_triangles(30000, 0, 0, 50000, 20000, 9000))
+        house = engine("model.add", path=str(house))["scene"]["objects"][0]
+        turned = engine("rotate", instances=[house["instances"][0]["id"]], axis=[0, 0, 1], angle=30)  # it is no larger than before
+        with self.assertRaisesRegex(EngineError, "paint-too-large"):
+            engine("paint.begin", instance=house["instances"][0]["id"], kind="support")
+        start = time.perf_counter()
+        self.assertEqual(len(engine("split.objects", object=house["id"])["objects"]), 2)
+        self.assertLess(time.perf_counter() - start, 30)
+        engine("undo")
+        small = engine("fit", instances=[house["instances"][0]["id"]])["objects"][0]["instances"][0]
+        self.assertLess(max(small["max"][i] - small["min"][i] for i in range(3)), 257)
+
     def test_nothing_is_too_small_to_have_a_place(self):
         item = engine("shape.add", shape="cube", size=20)["objects"][0]["instances"][0]["id"]
         for _ in range(3): engine("scale", instances=[item], by=[0.001] * 3)

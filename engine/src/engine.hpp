@@ -195,6 +195,7 @@ private:
 
     // ---- model (model.cpp)
     // Runs an edit, records it for undo, refreshes the view and answers with the new scene.
+    double         extent() const;
     Method         edit(const char *name, std::function<void(const json &)> action, unsigned also = ALSO_NOTHING);
     json           scene();
     std::vector<SceneVolume> scene_volumes(const Model &model) const;

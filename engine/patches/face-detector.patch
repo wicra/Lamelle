@@ -1,0 +1,13 @@
+Splitting an object looks for the faces seen from outside with a ray every millimetre: without end for something of several metres.
+Up to half a metre nothing changes.
+
+--- a/FaceDetector.cpp
++++ b/FaceDetector.cpp
+@@ -30,6 +30,7 @@
+     sla::IndexedMesh indexed_mesh(object_mesh);
+     BoundingBoxf3 bbox = object_mesh.bounding_box();
+     bbox.offset(BBOX_OFFSET);
++    m_sample_interval = std::max(m_sample_interval, bbox.size().maxCoeff() / 500.);
+ 
+     std::unordered_set<size_t> hit_face_indices;
+ 

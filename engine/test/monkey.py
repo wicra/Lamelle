@@ -105,7 +105,7 @@ class Monkey:
     def plain(scene):
         """What undo has to bring back."""
         def clean(value):
-            if isinstance(value, dict): return {k: clean(v) for k, v in value.items() if k not in ("id", "revision", "note", "undo", "redo", "canUndo", "canRedo", "notes", "volume", "instance")}
+            if isinstance(value, dict): return {k: clean(v) for k, v in value.items() if k not in ("id", "revision", "note", "result", "undo", "redo", "canUndo", "canRedo", "notes", "volume", "instance")}
             if isinstance(value, list): return [clean(v) for v in value]
             return round(value, 3) + 0. if isinstance(value, float) else value
         return clean({key: scene.get(key) for key in ("objects", "plates", "layerCodes", "tower")})

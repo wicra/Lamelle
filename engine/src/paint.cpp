@@ -182,6 +182,7 @@ struct Engine::Painter
 void Engine::PainterDeleter::operator()(Painter *painter) const { delete painter; }
 
 namespace {
+constexpr double LARGEST_PAINTED = 2500.; // mm: painting cuts triangles down to a fraction of a millimetre
 PaintKind paint_kind(const std::string &name)
 {
     if (name == "support") return PaintKind::Support;
@@ -284,6 +285,7 @@ void Engine::register_paint()
     // {kind, overhangAngle?: degrees from vertical shown in blue}
     m_methods["paint.begin"] = [this, state](const json &a) {
         end_paint(true);
+        if (extent() > LARGEST_PAINTED) throw UserError("paint-too-large");
         std::unique_ptr<Painter, PainterDeleter> painter(new Painter(view));
         painter->kind           = paint_kind(a.at("kind"));
         painter->overhang_angle = a.value("overhangAngle", 0.f);

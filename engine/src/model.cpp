@@ -20,6 +20,7 @@ namespace fs = boost::filesystem;
 namespace sc {
 namespace {
 constexpr size_t MAX_UNDO          = 30;
+constexpr double LARGEST          = 10000.; // mm, that an action may lead to
 // In the projects. The app was once called Strate: the name of a key must never change.
 constexpr char   CALIBRATION_KEY[] = "StrateCalibration";
 
@@ -972,14 +973,30 @@ void Engine::keep_project(const std::string &path, bool empty)
     });
 }
 
+// How far apart the corners of the largest shape are, in mm. Whether it is printed does not matter: it costs as much.
+double Engine::extent() const
+{
+    double most = 0.;
+    for (const ModelObject *object : m_model.objects)
+        for (const ModelInstance *instance : object->instances)
+            for (const ModelVolume *volume : object->volumes) {
+                const Vec3d scale = own_scale(instance->get_matrix().linear() * volume->get_matrix().linear());
+                most              = std::max(most, scale.cwiseProduct(volume->mesh().bounding_box().size()).norm());
+            }
+    return most;
+}
+
 Engine::Method Engine::edit(const char *name, std::function<void(const json &)> action, unsigned also)
 {
     return [this, name, action = std::move(action), also](const json &args) {
-        Snapshot before = snapshot(name, also);
+        Snapshot     before = snapshot(name, also);
+        const double was    = extent();
         m_note.clear();
         m_added_volume = 0;
         try {
             action(args);
+            // Many calculations go through every millimetre: they would never end. A file may bring something larger, to be made smaller.
+            if (const double is = extent(); is > LARGEST && is > was * 1.01) throw UserError("too-large");
         } catch (...) {
             restore(before);
             throw;
