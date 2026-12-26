@@ -99,6 +99,7 @@ Future<Changes?> leaveChanges(BuildContext context, String type) async {
     context: context,
     builder: (context) => AlertDialog(
       title: Text(print ? 'Garder vos réglages ?' : 'Enregistrer vos réglages ?'),
+      scrollable: true,
       content: Text(
         'Vous avez changé « $name » : ${changed.take(6).join(', ')}'
         '${changed.length > 6 ? ' et ${changed.length - 6} autres réglages' : ''}.',

@@ -261,34 +261,33 @@ class _SpoolDialogState extends State<_SpoolDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(widget.place == onlySpool ? 'Que reste-t-il sur la bobine ?' : 'Que reste-t-il en ${placeName(widget.place)} ?'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            controller: _text,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Filament', suffixText: 'g'),
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) {
-              if (_grams case final double grams) Navigator.pop(context, grams);
-            },
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final grams in const [1000, 750, 500, 250])
-                ActionChip(label: Text(grams == 1000 ? '1 kg, neuve' : '$grams g'), onPressed: () => setState(() => _text.text = '$grams')),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Text('Pour le savoir, pesez la bobine et retirez le poids d’une bobine vide. Chaque impression lancée d’ici est ensuite décomptée.'),
-        ],
-      ),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _text,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Filament', suffixText: 'g'),
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) {
+            if (_grams case final double grams) Navigator.pop(context, grams);
+          },
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final grams in const [1000, 750, 500, 250])
+              ActionChip(label: Text(grams == 1000 ? '1 kg, neuve' : '$grams g'), onPressed: () => setState(() => _text.text = '$grams')),
+          ],
+        ),
+        const SizedBox(height: 10),
+        const Text('Pour le savoir, pesez la bobine et retirez le poids d’une bobine vide. Chaque impression lancée d’ici est ensuite décomptée.'),
+      ],
     ),
     actions: [
       if (widget.now != null) TextButton(onPressed: () => Navigator.pop(context, -1.0), child: const Text('Ne plus compter')),

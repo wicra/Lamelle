@@ -1,11 +1,12 @@
 Cutting, splitting or joining a painted piece carries the painting over. All that was already cut out of a facet was gone through again
 for each painted triangle: minutes for a large face. It is done once in a while instead. The result is the same, but for a few triangles
 of some hundredths of a millimetre where two colours meet. On a piece of more than 50 cm, where they meet is less fine: one of several
-metres, read in the wrong unit, took all the memory.
+metres, read in the wrong unit, took all the memory. On one
+of some hundred metres, a facet was cut in two below the precision of its numbers, without end, until the engine stopped.
 
 --- a/TriangleSelector.cpp
 +++ b/TriangleSelector.cpp
-@@ -2484,6 +2484,47 @@
+@@ -2484,6 +2484,50 @@
          // Restore existing painting first, if given
          target_selector.deserialize(existing_painting->get(), false);
      }
@@ -27,7 +28,10 @@ metres, read in the wrong unit, took all the memory.
 +    };
 +    put_together();
 +    // Metres long, because its file is in another unit: twentieths of a millimetre would take all the memory.
-+    const float      finest = std::max(0.05f, (float(target_mesh.bounding_box().size().norm()) - 400.f) / 2000.f);
++    const auto       bounds = target_mesh.bounding_box();
++    const float      finest = std::max(0.05f, (float(bounds.size().norm()) - 400.f) / 2000.f);
++    // Smaller, the middle of a side may be one of its ends, and it would be cut without end.
++    const float      least  = 1e-6f * float(std::max(bounds.min.cwiseAbs().maxCoeff(), bounds.max.cwiseAbs().maxCoeff()));
 +    std::vector<int> done; // for one painted triangle: a few facets
 +    const auto select = [&](int facet_start, EnforcerBlockerType state) {
 +        std::vector<int> facets_to_check{ facet_start };
@@ -53,18 +57,18 @@ metres, read in the wrong unit, took all the memory.
      for (auto tri_ref : painted_triangles) {
          const Triangle& tri = tri_ref.get();
          const Vec3f& pv0    = source_selector.m_vertices[tri.verts_idxs[0]].v;
-@@ -2499,6 +2540,10 @@
+@@ -2499,6 +2543,10 @@
          pt_bbox.min() -= Eigen::Vector3f::Constant(TriangleCursor::tolerance);
          pt_bbox.max() += Eigen::Vector3f::Constant(TriangleCursor::tolerance);
  
 +        done.clear();
 +        target_selector.m_cursor = TriangleCursor::build_cursor(source_selector, tri);
-+        target_selector.set_edge_limit(std::min(std::sqrt(target_selector.m_cursor->radius_sqr) / 5.f, finest));
++        target_selector.set_edge_limit(std::max(least, std::min(std::sqrt(target_selector.m_cursor->radius_sqr) / 5.f, finest)));
 +
          AABBTreeIndirect::traverse(target_tree, AABBTreeIndirect::intersecting(pt_bbox), [&](const AABBTreeIndirect::Tree3f::Node& node) -> bool {
              size_t face_idx = node.idx;
              if (face_idx >= target_mesh.its.indices.size())
-@@ -2514,12 +2559,14 @@
+@@ -2514,12 +2562,14 @@
  
              if (TriangleCursor::check_normal(norm_b, -norm_a) && check_overlap(pv0, pv1, pv2, ta, tb, tc)) {
                  // Paint this face

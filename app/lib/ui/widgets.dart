@@ -698,7 +698,8 @@ Future<bool?> confirm(BuildContext context, String text, {String yes = 'Oui', St
   context: context,
   builder: (context) => AlertDialog(
     title: title == null ? null : Text(title),
-    content: SingleChildScrollView(child: Text(text)),
+    scrollable: true,
+    content: Text(text),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context, false), child: Text(no)),
       TextButton(onPressed: () => Navigator.pop(context, true), child: Text(yes)),
@@ -712,6 +713,7 @@ Future<String?> askText(BuildContext context, String title, {String initial = ''
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),
+      scrollable: true,
       content: TextField(
         controller: text,
         autofocus: true,
