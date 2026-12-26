@@ -381,6 +381,9 @@ class Phone {
   Future<void> stop() async {
     await studio.remember();
     await tester.pumpWidget(const SizedBox());
+    // Android ends the whole program, with what asks the printer from time to time.
+    studio.watch.dispose();
+    studio.follow.dispose();
     await wait(100);
     await studio.engine.dispose();
     await Studio.written; // the folder goes next

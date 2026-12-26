@@ -55,7 +55,7 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 
 | Où | Quoi | Nombre |
 |---|---|---|
-| `engine/test/test_engine.py` | Chaque fonction du moteur, et la comparaison du G-code avec ElegooSlicer | 273 |
+| `engine/test/test_engine.py` | Chaque fonction du moteur, et la comparaison du G-code avec ElegooSlicer | 276 |
 | `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 234 |
 | `app/integration_test/` | L'app installée sur un téléphone Android simulé : parcours, impression suivie app fermée, mise à jour, grosse pièce | 4 parcours |
 
@@ -64,6 +64,15 @@ qu'un refus ne change rien et que chaque action s'annule ; `app/test/app/monkey_
 
 Un tour complet (`app/test/app/tour_test.dart`) ouvre chaque page sur quatre écrans : petit téléphone, grandes lettres, téléphone couché, tablette.
 Il touche chaque champ avec le clavier ouvert et signale ce qui est coupé, trop petit, sans nom ou caché.
+
+Le G-code a aussi été comparé, commande par commande, à celui d'ElegooSlicer sur 978 pièces de vrais projets (version 0.15.0) :
+
+| Résultat | Pièces |
+|---|---|
+| Identique à la commande près | 920 |
+| Le PC lui-même ne donne pas deux fois le même G-code pour cette pièce | 36 |
+| Refusée des deux côtés, pour la même raison | 15 |
+| Vide sur une partie de sa hauteur : la ligne de commande du PC refuse, l'app prévient comme le fait la fenêtre du PC | 7 |
 
 Les tests ne parlent jamais à une vraie imprimante.
 
