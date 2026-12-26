@@ -31,6 +31,7 @@ libs="$(mktemp -d)"
 trap 'rm -rf "$libs"' EXIT
 python3 -m pip install --quiet --disable-pip-version-check --only-binary :all: --target "$libs" DracoPy==2.2.0 numpy
 python3 -I "$(dirname "$0")/pack-calibration.py" "$elegoo" "$out/calibration" "$libs"
+cp "$(dirname "$0")"/../models/*.3mf "$out/models/" # ours
 cp "$elegoo/LICENSE.txt" "$out/LICENSE-ElegooSlicer.txt"
 # JSON files are read once at start: smaller is faster on a phone.
 python3 -I - "$out/profiles" <<'PY'

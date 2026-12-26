@@ -5,12 +5,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../engine/models.dart';
 import '../state/settings.dart';
+import '../state/guide.dart';
 import '../state/studio.dart';
 import 'advisor_sheet.dart';
 import 'cut_panel.dart';
 import 'ears_panel.dart';
 import 'emboss_panel.dart';
 import 'export.dart';
+import 'guide_card.dart';
 import 'heights_panel.dart';
 import 'measure_panel.dart';
 import 'parts_bar.dart';
@@ -64,10 +66,14 @@ class ObjectBar extends StatelessWidget {
           child: Row(
             children: [
               if (slots.length > 1) ...[
-                FilamentMenu(
-                  tooltip: 'Filament de l’objet',
-                  current: objects.first.extruder,
-                  onChosen: (n) => studio.edit('extruder', {...studio.targetObjects, 'extruder': n}),
+                Beacon(
+                  spot: Spot.dot,
+                  radius: 24,
+                  child: FilamentMenu(
+                    tooltip: 'Filament de l’objet',
+                    current: objects.first.extruder,
+                    onChosen: (n) => studio.edit('extruder', {...studio.targetObjects, 'extruder': n}),
+                  ),
                 ),
                 const SizedBox(width: 6),
               ],

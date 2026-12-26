@@ -10,15 +10,18 @@ moteur d'ElegooSlicer, et produit donc le même G-code que le logiciel sur ordin
 *A full on-device slicer for Elegoo printers, built on the ElegooSlicer engine. The app is in French.*
 
 <p>
-<img src="docs/images/tourner.png" width="19%" alt="Une pièce sur le plateau, avec les poignées pour la tourner">
-<img src="docs/images/couches.png" width="19%" alt="L'aperçu des couches, avec la durée, la matière et le coût">
-<img src="docs/images/comparer.png" width="19%" alt="Plusieurs postures comparées, avec leur temps et leurs supports">
-<img src="docs/images/logo.png" width="19%" alt="Un logo devient une pièce en couleurs">
-<img src="docs/images/assemblee.png" width="19%" alt="Les pièces d'un projet, écartées dans la vue assemblée">
+<img src="docs/images/guide.png" width="16%" alt="Le guide des pièces en couleurs, sur un logo en quatre pièces">
+<img src="docs/images/tourner.png" width="16%" alt="Une pièce sur le plateau, avec les poignées pour la tourner">
+<img src="docs/images/couches.png" width="16%" alt="L'aperçu des couches, avec la durée, la matière et le coût">
+<img src="docs/images/comparer.png" width="16%" alt="Plusieurs postures comparées, avec leur temps et leurs supports">
+<img src="docs/images/logo.png" width="16%" alt="Un logo devient une pièce en couleurs">
+<img src="docs/images/assemblee.png" width="16%" alt="Les pièces d'un projet, écartées dans la vue assemblée">
 </p>
 
 ## Ce qu'elle fait
 
+- **Découvrir** : la première fois, un geste montré sur la pièce et des exemples qui se lancent d'un doigt, dont un
+  guide pas à pas pour imprimer un logo en plusieurs couleurs. Aucune question, rien à passer.
 - **Préparer** : STL, STEP, 3MF, OBJ, AMF, DRC, SVG, et vos photos et logos. Couper, peindre, écrire, mesurer, assembler, sur plusieurs
   plateaux.
 - **Choisir pour vous** : « Optimiser » essaie plusieurs postures par de vraies découpes, et montre laquelle demande le moins de temps

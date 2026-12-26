@@ -6,11 +6,12 @@ import '../brand.dart';
 import '../state/intake.dart';
 import '../state/studio.dart';
 import 'add_sheet.dart';
+import 'discover.dart';
 import 'projects_view.dart';
 import 'updates_view.dart';
 import 'widgets.dart';
 
-/// What an empty plate offers.
+/// What an empty plate offers. On a small screen or in large letters, the filaments come before the ideas, which stay in the menu.
 class StartCard extends StatelessWidget {
   const StartCard({super.key});
 
@@ -80,21 +81,86 @@ class StartCard extends StatelessWidget {
             ),
           ],
         ),
-        if (recent.isNotEmpty && !isLowScreen(context)) ...[
-          const Padding(
-            padding: EdgeInsets.fromLTRB(6, 14, 6, 8),
-            child: Text('Reprendre', style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          SizedBox(
-            height: 112,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: recent.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, i) => _Recent(project: recent[i]),
+        if (!isLowScreen(context) && MediaQuery.sizeOf(context).height >= MediaQuery.textScalerOf(context).scale(560)) _Shelf(recent: recent),
+      ],
+    );
+  }
+}
+
+/// What was made lately, or what could be: one row for both.
+class _Shelf extends StatefulWidget {
+  const _Shelf({required this.recent});
+
+  final List<SavedProject> recent;
+
+  @override
+  State<_Shelf> createState() => _ShelfState();
+}
+
+class _ShelfState extends State<_Shelf> {
+  late bool _ideas = widget.recent.isEmpty;
+
+  /// Those who have projects are told once, by a dot, that there is something to see.
+  static const _looked = 'ideas';
+
+  @override
+  Widget build(BuildContext context) {
+    final studio = context.studio, recent = widget.recent;
+    final ideas = _ideas || recent.isEmpty;
+    Widget tab(String name, {required bool here, required VoidCallback onTap, bool dot = false}) => Semantics(
+      selected: here,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: here ? null : onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          alignment: Alignment.centerLeft,
+          child: Badge(
+            isLabelVisible: dot,
+            backgroundColor: context.colors.primary,
+            child: Text(
+              name,
+              style: TextStyle(fontWeight: FontWeight.w600, color: here ? null : context.colors.onSurfaceVariant.withValues(alpha: .8)),
             ),
           ),
-        ],
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            if (recent.isNotEmpty) ...[tab('Reprendre', here: !ideas, onTap: () => setState(() => _ideas = false)), const SizedBox(width: 10)],
+            Flexible(
+              child: tab(
+                'Découvrir',
+                here: ideas,
+                dot: !ideas && !studio.discovery.knows(_looked),
+                onTap: () {
+                  setState(() => _ideas = true);
+                  studio.discovery.learn(_looked);
+                },
+              ),
+            ),
+            const Spacer(),
+            if (ideas) TextButton(onPressed: () => openDiscover(context), child: const Text('Tout voir')),
+          ],
+        ),
+        SizedBox(
+          height: 112,
+          child: ideas
+              ? const IdeaRow()
+              : ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: recent.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (context, i) => _Recent(project: recent[i]),
+                ),
+        ),
       ],
     );
   }

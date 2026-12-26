@@ -274,7 +274,7 @@ class PreviewBar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (unsupported) SupportAdvice(studio: studio) else const WasteAdvice(),
+          if (unsupported) SupportAdvice(studio: studio) else if (studio.guide == null) const WasteAdvice(), // the guide says it
           InkWell(
             borderRadius: BorderRadius.circular(10),
             onTap: () => openSheet<void>(context, const ResultSheet()),

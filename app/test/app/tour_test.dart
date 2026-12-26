@@ -4,11 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/state/printers.dart';
 import 'package:slicer_mobile/state/settings.dart';
+import 'package:slicer_mobile/state/guide.dart';
 import 'package:slicer_mobile/state/studio.dart';
 import 'package:slicer_mobile/ui/about.dart';
 import 'package:slicer_mobile/ui/add_sheet.dart';
 import 'package:slicer_mobile/ui/advisor_sheet.dart';
+import 'package:slicer_mobile/ui/discover.dart';
 import 'package:slicer_mobile/ui/filaments_view.dart';
+import 'package:slicer_mobile/ui/guide_card.dart';
 import 'package:slicer_mobile/ui/home.dart';
 import 'package:slicer_mobile/ui/look_sheet.dart';
 import 'package:slicer_mobile/ui/object_tools.dart';
@@ -55,6 +58,7 @@ void main() {
   }
 
   onEveryScreen('menu', () => folder, (phone, visit) async {
+    await page(phone, visit, 'discover', const DiscoverPage());
     await page(phone, visit, 'about', const AboutPage());
     await sheet(phone, visit, 'report', const ReportSheet(), height: .85);
     await sheet(phone, visit, 'look', const LookSheet());
@@ -162,6 +166,21 @@ void main() {
       await visit.pages('${tool.name}-exact');
       await phone.tap('Masquer');
     }
+  });
+
+  onEveryScreen('guide', () => folder, (phone, visit) async {
+    final studio = phone.studio;
+    await ColorGuide.start(studio);
+    for (var at = 0; studio.guide != null; at++) {
+      await phone.until(() => studio.guide?.at == at && !studio.guide!.acting && !studio.busy, seconds: 60);
+      if (studio.guide!.step.spot == Spot.slice) await phone.until(() => studio.selection.isEmpty);
+      await visit.pages('step-$at');
+      // Its button is in sight on the smallest of them.
+      final button = find.descendant(of: find.byType(GuideCard), matching: find.byType(TextButton));
+      await phone.show(button);
+      await phone.tap(button);
+    }
+    expect(studio.stage, Stage.assembly);
   });
 
   onEveryScreen('object', () => folder, (phone, visit) async {

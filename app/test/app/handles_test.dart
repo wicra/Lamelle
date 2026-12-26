@@ -33,7 +33,14 @@ void main() {
   });
 
   testWidgets('turns, moves and sizes with a finger', (tester) async {
-    final phone = await Phone.ready(tester, folder);
+    // Someone who knows already that a piece slides.
+    final phone = await Phone.ready(
+      tester,
+      folder,
+      prefs: {
+        'discovered': ['drag'],
+      },
+    );
     final studio = phone.studio;
     const hint = 'Tirez une poignée pour tourner la pièce.';
     expect(find.text(hint), findsNothing);

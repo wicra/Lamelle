@@ -18,7 +18,10 @@ class HandleLabel extends StatelessWidget {
         valueListenable: handles.held,
         builder: (context, held, _) {
           if (held == null) {
-            if (!handles.unknown || handles.grip == Grip.none || studio.scene.isEmpty && studio.stage != Stage.assembly) return const SizedBox.shrink();
+            // One thing at a time: first that the piece slides.
+            final later = studio.tool == Tool.none && studio.stage == Stage.prepare && !studio.discovery.knows('drag');
+            final nothing = studio.scene.isEmpty && studio.stage != Stage.assembly;
+            if (!handles.unknown || handles.grip == Grip.none || later || nothing) return const SizedBox.shrink();
             return Panel(
               radius: 14,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

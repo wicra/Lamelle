@@ -7,6 +7,7 @@ import '../brand.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../platform.dart';
+import '../state/guide.dart';
 import '../state/intake.dart';
 import '../state/preview_model.dart';
 import '../state/printers.dart';
@@ -18,10 +19,13 @@ import 'add_sheet.dart';
 import 'advisor_sheet.dart';
 import 'assembly_bar.dart';
 import 'calibration_view.dart';
+import 'discover.dart';
 import 'export.dart';
 import 'filaments_view.dart';
 import 'file_choice.dart';
 import 'gcode_bar.dart';
+import 'gesture_hint.dart';
+import 'guide_card.dart';
 import 'handle_label.dart';
 import 'logo.dart';
 import 'look_sheet.dart';
@@ -330,18 +334,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
           child: AnimatedSize(
             duration: const Duration(milliseconds: 160),
             alignment: Alignment.bottomCenter,
-            child: studio.slicing
-                ? const SlicingProgress()
-                : preview
-                ? ListenableBuilder(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!studio.slicing && studio.painting == null) const GuideCard(),
+                if (studio.slicing)
+                  const SlicingProgress()
+                else if (preview)
+                  ListenableBuilder(
                     listenable: _preview,
                     builder: (context, _) => PreviewBar(model: _preview, onPrint: () => openSheet<void>(context, const PrintSheet(), height: .88)),
                   )
-                : studio.painting != null
-                ? PaintBar(key: ValueKey(studio.painting), kind: studio.painting!)
-                : studio.stage == Stage.assembly
-                ? const AssemblyBar()
-                : _PrepareBar(wide: wide),
+                else if (studio.painting != null)
+                  PaintBar(key: ValueKey(studio.painting), kind: studio.painting!)
+                else if (studio.stage == Stage.assembly)
+                  const AssemblyBar()
+                else
+                  _PrepareBar(wide: wide),
+              ],
+            ),
           ),
         ),
       ),
@@ -381,6 +393,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
       child: Stack(
         children: [
           Positioned.fill(child: PlateView(studio: studio)),
+          const Positioned.fill(child: GestureHint()),
           SafeArea(
             child: MediaQuery.withClampedTextScaling(
               maxScaleFactor: 1.2,
@@ -567,6 +580,8 @@ class _Menu extends StatelessWidget {
             await openPage<void>(context, const FaultsPage());
           case 'calibration':
             await openPage<void>(context, const CalibrationPage());
+          case 'discover':
+            await openDiscover(context);
           case 'theme':
             await openSheet<void>(context, const LookSheet(), height: .8);
           case 'about':
@@ -578,6 +593,7 @@ class _Menu extends StatelessWidget {
           item('update', Icons.system_update, studio.updates.ready ? 'Installer la version ${release.version}' : 'Version ${release.version} disponible'),
           const PopupMenuDivider(),
         ],
+        item('discover', Icons.explore_outlined, 'Découvrir'),
         item('projects', Icons.folder_open, 'Projets'),
         item('save', Icons.save_outlined, 'Enregistrer le projet', enabled: project),
         item('new', Icons.add_box_outlined, 'Nouveau projet', enabled: !studio.scene.isBlank || studio.plates.several),
@@ -667,6 +683,7 @@ class _PrepareBar extends StatelessWidget {
     // Names take room: only when they tell something.
     final count = presets.filaments.length;
     final named = count == 1 || count <= 3 && presets.filaments.map((f) => f.label).toSet().length > 1;
+    final settings = '${presets.layerHeight > 0 ? '${formatNumber(presets.layerHeight, 2)} mm · ' : ''}${profileName(presets.printLabel)}';
     return Padding(
       padding: const EdgeInsets.all(10),
       child: Column(
@@ -693,7 +710,8 @@ class _PrepareBar extends StatelessWidget {
                       tooltip: 'Réglages d’impression',
                       avatar: Icon(Icons.layers_outlined, size: 20, color: context.colors.onSurfaceVariant),
                       label: Text(
-                        '${presets.layerHeight > 0 ? '${formatNumber(presets.layerHeight, 2)} mm · ' : ''}${profileName(presets.printLabel)}${presets.printDirty ? ' •' : ''}',
+                        '$settings${presets.printDirty ? ' •' : ''}',
+                        semanticsLabel: 'Réglages d’impression : $settings${presets.printDirty ? ', modifiés' : ''}',
                       ),
                       onPressed: () => _openSettings(context),
                     ),
@@ -731,14 +749,19 @@ class _PrepareBar extends StatelessWidget {
                 if (!wide) ToolButton(icon: Icons.tune, label: 'Réglages', onTap: () => _openSettings(context)),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 54)),
-                    onPressed: studio.busy
-                        ? null
-                        : fresh
-                        ? () => studio.show(Stage.preview)
-                        : () => startSlicing(context),
-                    child: FitText(fresh ? 'Aperçu' : 'Découper'),
+                  child: Beacon(
+                    spot: Spot.slice,
+                    radius: 14,
+                    gap: 4,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 54)),
+                      onPressed: studio.busy
+                          ? null
+                          : fresh
+                          ? () => studio.show(Stage.preview)
+                          : () => startSlicing(context),
+                      child: FitText(fresh ? 'Aperçu' : 'Découper'),
+                    ),
                   ),
                 ),
               ],

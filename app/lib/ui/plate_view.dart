@@ -20,6 +20,12 @@ class PlateView extends StatefulWidget {
 
   final Studio studio;
 
+  /// Big screens gain nothing visible beyond this, and the GPU keeps cool.
+  static const _maxSide = 2200.0;
+
+  /// Pixels of the picture in a logical pixel, for a view of this [size].
+  static double scaleOf(Size size, double ratio) => math.min(ratio, _maxSide / size.longestSide);
+
   @override
   State<PlateView> createState() => _PlateViewState();
 }
@@ -42,12 +48,9 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
   int _shown = -1;
   bool _decoding = false;
 
-  /// Big screens gain nothing visible beyond this, and the GPU keeps cool.
-  static const _maxSide = 2200.0;
-
   void _resize(Size size, double ratio) {
     if (size.isEmpty) return;
-    final scale = math.min(ratio, _maxSide / size.longestSide);
+    final scale = PlateView.scaleOf(size, ratio);
     final width = (size.width * scale).round(), height = (size.height * scale).round();
     _size = size;
     _scale = scale;

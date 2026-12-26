@@ -330,7 +330,11 @@ class FilamentMenu extends StatelessWidget {
       itemBuilder: (_) => [if (like != null) item(0, 'Comme l’objet'), for (final (i, f) in slots.indexed) item(i + 1, f.label.replaceFirst('Elegoo ', ''))],
       child: Padding(
         padding: const EdgeInsets.all(8),
-        child: FilamentDot(color: color(current), label: current == 0 ? '' : '$current', size: 32),
+        child: Semantics(
+          label: '$tooltip : ${current == 0 ? 'comme l’objet' : '$current, ${slots.elementAtOrNull(current - 1)?.label ?? ''}'}',
+          excludeSemantics: true,
+          child: FilamentDot(color: color(current), label: current == 0 ? '' : '$current', size: 32),
+        ),
       ),
     );
   }
@@ -691,9 +695,38 @@ Future<T?> openPage<T>(BuildContext context, Widget child) {
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   return Navigator.of(context).push<T>(
     MaterialPageRoute(
-      builder: (_) => StudioScope(studio: studio, child: child),
+      builder: (_) => StudioScope(
+        studio: studio,
+        child: _Column(child: child),
+      ),
     ),
   );
+}
+
+/// A page as wide as one reads: on a tablet, it stands in the middle.
+class _Column extends StatelessWidget {
+  const _Column({required this.child});
+
+  final Widget child;
+  static const _widest = 760.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    if (screen.width <= _widest + 80) return child;
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Center(
+        child: SizedBox(
+          width: _widest,
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(size: Size(_widest, screen.height)),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Closes the page, the sheet or the question that shows `context`: one is not meant to close what another one opened. Nothing when it is
