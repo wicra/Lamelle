@@ -277,7 +277,7 @@ class ChoiceField extends StatelessWidget {
       itemBuilder: (_) => [for (final c in choices) PopupMenuItem(value: c.value, child: Text(c.label))],
       child: InputDecorator(
         decoration: InputDecoration(
-          labelText: label,
+          label: label == null ? null : FitText(label!, alignment: Alignment.centerLeft),
           enabled: onChanged != null,
           contentPadding: const EdgeInsets.fromLTRB(12, 14, 6, 14),
           constraints: const BoxConstraints(minHeight: 48),

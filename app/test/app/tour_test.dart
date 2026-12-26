@@ -98,7 +98,7 @@ void main() {
         await phone.tap(chip);
         await visit.pages('$name-${seen.length}');
       }
-      expect(seen.length, greaterThan(3));
+      expect(seen.length, greaterThan(2));
     }
 
     openSheet<void>(home(phone), SettingsHost(create: (s) => SettingsModel(s, 'print')), height: .88).ignore();

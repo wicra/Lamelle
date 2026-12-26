@@ -24,7 +24,7 @@ class FaultsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Impression ratée')),
+    appBar: AppBar(title: const FitText('Impression ratée', alignment: Alignment.centerLeft)),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.only(bottom: 20),
@@ -121,7 +121,7 @@ class _RemediesPageState extends State<RemediesPage> {
     final filaments = context.studio.presets.filaments;
     var number = 0;
     return Scaffold(
-      appBar: AppBar(title: const Text('Quoi essayer')),
+      appBar: AppBar(title: const FitText('Quoi essayer', alignment: Alignment.centerLeft)),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),

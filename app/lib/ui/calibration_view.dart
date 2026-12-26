@@ -67,7 +67,7 @@ class CalibrationPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Calibrer')),
+    appBar: AppBar(title: const FitText('Calibrer', alignment: Alignment.centerLeft)),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.only(bottom: 20),
@@ -184,7 +184,7 @@ class _CalibrationTestPageState extends State<CalibrationTestPage> {
     final made = _made;
     final quiet = TextStyle(color: context.colors.onSurfaceVariant);
     return Scaffold(
-      appBar: AppBar(title: Text(_test.title)),
+      appBar: AppBar(title: FitText(_test.title, alignment: Alignment.centerLeft)),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.only(bottom: 24),

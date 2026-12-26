@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/ui/widgets.dart';
 
 import 'support.dart';
 
@@ -24,6 +26,9 @@ void onEveryScreen(String what, Directory Function() folder, Future<void> Functi
       final phone = await Phone.ready(tester, folder(), size: size, prefs: {'theme': theme});
       final visit = Visit(phone, '$what-$name', theme);
       await walk(phone, visit);
+      for (final text in visit.cut) {
+        debugPrint('CUT ${visit.name} $text');
+      }
       expect(visit.faults.join('\n'), isEmpty);
       spoken.dispose();
       await phone.stop();
@@ -37,7 +42,7 @@ class Visit {
 
   final Phone phone;
   final String name, theme;
-  final faults = <String>[];
+  final faults = <String>[], cut = <String>{};
 
   Future<void> check(String screen) async {
     await phone.wait(400);
@@ -46,7 +51,16 @@ class Visit {
       final verdict = await guideline.evaluate(phone.tester);
       if (!verdict.passed) faults.add('== $screen\n${verdict.reason}');
     }
+    _cut(screen);
     await _fields(screen);
+  }
+
+  /// Words that end with « … »: only what the user named may, and what says it whole elsewhere.
+  void _cut(String screen) {
+    for (final element in find.byType(RichText).hitTestable().evaluate()) {
+      final text = element.renderObject;
+      if (text is RenderParagraph && text.didExceedMaxLines) cut.add('$screen: ${text.text.toPlainText()}');
+    }
   }
 
   /// Touches the first and the last field on the screen, as someone who is about to type: the keyboard comes, stays, and leaves the field in sight.
@@ -60,16 +74,15 @@ class Visit {
       final at = find.byElementPredicate((e) => e == field.context);
       if (at.hitTestable().evaluate().isEmpty) continue;
       final name = field.context.findAncestorWidgetOfExactType<TextField>()?.decoration;
-      final what = '== $screen, field ${name?.labelText ?? name?.hintText ?? field.textEditingValue.text}';
+      final what = '== $screen, field ${name?.labelText ?? (name?.label as FitText?)?.text ?? name?.hintText ?? field.textEditingValue.text}';
       await tester.tap(at);
       await phone.wait(500);
-      final free = (tester.view.physicalSize.height - tester.view.viewInsets.bottom) / tester.view.devicePixelRatio;
       if (!field.mounted) {
         faults.add('$what: made anew when it is touched, nothing can be typed');
       } else if (!tester.testTextInput.isVisible || !field.widget.focusNode.hasFocus) {
         faults.add('$what: the keyboard does not stay');
-      } else if (at.hitTestable().evaluate().isEmpty || tester.getRect(at).bottom > free + 1 || tester.getRect(at).top < 0) {
-        faults.add('$what: out of sight behind the keyboard, ${tester.getRect(at)} for $free');
+      } else if (at.hitTestable().evaluate().isEmpty || tester.getRect(at).bottom > phone.free + 1 || tester.getRect(at).top < 0) {
+        faults.add('$what: out of sight behind the keyboard, ${tester.getRect(at)} for ${phone.free}');
         await phone.shoot('191-${this.name}-$screen-hidden');
       }
       FocusManager.instance.primaryFocus?.unfocus();
@@ -87,9 +100,14 @@ class Visit {
         .lastOrNull;
     if (state == null) return check(screen);
     for (var part = 0; ; part++) {
+      final at = state.position.pixels;
       await check('$screen-$part');
+      if (!state.mounted) return;
+      state.position.jumpTo(at.clamp(0, state.position.maxScrollExtent)); // the keyboard may have moved it
       if (state.position.pixels >= state.position.maxScrollExtent - 1) break;
-      state.position.jumpTo((state.position.pixels + state.position.viewportDimension * .8).clamp(0, state.position.maxScrollExtent));
+      // The rows of a catalogue are all alike: the first ones, then the last.
+      final next = part < 7 ? state.position.pixels + state.position.viewportDimension * .8 : state.position.maxScrollExtent;
+      state.position.jumpTo(next.clamp(0, state.position.maxScrollExtent));
     }
     state.position.jumpTo(0);
     await phone.wait(100);

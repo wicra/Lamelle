@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/state/settings.dart';
 
 import '../support.dart';
 
@@ -16,7 +17,7 @@ void main() {
     final studio = phone.studio;
     await phone.tap(find.byTooltip('Réglages d’impression'));
     await phone.shoot('30-settings');
-    await phone.type('Chercher un réglage', 'remplissage');
+    await phone.type('Chercher', 'remplissage');
     await phone.shoot('31-search');
     await tester.enterText(find.byType(TextField).first, '');
     await phone.wait();
@@ -27,7 +28,7 @@ void main() {
     await phone.shoot('33-modified');
 
     // The engine asks before it changes other settings along.
-    await phone.type('Chercher un réglage', 'vase');
+    await phone.type('Chercher', 'vase');
     await tester.tap(find.byType(Switch).hitTestable().first);
     await phone.wait(800);
     await phone.shoot('34-question');
@@ -61,6 +62,24 @@ void main() {
     expect(studio.presets.filaments.single.type, 'PETG');
     await phone.tap('Températures, débit, ventilation…');
     await phone.shoot('40-filament-settings');
+
+    // What the machine decides until something is typed, and again once it is emptied.
+    final model = SettingsModel(studio, 'filament', slot: 0);
+    Future<String> retraction() async {
+      await model.load();
+      return model.text('filament_retraction_length');
+    }
+
+    await phone.tap('Forçage des réglages');
+    expect(await retraction(), 'nil');
+    expect(find.textContaining('nil'), findsNothing);
+    expect(find.text('Auto').hitTestable(), findsWidgets);
+    await phone.type('Longueur', '0,9');
+    expect(await retraction(), '0.9');
+    await phone.type('Longueur', '');
+    expect(await retraction(), 'nil');
+    await phone.shoot('40-filament-auto');
+    model.dispose();
     await phone.stop();
   }, skip: noEngine != false);
 
@@ -68,7 +87,7 @@ void main() {
     final phone = await Phone.ready(tester, folder, size: const Size(1180, 800), prefs: {'theme': 'dark'});
     await phone.add('Cône');
     await phone.shoot('41-tablet');
-    expect(find.text('Chercher un réglage'), findsOneWidget);
+    expect(find.text('Chercher'), findsOneWidget);
     await phone.tap(Icons.close);
     await phone.tap('Découper');
     await phone.shoot('42-tablet-preview');

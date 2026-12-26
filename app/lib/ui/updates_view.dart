@@ -60,7 +60,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Mises à jour')),
+    appBar: AppBar(title: const FitText('Mises à jour', alignment: Alignment.centerLeft)),
     body: SafeArea(
       child: ListenableBuilder(
         listenable: Listenable.merge([_updates, context.studio]),

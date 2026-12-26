@@ -6,7 +6,32 @@ The other test runs a debug build with the test inside. This one only touches th
 import sys
 import time
 
-from phone import APP, adb, opening, process, start, tap, wait
+from phone import APP, adb, opening, process, screen, start, tap, wait
+
+
+def keyboard():
+    return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
+
+
+def write():
+    """A word on the object, with the keyboard of Android: it must come, stay, and what it types must arrive."""
+    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+    left, right = wait("Déplacer"), wait("Plus", exact=True)
+    for _ in range(10):
+        if any(label == "Texte, logo" for label, _ in screen()):
+            break
+        adb("shell", "input", "swipe", str(right[0] - 160), str(left[1]), str(left[0]), str(left[1]), "400")
+    tap("Texte, logo", then="Police et style")
+    time.sleep(6)
+    if not keyboard():
+        raise SystemExit("The keyboard did not come, or went away.")
+    adb("shell", "input", "text", "Zoe")
+    wait("Zoe", seconds=30)
+    if not keyboard():
+        raise SystemExit("The keyboard went away while typing.")
+    tap("Terminé", then="Relief")
+    tap("Fermer", then="Déplacer")
+    print("A word was typed.")
 
 
 def main():
@@ -34,6 +59,7 @@ def main():
         raise SystemExit("The app was started again instead of keeping its plate.")
     print(f"The plate stayed. Screens made again: {made_again}")
 
+    write()
     tap("Ne plus sélectionner", then="Découper")
     tap("Découper", then="durée", seconds=240)
     print("Sliced.")

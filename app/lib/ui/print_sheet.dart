@@ -508,7 +508,7 @@ class _PrintSheetState extends State<PrintSheet> {
           ),
         if (_doubt != null) ...[
           const SizedBox(height: 12),
-          Advice(text: _doubt, margin: EdgeInsets.zero),
+          Advice(text: _doubt, lines: null, margin: EdgeInsets.zero),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Il convient à cette imprimante'),

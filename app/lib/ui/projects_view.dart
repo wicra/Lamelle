@@ -37,7 +37,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Projets')),
+    appBar: AppBar(title: const FitText('Projets', alignment: Alignment.centerLeft)),
     body: SafeArea(
       child: _projects.isEmpty
           ? const Center(

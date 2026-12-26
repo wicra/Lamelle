@@ -184,7 +184,7 @@ class _FilamentPresetsState extends State<FilamentPresets> {
     int rank(PresetItem p) => p.user ? 0 : (p.vendor.toLowerCase() == 'elegoo' ? 1 : (p.vendor == 'Generic' ? 2 : 3));
     shown.sort((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : a.label.toLowerCase().compareTo(b.label.toLowerCase()));
     return Scaffold(
-      appBar: AppBar(title: const Text('Filament')),
+      appBar: AppBar(title: const FitText('Filament', alignment: Alignment.centerLeft)),
       body: SafeArea(
         child: Column(
           children: [

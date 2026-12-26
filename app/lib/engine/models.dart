@@ -172,6 +172,7 @@ class OptionDefinition {
       level = math.min(j['level'] as int? ?? 0, 2),
       scope = j['scope'] as String? ?? '',
       multiline = j['multiline'] == true || j['code'] == true,
+      nullable = j['nullable'] == true,
       choices = [for (final c in j['choices'] as List? ?? const []) (value: c[0] as String, label: c[1] as String)];
 
   /// The full one is for a setting shown alone, out of its group.
@@ -181,6 +182,9 @@ class OptionDefinition {
   final String scope;
   final int level;
   final bool multiline;
+
+  /// May be "nil": what the machine or the print says is kept.
+  final bool nullable;
   final List<({String value, String label})> choices;
 }
 

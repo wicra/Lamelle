@@ -29,7 +29,7 @@ class AboutPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final studio = context.studio;
     return Scaffold(
-      appBar: AppBar(title: const Text('À propos')),
+      appBar: AppBar(title: const FitText('À propos', alignment: Alignment.centerLeft)),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),

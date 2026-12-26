@@ -174,7 +174,7 @@ class PrinterPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Imprimante')),
+    appBar: AppBar(title: const FitText('Imprimante', alignment: Alignment.centerLeft)),
     body: SafeArea(
       child: PrinterChoice(
         onChosen: (preset) async {

@@ -106,7 +106,7 @@ class _SettingsViewState extends State<SettingsView> {
                 Expanded(
                   child: TextField(
                     onChanged: (value) => setState(() => _search = value.trim()),
-                    decoration: const InputDecoration(hintText: 'Chercher un réglage', prefixIcon: Icon(Icons.search, size: 20)),
+                    decoration: const InputDecoration(hintText: 'Chercher', prefixIcon: Icon(Icons.search, size: 20)),
                   ),
                 ),
                 IconButton(
@@ -266,25 +266,38 @@ class _LineView extends StatelessWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(right: 12, bottom: 6),
-                  child: Row(
-                    children: [
-                      for (final (i, key) in keys.indexed) ...[
-                        if (i > 0) const SizedBox(width: 8),
-                        Expanded(child: _editor(context, key, null, label: model.definitions[key]!.label)),
-                      ],
-                    ],
-                  ),
+                  child: MediaQuery.textScalerOf(context).scale(10) > 13
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 10,
+                          children: [for (final key in keys) _editor(context, key, null, label: model.definitions[key]!.label)],
+                        )
+                      : Row(
+                          spacing: 8,
+                          children: [for (final key in keys) Expanded(child: _editor(context, key, null, label: model.definitions[key]!.label))],
+                        ),
                 ),
               ],
             ),
     );
   }
 
+  /// For what the machine or the print decides.
+  static const _unset = 'Auto';
+
   Widget _editor(BuildContext context, String key, double? width, {String? label}) {
     final definition = model.definitions[key]!;
     final value = model.text(key);
     final enabled = !model.config!.disabled.contains(key);
     void set(Object value) => model.set(key, value, ask);
+    if (definition.nullable && (definition.type == 'bool' || definition.choices.isNotEmpty)) {
+      const answers = [(value: '1', label: 'Oui'), (value: '0', label: 'Non')];
+      final choices = [(value: 'nil', label: _unset), ...definition.type == 'bool' ? answers : definition.choices];
+      return SizedBox(
+        width: width,
+        child: ChoiceField(label: label, value: value, choices: choices, onChanged: enabled ? set : null),
+      );
+    }
     if (definition.type == 'bool') {
       final control = Semantics(
         label: label ?? definition.label,
@@ -328,6 +341,7 @@ class _LineView extends StatelessWidget {
       enabled: enabled,
       width: width,
       free: !number,
+      unset: definition.nullable ? _unset : null,
     );
   }
 
@@ -339,6 +353,8 @@ class _LineView extends StatelessWidget {
       children: [
         Text(title, style: context.texts.titleLarge),
         if (line.help.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(line.help)),
+        if (keys.any((k) => model.definitions[k]!.nullable))
+          const Padding(padding: EdgeInsets.only(top: 12), child: Text('« $_unset » garde ce que disent la machine et les réglages d’impression.')),
         for (final key in keys) ...[
           const SizedBox(height: 14),
           if (keys.length > 1) Text(model.definitions[key]!.label, style: context.texts.titleSmall),

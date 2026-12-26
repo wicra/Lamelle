@@ -198,6 +198,9 @@ class Phone {
     view.viewInsets = FakeViewPadding(bottom: (wanted - now).abs() <= step ? wanted : now + (wanted > now ? step : -step));
   }
 
+  /// Down to where the screen is not covered by the keyboard.
+  double get free => (tester.view.physicalSize.height - tester.view.viewInsets.bottom) / tester.view.devicePixelRatio;
+
   Future<void> wait([int milliseconds = 350]) async {
     final end = DateTime.now().add(Duration(milliseconds: milliseconds));
     // As many pictures on a slow machine as on a fast one.
@@ -219,7 +222,7 @@ class Phone {
     await wait(500);
     await check(tester.testTextInput.isVisible, 'The keyboard went away from $field');
     await check(field.evaluate().isNotEmpty, 'The field went away: $field');
-    final box = tester.getRect(field), free = (tester.view.physicalSize.height - tester.view.viewInsets.bottom) / tester.view.devicePixelRatio;
+    final box = tester.getRect(field);
     await check(box.top >= 0 && box.bottom <= free + 1, 'The keyboard hides the field: $box, free down to $free');
     tester.testTextInput.enterText(text);
     await wait(150);
@@ -318,6 +321,7 @@ class Phone {
   /// Types in the field named [label], inside it or on its line.
   Future<void> type(String label, String text) async {
     var field = find.byWidgetPredicate((w) => w is TextField && (w.decoration?.labelText == label || w.decoration?.hintText == label));
+    if (field.evaluate().isEmpty) field = find.widgetWithText(TextField, label);
     if (field.evaluate().isEmpty) {
       final line = find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((w) => w is Row || w is Column));
       if (line.evaluate().isNotEmpty) field = find.descendant(of: line.first, matching: find.byType(TextField));

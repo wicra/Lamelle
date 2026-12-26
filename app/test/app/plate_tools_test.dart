@@ -247,11 +247,11 @@ void main() {
       ),
     );
     expect(studio.scene.objects.single.config, containsPair('enable_support', '1'));
-    await phone.type('Chercher un réglage', 'angle de seuil');
+    await phone.type('Chercher', 'angle de seuil');
     expect(find.text('Angle de seuil'), findsOneWidget);
     expect(tester.widget<TextField>(find.byType(TextField).last).enabled, isTrue);
     // The skirt is for the whole plate.
-    await phone.type('Chercher un réglage', 'boucles de la jupe');
+    await phone.type('Chercher', 'boucles de la jupe');
     expect(find.text('Aucun réglage ne correspond.'), findsOneWidget);
     await phone.stop();
   }, skip: noEngine != false);

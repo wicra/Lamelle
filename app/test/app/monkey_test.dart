@@ -18,7 +18,11 @@ void main() {
   final seconds = int.parse(Platform.environment['MONKEY_SECONDS'] ?? '35');
 
   testWidgets('random touches, seed $seed', (tester) async {
-    final phone = await Phone.ready(tester, folder);
+    // Each seed has its screen: a usual phone, a tiny one, one on its side, a tablet; every other time with large letters.
+    final size = const [Size(400, 860), Size(320, 480), Size(800, 360), Size(1280, 800)][(seed - 1) % 4];
+    tester.platformDispatcher.textScaleFactorTestValue = seed % 8 > 4 ? 1.6 : 1;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final phone = await Phone.ready(tester, folder, size: size);
     final random = Random(seed);
     phone.device.picked = [(path: '${Directory.current.path}/test/fixtures/tshape.stl', name: 'T.stl')];
     await phone.studio.addShape('cube', 'Cube');
@@ -27,7 +31,7 @@ void main() {
     var count = 0;
     while (DateTime.now().isBefore(end)) {
       count++;
-      Offset anywhere() => Offset(random.nextDouble() * 400, random.nextDouble() * 860);
+      Offset anywhere() => Offset(random.nextDouble() * size.width, random.nextDouble() * phone.free);
       final choice = random.nextInt(20);
       if (choice < 13) {
         // Something made to be touched.
@@ -40,6 +44,7 @@ void main() {
         final target = targets[random.nextInt(targets.length)];
         final box = target.renderObject! as RenderBox;
         final at = box.localToGlobal(box.size.center(Offset.zero));
+        if (at.dy > phone.free) continue; // the finger is on the keyboard
         final text = find.descendant(of: find.byElementPredicate((e) => e == target), matching: find.byType(Text)).evaluate().firstOrNull?.widget as Text?;
         touched.add(text?.data ?? '${target.widget.runtimeType} $at');
         await tester.tapAt(at);
@@ -56,10 +61,12 @@ void main() {
         // At the root, this would close the app.
         final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
         if (navigator.canPop()) await tester.binding.handlePopRoute();
-      } else if (find.byType(TextField).hitTestable().evaluate().isNotEmpty) {
-        touched.add('typed');
-        await tester.enterText(find.byType(TextField).hitTestable().first, ['', '-3', '1e9', 'abc', '0', '12,5'][random.nextInt(6)]);
-        await tester.testTextInput.receiveAction(TextInputAction.done);
+      } else if (tester.testTextInput.isVisible) {
+        final text = ['', '-3', '1e9', 'abc', '0', '12,5'][random.nextInt(6)];
+        touched.add('typed "$text"');
+        tester.testTextInput.enterText(text);
+        await phone.wait(60);
+        if (tester.testTextInput.isVisible) await tester.testTextInput.receiveAction(TextInputAction.done);
       }
       await phone.wait(random.nextInt(4) == 0 ? 200 : 20);
       final error = tester.takeException();

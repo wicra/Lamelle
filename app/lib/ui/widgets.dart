@@ -373,7 +373,17 @@ class DotButton extends StatelessWidget {
 
 /// A number typed by the user, sent when they are done.
 class NumberField extends StatefulWidget {
-  const NumberField({super.key, required this.value, required this.onChanged, this.label, this.unit = '', this.enabled = true, this.width, this.free = false});
+  const NumberField({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.label,
+    this.unit = '',
+    this.enabled = true,
+    this.width,
+    this.free = false,
+    this.unset,
+  });
 
   /// As text: a setting may be "50%" or "nil".
   final String value;
@@ -386,6 +396,9 @@ class NumberField extends StatefulWidget {
   /// Accepts any text, percent sign included.
   final bool free;
 
+  /// Shown instead of "nil", for a setting that may be left without a value: emptying the field does so.
+  final String? unset;
+
   @override
   State<NumberField> createState() => _NumberFieldState();
 }
@@ -394,7 +407,11 @@ class _NumberFieldState extends State<NumberField> {
   late final _text = TextEditingController(text: _french(widget.value));
 
   /// Numbers are shown with a comma; the engine wants a dot.
-  static String _french(String value) => RegExp(r'^-?\d+\.\d+%?$').hasMatch(value) ? value.replaceFirst('.', ',') : value;
+  static String _french(String value) => value == 'nil'
+      ? ''
+      : RegExp(r'^-?\d+\.\d+%?$').hasMatch(value)
+      ? value.replaceFirst('.', ',')
+      : value;
   late final _focus = FocusNode()..addListener(_focusChanged);
 
   void _focusChanged() {
@@ -408,8 +425,9 @@ class _NumberFieldState extends State<NumberField> {
   void _send() {
     var value = _text.text.trim();
     if (!widget.free || RegExp(r'^-?\d+,\d+%?$').hasMatch(value)) value = value.replaceAll(',', '.');
+    if (value.isEmpty && widget.unset != null) value = 'nil';
     if (value == widget.value) return;
-    if (value.isEmpty || (!widget.free && double.tryParse(value) == null)) {
+    if (value.isEmpty || (!widget.free && value != 'nil' && double.tryParse(value) == null)) {
       _text.text = _french(widget.value);
       return;
     }
@@ -444,7 +462,9 @@ class _NumberFieldState extends State<NumberField> {
       textInputAction: TextInputAction.done,
       onSubmitted: (_) => _focus.unfocus(),
       decoration: InputDecoration(
-        labelText: widget.label,
+        label: widget.label == null ? null : FitText(widget.label!, alignment: Alignment.centerLeft),
+        hintText: widget.unset,
+        floatingLabelBehavior: widget.unset == null ? null : FloatingLabelBehavior.always,
         constraints: const BoxConstraints(minHeight: 48),
         suffixText: widget.unit.isEmpty ? null : widget.unit,
         suffixStyle: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant),

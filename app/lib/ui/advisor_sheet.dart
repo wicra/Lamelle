@@ -102,7 +102,7 @@ class _AdvisorSheetState extends State<AdvisorSheet> {
           const SizedBox(height: 12),
           _Status(advisor: _advisor),
           const SizedBox(height: 14),
-          if (_advisor.problem case final String problem) Advice(text: problem),
+          if (_advisor.problem case final String problem) Advice(text: problem, lines: null),
           if (now != null) ...[_NowCard(trial: now, supportsMissing: _advisor.supportsMissing), const SizedBox(height: 14)],
           for (final MapEntry(key: goal, value: trial) in _advisor.proposals.entries)
             Padding(

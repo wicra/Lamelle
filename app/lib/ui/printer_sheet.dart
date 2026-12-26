@@ -120,6 +120,7 @@ class PrinterSheet extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Advice(
               kind: AdviceKind.note,
+              lines: null,
               text: 'Reliez votre imprimante pour lancer et suivre vos impressions d’ici.',
               action: 'Relier',
               onAction: () => open(const AddPrinterPage()),
@@ -274,7 +275,7 @@ class MachinePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Réglages de la machine')),
+    appBar: AppBar(title: const FitText('Réglages de la machine', alignment: Alignment.centerLeft)),
     body: SafeArea(
       child: SettingsHost(
         create: (s) => SettingsModel(s, 'printer'),

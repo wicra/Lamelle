@@ -20,7 +20,7 @@ class PrintersPage extends StatelessWidget {
     final studio = context.studio;
     final list = studio.savedPrinters;
     return Scaffold(
-      appBar: AppBar(title: const Text('Mes imprimantes')),
+      appBar: AppBar(title: const FitText('Mes imprimantes', alignment: Alignment.centerLeft)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => openPage<void>(context, const AddPrinterPage()),
         icon: const Icon(Icons.add),
@@ -229,7 +229,7 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.index == null ? 'Ajouter une imprimante' : 'Modifier l’imprimante')),
+    appBar: AppBar(title: FitText(widget.index == null ? 'Ajouter une imprimante' : 'Modifier l’imprimante', alignment: Alignment.centerLeft)),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
