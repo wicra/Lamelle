@@ -171,7 +171,11 @@ class IdeaCard extends StatelessWidget {
               if (small)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
-                  child: FitText(name, alignment: Alignment.centerLeft, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  child: FitText(
+                    name,
+                    alignment: Alignment.centerLeft,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
                 )
               else
                 SizedBox(
@@ -181,7 +185,11 @@ class IdeaCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        FitText(name, alignment: Alignment.centerLeft, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                        FitText(
+                          name,
+                          alignment: Alignment.centerLeft,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
                         const SizedBox(height: 3),
                         Text(words, style: TextStyle(fontSize: 12.5, height: 1.25, color: context.colors.onSurfaceVariant)),
                       ],
