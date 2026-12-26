@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../printer/link.dart';
+import '../state/follow.dart';
 import '../state/printers.dart';
 import '../state/session.dart';
 import '../state/spools.dart';
 import 'camera_view.dart';
 import 'control_panel.dart';
+import 'print_sheet.dart';
 import 'printer_files.dart';
 import 'printer_widgets.dart';
 import 'widgets.dart';
@@ -22,12 +24,14 @@ class MonitorPage extends StatefulWidget {
 
 class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
   late final PrinterSession _session;
+  late final PrintFollow _alarm = context.readStudio.follow;
   bool _camera = false;
 
   @override
   void initState() {
     super.initState();
     _session = PrinterSession(context.readStudio, widget.printer);
+    _alarm.looking = true;
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -45,6 +49,7 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _session.dispose();
+    _alarm.looking = false;
     super.dispose();
   }
 
@@ -55,6 +60,20 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
       appBar: AppBar(
         title: Text(widget.printer.name),
         actions: [
+          ListenableBuilder(
+            listenable: Listenable.merge([_session, _alarm]),
+            builder: (context, _) {
+              final on = _alarm.follows(widget.printer);
+              if (!on && !(_session.status?.active ?? false)) return const SizedBox.shrink();
+              return IconButton(
+                tooltip: on ? 'Ne plus me prévenir' : 'Me prévenir quand elle se termine ou s’arrête',
+                isSelected: on,
+                icon: const Icon(Icons.notifications_none),
+                selectedIcon: Icon(Icons.notifications_active, color: context.colors.primary),
+                onPressed: () => on ? _alarm.end() : context.readStudio.followPrint(widget.printer, _session.status),
+              );
+            },
+          ),
           ListenableBuilder(
             listenable: _session,
             builder: (context, _) => switch (_session.status?.light) {

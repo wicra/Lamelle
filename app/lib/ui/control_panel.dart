@@ -99,7 +99,10 @@ class _State extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text([s.activity ?? stateName(s.state), if (s.active) ?describePrint(s)].join(' · '), style: const TextStyle(fontWeight: FontWeight.w600)),
+            child: Text(
+              [if (s.state != PrinterState.paused) s.activity ?? stateName(s.state), if (s.active) ?describePrint(s)].join(' · '),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),

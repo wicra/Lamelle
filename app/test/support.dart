@@ -41,6 +41,26 @@ class TestDevice extends DesktopDevice {
     return true;
   }
 
+  /// What the phone shows of a print, what it called the user for, and whether it may.
+  final followed = <String>[], alerts = <String>[];
+  bool silent = false;
+  final touched = StreamController<void>();
+
+  @override
+  Future<bool> follow(String title, String text, int? percent) async {
+    if (!silent) followed.add('$title · $text');
+    return !silent;
+  }
+
+  @override
+  Future<void> unfollow() async => followed.clear();
+
+  @override
+  Future<void> alert(String title, String text) async => alerts.add('$title\n$text');
+
+  @override
+  Stream<void> get recalled => touched.stream;
+
   final browsed = <Uri>[];
 
   @override

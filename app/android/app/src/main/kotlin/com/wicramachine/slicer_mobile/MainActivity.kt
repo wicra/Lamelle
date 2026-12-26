@@ -118,6 +118,19 @@ class MainActivity : FlutterActivity() {
                 }
                 result.success(null)
             }
+            "follow" -> allowNotifications {
+                result.success(
+                    FollowService.update(applicationContext, call.argument<String>("title")!!, call.argument<String>("text")!!, call.argument<Int>("percent")),
+                )
+            }
+            "unfollow" -> {
+                FollowService.finish(applicationContext)
+                result.success(null)
+            }
+            "alert" -> {
+                FollowService.alert(applicationContext, call.argument<String>("title")!!, call.argument<String>("text")!!)
+                result.success(null)
+            }
             "browse" -> {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("address")!!)).addCategory(Intent.CATEGORY_BROWSABLE))
                 result.success(null)
@@ -213,6 +226,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun open(intent: Intent?) {
+        if (intent?.action == FollowService.RECALL) return channel.invokeMethod("recalled", null)
         val given: List<Uri> = when (intent?.action) {
             Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
@@ -269,7 +283,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (isFinishing) {
+        // A print that is followed keeps everything, for the next screen too.
+        if (isFinishing && !FollowService.running) {
             // The next start makes another engine, in another process. The plate was saved when the app was hidden.
             WorkService.finish(applicationContext, null)
             android.os.Process.killProcess(android.os.Process.myPid())

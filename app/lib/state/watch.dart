@@ -86,6 +86,7 @@ class PrinterWatch extends ChangeNotifier {
     _asking = false;
     if (_disposed) return;
     if (link != _link) return follow();
+    if (news != null) _studio.follow.hear(asked, news);
     // One missed answer says nothing.
     if (news != null || _failures > 1) {
       status = news;

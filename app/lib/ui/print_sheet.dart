@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../brand.dart';
 import '../engine/models.dart';
 import '../printer/link.dart';
 import '../state/printers.dart';
@@ -17,7 +18,7 @@ import 'widgets.dart';
 
 /// What the user decides before a print starts.
 class StartPlan {
-  StartPlan(this.filaments, {required this.what, this.film = false, this.smooth = false}) {
+  StartPlan(this.filaments, {required this.what, this.film = false, this.smooth = false, this.alert = true}) {
     read(const Changer());
   }
 
@@ -39,6 +40,9 @@ class StartPlan {
   /// Place of the whole print, when its filaments are not known.
   int? tray;
   bool level = true, film, smooth, empty = false;
+
+  /// Whether the phone calls the user when the print ends or waits.
+  bool alert;
 
   void read(Changer changer) {
     places = changer.trays.every((t) => t.isEmpty) ? const [] : changer.trays;
@@ -68,6 +72,23 @@ class StartPlan {
   }
 
   PrintOptions get options => PrintOptions(levelBed: level, film: film, smoothPlate: smooth, trays: trays, tray: tray);
+}
+
+extension StartedPrints on Studio {
+  /// A print just began.
+  Future<void> started(SavedPrinter printer, StartPlan plan, PrintCourse? course) async {
+    await setPref('film', plan.film);
+    await setPref('alert', plan.alert);
+    if (course != null) await spools.begin(printer, course, plan.places);
+    if (plan.alert) await followPrint(printer);
+  }
+
+  /// Follows a print, and says so when the phone does not let it.
+  Future<void> followPrint(SavedPrinter printer, [PrinterStatus? now]) async {
+    if (!await follow.begin(printer, now)) {
+      notify('Les notifications de $appName sont coupées dans les réglages du téléphone : vous ne serez pas prévenu.', error: true);
+    }
+  }
 }
 
 /// The place of each filament, and how the print starts.
@@ -130,6 +151,13 @@ class StartForm extends StatelessWidget {
           value: plan.film,
           onChanged: onChanged == null ? null : (value) => _set(() => plan.film = value),
         ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Me prévenir'),
+        subtitle: const Text('Quand l’impression se termine, ou s’arrête sans vous.'),
+        value: plan.alert,
+        onChanged: onChanged == null ? null : (value) => _set(() => plan.alert = value),
+      ),
       CheckboxListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Le plateau de l’imprimante est vide'),
@@ -271,6 +299,7 @@ class _PrintSheetState extends State<PrintSheet> {
     what: _origin == null ? 'plateau est découpé' : 'fichier est fait',
     film: _studio.prefs['film'] == true,
     smooth: _smooth,
+    alert: _studio.prefs['alert'] != false,
   );
 
   /// Which side of the plate it was sliced for. Those of an opened file are told by their name.
@@ -357,10 +386,9 @@ class _PrintSheetState extends State<PrintSheet> {
           if (mounted) setState(() => _progress = part);
         },
       );
-      if (start) unawaited(_studio.spools.begin(printer, course, _plan.places));
+      if (start) unawaited(_studio.started(printer, _plan, course));
       if (!mounted) return;
       unawaited(_studio.setPref('lastPrinter', printer.key));
-      if (start) unawaited(_studio.setPref('film', _plan.film));
       unawaited(HapticFeedback.mediumImpact());
       _studio.notify(start ? 'Impression lancée.' : 'Fichier envoyé à l’imprimante.');
       final navigator = Navigator.of(context);

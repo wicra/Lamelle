@@ -34,6 +34,18 @@ abstract interface class Device {
   /// [title] is then told to the user if they are elsewhere.
   Future<void> working(String title, int? percent);
 
+  // ---- A print that is followed, see `PrintFollow`
+
+  /// Shows how far it is, and keeps the app awake behind this until [unfollow]. False when the phone may not show it.
+  Future<bool> follow(String title, String text, int? percent);
+  Future<void> unfollow();
+
+  /// Calls the user.
+  Future<void> alert(String title, String text);
+
+  /// The user touched one of these.
+  Stream<void> get recalled;
+
   /// Shows a page in the web browser. False when there is none.
   Future<bool> browse(Uri address);
 
@@ -60,11 +72,13 @@ class AndroidDevice implements Device {
   AndroidDevice() {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'opened') _opened.add(_file(call.arguments));
+      if (call.method == 'recalled') _recalled.add(null);
     });
   }
 
   static const _channel = MethodChannel('slicer/device');
   final _opened = StreamController<PickedFile>();
+  final _recalled = StreamController<void>();
 
   static PickedFile _file(dynamic map) => (path: map['path'] as String, name: map['name'] as String);
 
@@ -98,6 +112,19 @@ class AndroidDevice implements Device {
 
   @override
   Future<void> working(String title, int? percent) => _channel.invokeMethod('working', {'title': title, 'percent': percent});
+
+  @override
+  Future<bool> follow(String title, String text, int? percent) async =>
+      await _channel.invokeMethod<bool>('follow', {'title': title, 'text': text, 'percent': percent}) ?? false;
+
+  @override
+  Future<void> unfollow() => _channel.invokeMethod('unfollow');
+
+  @override
+  Future<void> alert(String title, String text) => _channel.invokeMethod('alert', {'title': title, 'text': text});
+
+  @override
+  Stream<void> get recalled => _recalled.stream;
 
   @override
   Future<bool> browse(Uri address) async {
@@ -175,6 +202,18 @@ class DesktopDevice implements Device {
 
   @override
   Future<void> working(String title, int? percent) async {}
+
+  @override
+  Future<bool> follow(String title, String text, int? percent) async => true;
+
+  @override
+  Future<void> unfollow() async {}
+
+  @override
+  Future<void> alert(String title, String text) async {}
+
+  @override
+  Stream<void> get recalled => const Stream.empty();
 
   @override
   Future<bool> browse(Uri address) async => (await Process.run('xdg-open', ['$address'])).exitCode == 0;

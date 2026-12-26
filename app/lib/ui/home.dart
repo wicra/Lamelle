@@ -8,6 +8,7 @@ import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../state/intake.dart';
 import '../state/preview_model.dart';
+import '../state/printers.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
 import '../state/updates.dart';
@@ -21,6 +22,7 @@ import 'filaments_view.dart';
 import 'gcode_bar.dart';
 import 'handle_label.dart';
 import 'look_sheet.dart';
+import 'monitor_page.dart';
 import 'object_tools.dart';
 import 'objects_sheet.dart';
 import 'paint_bar.dart';
@@ -49,6 +51,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
   late final _preview = PreviewModel(_studio);
   late final StreamSubscription<Notice> _notices;
   late final _files = _studio.device.opened.listen((file) => _studio.intake.open([file]));
+
+  /// The user touched what the phone said about a print.
+  late final _recalled = _studio.device.recalled.listen((_) {
+    final printer = _studio.follow.printer ?? _studio.linkedPrinter;
+    if (mounted && printer != null && !_studio.follow.looking) openPage<void>(context, MonitorPage(printer: printer));
+  });
 
   /// The settings stay open beside the plate on wide screens.
   static const _wide = 900.0;
@@ -202,6 +210,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
   void initState() {
     super.initState();
     _files;
+    _recalled;
     WidgetsBinding.instance.addObserver(this);
     _watch(true);
     _studio.intake.questions = this;
@@ -244,6 +253,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     _sized?.cancel();
     _notices.cancel();
     _files.cancel();
+    _recalled.cancel();
     _preview.dispose();
     super.dispose();
   }

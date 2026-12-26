@@ -4,6 +4,9 @@
     <!-- Slicing goes on while the phone is locked. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- A print is followed until its end: Android wants the second one from who talks to a device over the network. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The app installs its own next versions, which it fetches when the connection is free. -->
@@ -73,6 +76,7 @@
             </intent-filter>
         </activity>
         <service android:name=".WorkService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".FollowService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".UpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".UpdateReceiver" android:exported="false">
             <intent-filter>

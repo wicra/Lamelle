@@ -13,6 +13,7 @@ import 'calibration.dart';
 import 'cut.dart';
 import 'ears.dart';
 import 'emboss.dart';
+import 'follow.dart';
 import 'handles.dart';
 import 'heights.dart';
 import 'intake.dart';
@@ -148,6 +149,9 @@ class Studio extends ChangeNotifier {
 
   /// What the printer of the user is doing.
   late final PrinterWatch watch = PrinterWatch(this);
+
+  /// Calls the user when a print waits or ends.
+  late final PrintFollow follow = PrintFollow(this);
 
   /// What is left on its spools.
   late final SpoolBook spools = SpoolBook(this);
@@ -1114,6 +1118,7 @@ class Studio extends ChangeNotifier {
   void dispose() {
     _looking++;
     watch.dispose();
+    follow.dispose();
     advisor.dispose();
     cut.dispose();
     heights.dispose();

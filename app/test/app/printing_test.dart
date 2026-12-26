@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/printer/link.dart';
 import 'package:slicer_mobile/state/printers.dart';
+import 'package:slicer_mobile/ui/monitor_page.dart';
 
 import '../fake_centauri.dart';
 import '../fake_home_assistant.dart';
@@ -50,6 +51,8 @@ void main() {
     await phone.tap('Imprimer');
     await phone.until(() => find.text('A1').evaluate().isNotEmpty);
     await phone.shoot('63-print');
+    await phone.show(find.text('Me prévenir'));
+    await phone.tap('Me prévenir');
     await phone.tap(find.byType(CheckboxListTile));
     printer.status = 1;
     await phone.tap(find.text('Envoyer et imprimer'));
@@ -59,6 +62,15 @@ void main() {
     printer.status = 2;
     await phone.until(() => find.text('42 %').evaluate().isNotEmpty);
     await phone.shoot('64-monitor');
+    expect(phone.device.followed, isEmpty, reason: 'the switch was off');
+    phone.device.silent = true;
+    await phone.tap(find.byTooltip('Me prévenir quand elle se termine ou s’arrête'));
+    await phone.until(() => find.textContaining('sont coupées').evaluate().isNotEmpty);
+    phone.device.silent = false;
+    await phone.tap(find.byTooltip('Me prévenir quand elle se termine ou s’arrête'));
+    expect(phone.device.followed, isNotEmpty);
+    await phone.tap(find.byTooltip('Ne plus me prévenir'));
+    expect(phone.device.followed, isEmpty);
     await phone.tap('Pause');
     await phone.tap('Arrêter');
     await phone.shoot('65-stop');
@@ -352,9 +364,24 @@ void main() {
     });
     await phone.until(() => find.text('3 %').evaluate().isNotEmpty);
     await phone.shoot('74-monitor');
+    final layers = studio.result!.layers, device = phone.device;
+    await phone.until(() => device.followed.lastOrNull?.contains('3\u00A0%') ?? false);
+
+    // The phone calls the user, who is elsewhere, and brings them back.
+    await phone.back();
+    home.change({'sensor.print_status': 'paused'});
+    await phone.until(() => device.alerts.isNotEmpty);
+    expect(device.alerts.single, startsWith('Impression en pause\n'));
+    device.touched.add(null);
+    await phone.until(() => find.text('Suivi').evaluate().isNotEmpty);
+    await phone.wait();
+    device.touched.add(null);
+    await phone.wait();
+    expect(find.byType(MonitorPage, skipOffstage: false), findsOne, reason: 'it is already there');
+    home.change({'sensor.print_status': 'printing'});
+    await phone.until(() => find.text('Pause').evaluate().isNotEmpty);
 
     // The spool ends, and Home Assistant does not say it.
-    final layers = studio.result!.layers;
     home.change({
       'sensor.filename': '${home.calls.lastWhere((c) => c['service'] == 'start_print')['service_data']['filename']}',
       'sensor.total_layers': '$layers',
@@ -394,6 +421,9 @@ void main() {
     await phone.until(() => home.calls.any((c) => '${c['service_data']}'.contains(FakeHomeAssistant.entity('button.stop_print'))));
     home.change({'sensor.current_status': 'idle', 'sensor.print_status': 'idle'});
     await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
+    expect(device.followed, isEmpty);
+    expect(device.alerts, hasLength(1), reason: 'the others happened before their eyes');
+    expect(studio.follow.printer, isNull);
     expect(studio.spools.left(printer, 1, const Tray(name: 'PLA Silk', type: 'PLA', color: '#FFFFFF')), closeTo(500, .1));
     expect(
       studio.spools.left(printer, 1, const Tray(name: 'PLA', type: 'PLA', color: '#101010')),

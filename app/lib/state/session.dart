@@ -77,12 +77,14 @@ class PrinterSession extends ChangeNotifier {
   Future<bool> pause() {
     relapsed = _went = false;
     _from = null;
+    _studio.follow.expect(printer);
     return act(link.pause);
   }
 
   /// Ends the print, one way or another: what it did not use is still on the spools.
   Future<bool> stop(Future<void> Function() how, {bool first = false}) async {
     final before = status;
+    _studio.follow.expect(printer);
     if (!await act(how, first: first)) return false;
     await _studio.spools.stopped(printer, before);
     return true;
@@ -96,6 +98,7 @@ class PrinterSession extends ChangeNotifier {
       error = null;
       _relapse(news);
       _studio.watch.tell(printer, news);
+      _studio.follow.hear(printer, news);
     } on PrinterException catch (e) {
       if (_disposed) return;
       error = e.message;

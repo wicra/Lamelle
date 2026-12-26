@@ -267,6 +267,7 @@ class _FileSheetState extends State<_FileSheet> {
     [for (final f in widget.file.filaments) (slot: f.slot, type: f.type, color: parseColor(f.color))],
     what: 'fichier est fait',
     film: _studio.prefs['film'] == true,
+    alert: _studio.prefs['alert'] != false,
   )..read(widget.session.changer);
 
   @override
@@ -303,8 +304,7 @@ class _FileSheetState extends State<_FileSheet> {
       await link.start(widget.file.name, _plan.options);
     });
     if (!done) return;
-    if (_course case final PrintCourse course) unawaited(_studio.spools.begin(session.printer, course, _plan.places));
-    unawaited(_studio.setPref('film', _plan.film));
+    unawaited(_studio.started(session.printer, _plan, _course));
     _studio.notify('Impression lancée.');
     if (mounted) Navigator.pop(context, _Outcome.started);
   }

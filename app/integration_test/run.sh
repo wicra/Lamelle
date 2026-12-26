@@ -77,7 +77,8 @@ try() {
 inside() { timeout -k 20 600 python3 -u integration_test/inside.py phone/test.apk; }
 release() { timeout -k 20 900 python3 -u integration_test/release.py phone/release.apk; }
 update() { timeout -k 20 600 python3 -u integration_test/update.py phone/release.apk; }
-release_then_update() { release && update; }
+follow() { timeout -k 20 900 python3 -u integration_test/follow.py; }
+release_then_update() { release && follow && update; }
 heavy() { timeout -k 20 900 python3 -u integration_test/heavy.py phone/release.apk; }
 
 prepare
