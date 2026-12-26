@@ -18,10 +18,12 @@ import 'add_sheet.dart';
 import 'advisor_sheet.dart';
 import 'assembly_bar.dart';
 import 'calibration_view.dart';
+import 'discover.dart';
 import 'export.dart';
 import 'filaments_view.dart';
 import 'file_choice.dart';
 import 'gcode_bar.dart';
+import 'gesture_hint.dart';
 import 'handle_label.dart';
 import 'logo.dart';
 import 'look_sheet.dart';
@@ -337,6 +339,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
       child: Stack(
         children: [
           Positioned.fill(child: PlateView(studio: studio)),
+          const Positioned.fill(child: GestureHint()),
           SafeArea(
             child: MediaQuery.withClampedTextScaling(
               maxScaleFactor: 1.2,
@@ -523,6 +526,8 @@ class _Menu extends StatelessWidget {
             await openPage<void>(context, const FaultsPage());
           case 'calibration':
             await openPage<void>(context, const CalibrationPage());
+          case 'discover':
+            await openDiscover(context);
           case 'theme':
             await openSheet<void>(context, const LookSheet(), height: .8);
           case 'about':
@@ -534,6 +539,7 @@ class _Menu extends StatelessWidget {
           item('update', Icons.system_update, studio.updates.ready ? 'Installer la version ${release.version}' : 'Version ${release.version} disponible'),
           const PopupMenuDivider(),
         ],
+        item('discover', Icons.explore_outlined, 'Découvrir'),
         item('projects', Icons.folder_open, 'Projets'),
         item('save', Icons.save_outlined, 'Enregistrer le projet', enabled: project),
         item('new', Icons.add_box_outlined, 'Nouveau projet', enabled: !studio.scene.isBlank || studio.plates.several),

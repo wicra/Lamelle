@@ -13,6 +13,7 @@ import 'assembly.dart';
 import 'calibration.dart';
 import 'cut.dart';
 import 'ears.dart';
+import 'discovery.dart';
 import 'emboss.dart';
 import 'follow.dart';
 import 'handles.dart';
@@ -196,6 +197,7 @@ class Studio extends ChangeNotifier {
   late final Updates updates = Updates(this);
   late final Troubles troubles = Troubles(this);
   late final Handles handles = Handles(this);
+  late final Discovery discovery = Discovery(this);
 
   /// A file is on its way to a printer.
   bool sending = false;

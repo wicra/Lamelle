@@ -152,7 +152,7 @@ class Phone {
     PickedFile? given,
     List<Map<String, Object?>> stops = const [],
   }) async {
-    await _loadFonts();
+    await loadFonts();
     await tester.binding.setSurfaceSize(size);
     tester.view
       ..devicePixelRatio = 2
@@ -172,7 +172,7 @@ class Phone {
   }
 
   static bool _fonts = false;
-  static Future<void> _loadFonts() async {
+  static Future<void> loadFonts() async {
     if (_fonts) return;
     _fonts = true;
     final root = Platform.environment['FLUTTER_ROOT'];
