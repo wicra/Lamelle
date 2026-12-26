@@ -58,6 +58,7 @@ Engine::Engine(const std::string &resources, const std::string &data, const std:
     register_ears();
     register_measure();
     register_emboss();
+    register_picture();
     register_paint();
     register_slicing();
     register_gcode();

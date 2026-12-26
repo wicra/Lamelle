@@ -2363,6 +2363,158 @@ class Smooth(unittest.TestCase):
         engine("shape.add", shape="cube", size=10)  # and everything goes on
 
 
+class Pictures(unittest.TestCase):
+    """Logos cut into flat colours, and photos told by their thickness."""
+
+    WHITE, BLUE, RED = (255, 255, 255, 255), (16, 80, 192, 255), (208, 16, 32, 255)
+
+    def setUp(self):
+        reset()
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": c} for c in ("#FFFFFF", "#1050C0", "#D01020")])
+
+    @staticmethod
+    def pixels(width, height, color):
+        """A file with the colour of each pixel, as the app gives it."""
+        path = f"{work}/{width}x{height}-{color.__name__}.rgba"
+        with open(path, "wb") as file:
+            for y in range(height):
+                file.write(b"".join(bytes(color(x, y)) for x in range(width)))
+        return {"path": path, "width": width, "height": height}
+
+    @staticmethod
+    def logo(x, y):
+        """A blue disc 160 wide with a red square 80 wide in it, on white. The edge of the disc is soft."""
+        if abs(x - 199.5) < 40 and abs(y - 99.5) < 40:
+            return Pictures.RED
+        inside = max(0, min(1, 80.5 - math.hypot(x - 199.5, y - 99.5)))
+        return tuple(round(b * inside + w * (1 - inside)) for b, w in zip(Pictures.BLUE, Pictures.WHITE))
+
+    def has_size(self, object, expected, delta):
+        """And nothing of it is open."""
+        box = object["instances"][0]
+        for low, high, wanted in zip(box["min"], box["max"], expected):
+            self.assertAlmostEqual(high - low, wanted, delta=delta)
+        self.assertEqual({v["openEdges"] for v in object["volumes"]}, {0})
+
+    INKS = [{"color": "#FFFFFF", "slot": 0}, {"color": "#1050C0", "slot": 2, "name": "Bleu"}, {"color": "#D01020", "slot": 3, "name": "Rouge"}]
+
+    def test_the_colours_of_a_logo(self):
+        found = engine("picture.colors", **self.pixels(400, 200, self.logo))
+        self.assertEqual({c["color"] for c in found["colors"]}, {"#FFFFFF", "#1050C0", "#D01020"})
+        self.assertEqual(found["colors"][found["back"]]["color"], "#FFFFFF")
+        self.assertGreater(found["flat"], 0.95)
+        self.assertAlmostEqual(sum(c["share"] for c in found["colors"]), 1, places=3)
+        self.assertEqual(len(engine("picture.colors", count=2, **self.pixels(400, 200, self.logo))["colors"]), 2)
+
+    def test_a_photo_is_not_a_logo(self):
+        def slope(x, y):
+            return (x * 255 // 199, y * 255 // 199, 128, 255)
+        self.assertLess(engine("picture.colors", **self.pixels(200, 200, slope))["flat"], 0.3)
+
+    def test_colours_one_on_the_other(self):
+        scene = engine("picture.add", kind="colors", size=80, thick=0.6, inks=self.INKS, name="Logo", **self.pixels(400, 200, self.logo))
+        object = scene["objects"][0]
+        self.assertEqual((object["name"], [(v["name"], v["extruder"]) for v in object["volumes"]]), ("Logo", [("Bleu", 2), ("Rouge", 3)]))
+        self.has_size(object, (32, 32, 1.2), delta=0.1)
+        # The red begins where the blue ends: the filament changes once.
+        result = engine("slice")
+        self.assertEqual(result["filamentChanges"], 1)
+        blue, red = (f["model"] for f in result["filaments"])
+        self.assertGreater(blue, 1.8 * red)
+
+    def test_colours_side_by_side_on_a_base(self):
+        asked = dict(kind="colors", size=80, thick=0.6, inks=self.INKS, stacked=False, base=1, under={"color": "#FFFFFF", "slot": 1, "name": "Socle"})
+        for shape in ("outline", "plate"):
+            engine("clear")
+            object = engine("picture.add", baseShape=shape, margin=2, **asked, **self.pixels(400, 200, self.logo))["objects"][0]
+            self.assertEqual([v["extruder"] for v in object["volumes"]], [1, 2, 3])
+            self.has_size(object, (36, 36, 1.6), delta=0.1)
+        self.assertGreater(engine("slice")["filamentChanges"], 1)
+
+    def test_what_it_will_look_like(self):
+        to = f"{work}/look.rgba"
+        pixels = self.pixels(400, 200, self.logo)
+        look = engine("picture.look", kind="colors", size=80, inks=[dict(i, shown="#00FF00") if i["slot"] == 3 else i for i in self.INKS], to=to, **pixels)
+        data = pathlib.Path(to).read_bytes()
+        at = lambda x, y: tuple(data[4 * (y * 400 + x):][:4])
+        self.assertEqual((at(5, 5)[3], at(140, 100), at(200, 100)), (0, self.BLUE, (0, 255, 0, 255)))
+        self.assertAlmostEqual(look["size"][0], 32, delta=0.1)
+        self.assertLess(look["thin"], 0.01)
+        # As small as a coin, nothing of it can be drawn.
+        def lines(x, y):
+            return self.BLUE if x // 3 % 4 == 0 else self.WHITE
+        self.assertGreater(engine("picture.look", kind="colors", size=30, inks=self.INKS, to=to, **self.pixels(400, 100, lines))["thin"], 0.9)
+        with self.assertRaisesRegex(EngineError, "picture-empty"):
+            engine("picture.look", kind="colors", size=30, inks=[dict(i, slot=0) for i in self.INKS], to=to, **pixels)
+
+    def test_a_relief_and_a_lithophane(self):
+        def half(x, y):
+            return (0, 0, 0, 255) if x < 50 else (255, 255, 255, 255)
+        pixels = self.pixels(100, 60, half)
+        object = engine("picture.add", kind="relief", size=50, low=1, high=3, **pixels)["objects"][0]
+        self.has_size(object, (50, 30, 3), delta=0.25)
+        path = f"{work}/relief.stl"
+        engine("export.stl", path=path)
+        with open(path, "rb") as file:
+            data = file.read()
+        corners = [struct.unpack_from("<3f", data, 84 + 50 * i + 12 + 12 * c) for i in range(struct.unpack_from("<I", data, 80)[0]) for c in range(3)]
+        middle = (min(c[0] for c in corners) + max(c[0] for c in corners)) / 2
+        # The dark side is thin and the bright one thick.
+        self.assertAlmostEqual(max(c[2] for c in corners if c[0] < middle - 2), 1, delta=0.01)
+        self.assertAlmostEqual(min(c[2] for c in corners if c[0] > middle + 2 and c[2] > 0.1), 3, delta=0.01)
+        engine("clear")
+        scene = engine("picture.add", kind="light", size=50, low=0.8, high=3, frame=2, invert=True, stand=True, **pixels)
+        self.has_size(scene["objects"][0], (54, 3, 34), delta=0.25)
+        self.assertEqual({k: v for k, v in scene["objects"][0]["config"].items() if k != "extruder"},
+                         {"sparse_infill_density": "100%", "brim_type": "outer_only", "brim_width": "5"})
+        self.assertGreater(engine("slice")["filaments"][0]["model"], 1)
+
+    def test_a_drawing_to_engrave(self):
+        path = f"{work}/logo.svg"
+        engine("picture.svg", size=40, inks=self.INKS, to=path, **self.pixels(400, 200, self.logo))
+        engine("shape.add", shape="cube", size=40)
+        instance = engine("scene")["objects"][0]["instances"][0]["id"]
+        scene = engine("emboss", svg=path, name="logo.svg", size=20, depth=1, instance=instance)
+        self.assertEqual(len(scene["objects"][0]["volumes"]), 2)
+
+    def test_what_cannot_be_read(self):
+        with self.assertRaisesRegex(EngineError, "Invalid value"):
+            engine("picture.colors", path=f"{work}/absent", width=10, height=10)
+        with self.assertRaisesRegex(EngineError, "Invalid value"):
+            engine("picture.colors", path=str(CUBE), width=5000, height=10)
+        with self.assertRaisesRegex(EngineError, "out of range"):
+            engine("picture.add", kind="relief", size=0, **self.pixels(400, 200, self.logo))
+
+
+class Draco(unittest.TestCase):
+    """The smallest files of meshes, which the desktop reads and writes too."""
+
+    def setUp(self):
+        reset()
+
+    def test_there_and_back(self):
+        engine("model.add", path=str(TSHAPE))
+        before = engine("scene")["objects"][0]
+        drc, stl = f"{work}/Pièce.DRC", f"{work}/Pièce.stl"
+        for path in (drc, stl):
+            engine("export.stl", path=path)
+        self.assertEqual(pathlib.Path(drc).read_bytes()[:5], b"DRACO")
+        self.assertLess(os.path.getsize(drc), os.path.getsize(stl) / 2)
+        engine("clear")
+        after = engine("model.add", path=drc)["scene"]["objects"][0]
+        self.assertEqual((after["name"], after["volumes"][0]["triangles"], after["volumes"][0]["openEdges"]), ("Pièce", before["volumes"][0]["triangles"], 0))
+        for a, b in zip(before["instances"][0]["max"], after["instances"][0]["max"]):
+            self.assertAlmostEqual(a, b, delta=0.001)
+
+    def test_broken(self):
+        path = f"{work}/broken.drc"
+        for data in (b"", b"DRACO", b"not a mesh", b"DRACO\2\2\1\1\0\0" + bytes(range(64))):
+            pathlib.Path(path).write_bytes(data)
+            with self.assertRaises(EngineError):
+                engine("model.add", path=path)
+        self.assertEqual(engine("scene")["objects"], [])
+
+
 class Step(unittest.TestCase):
     """The drawings of the CAD software, here a plate of 30 × 20 × 4 mm with a peg of 5 mm around and 16 mm high."""
 

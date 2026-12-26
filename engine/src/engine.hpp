@@ -145,6 +145,7 @@ private:
     void                          register_ears();
     void                          register_measure();
     void                          register_emboss();
+    void                          register_picture();
     void                          register_paint();
     void                          register_slicing();
     void                          register_gcode();
