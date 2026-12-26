@@ -1,0 +1,208 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/state/printers.dart';
+import 'package:slicer_mobile/ui/widgets.dart';
+
+import '../fake_centauri.dart';
+import '../support.dart';
+
+/// Those that one seldom touches: each does what it says, once the user agreed.
+void main() {
+  LiveTestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null; // the stand-in is a real server
+  late Directory folder;
+  setUp(() => folder = Directory.systemTemp.createTempSync('slicer'));
+  tearDown(() => folder.deleteSync(recursive: true));
+
+  const workshop = SavedPrinter(kind: PrinterKind.centauri2, name: 'Atelier', host: '127.0.0.1', code: 'secret', serial: 'SN1');
+
+  Future<FakeCentauri?> open() async {
+    final printer = FakeCentauri();
+    try {
+      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
+    } on SocketException catch (e) {
+      markTestSkipped('Needs the ports of a printer: $e');
+      return null;
+    }
+    addTearDown(printer.close);
+    return printer;
+  }
+
+  Finder page() => find.byType(Scrollable).hitTestable().last;
+
+  testWidgets('heat, fans, moves, spools, upkeep and emergency', (tester) async {
+    final printer = await open();
+    if (printer == null) return;
+    final phone = await Phone.ready(tester, folder);
+    await phone.studio.savePrinters([workshop]);
+    await phone.tap(Icons.more_vert);
+    await phone.tap('Mes imprimantes');
+    await phone.tap('Atelier');
+    await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
+    await phone.tap('Contrôle');
+
+    // Another plastic, then off.
+    await phone.tap(find.text('Plateau').hitTestable());
+    await phone.tap(find.descendant(of: find.byType(BottomSheet), matching: find.textContaining('ABS')));
+    await phone.tap(find.textContaining('Chauffer à'));
+    await phone.until(() => (printer.heat['heater_bed'] ?? 0) > 80);
+    await phone.until(() => find.text('Tout éteindre').evaluate().isNotEmpty);
+    await phone.tap(find.text('Plateau').hitTestable());
+    await phone.tap('Éteindre');
+    await phone.until(() => printer.heat['heater_bed'] == 0);
+
+    // A fan follows the finger, and stays where it was put.
+    await phone.scrollTo('Ventilation', within: page());
+    final slider = find.descendant(of: find.widgetWithText(SlideField, 'Pièce'), matching: find.byType(Slider));
+    await phone.show(slider);
+    await phone.tapAt(tester.getCenter(slider));
+    await phone.until(() => printer.asked(1030).isNotEmpty);
+    expect(printer.fans['fan'], inInclusiveRange(115, 140));
+    await phone.until(() => tester.widget<Slider>(slider).value.round() == 50);
+
+    // As far as it is asked.
+    await phone.scrollTo('Prise d’origine', within: page());
+    await phone.tap('Prise d’origine');
+    await phone.tap('Il est vide');
+    await phone.until(() => printer.homed == 'xyz');
+    await phone.scrollTo('1 mm', within: page());
+    await phone.tap('1 mm');
+    await phone.scrollTo(find.byTooltip('Vers le fond'), within: page(), by: -80);
+    await phone.tap(find.byTooltip('Vers la gauche'));
+    await phone.until(() => printer.asked(1027).isNotEmpty);
+    expect(printer.at['x'], 127);
+
+    // What a place holds, what is left of it, and out of the nozzle.
+    await phone.scrollTo('A2', within: page());
+    await phone.tap('A2');
+    await phone.tap('Noter le reste');
+    await phone.tap('500 g');
+    await phone.tap('Enregistrer');
+    await phone.show(find.textContaining('Reste environ 500'));
+    await phone.tap('Corriger');
+    await phone.tap('Ne plus compter');
+    expect(find.text('Quantité non notée'), findsOneWidget);
+    await phone.tap('Retirer de la buse');
+    await phone.until(() => printer.asked(2002).isNotEmpty);
+    expect(printer.trays[1]['status'], 1);
+    await phone.scrollTo('A2', within: page());
+    await phone.tap('A2');
+    await phone.show(find.widgetWithText(ChoiceChip, 'PLA'));
+    await phone.tap(find.widgetWithText(ChoiceChip, 'PLA').first);
+    final colors = find.descendant(of: find.byType(BottomSheet), matching: find.byType(DotButton));
+    await phone.show(colors.at(1));
+    await phone.tap(colors.at(1));
+    await phone.show(find.text('Enregistrer sur l’imprimante'));
+    await phone.shoot('136-described');
+    await phone.tap('Enregistrer sur l’imprimante');
+    await phone.until(() => printer.asked(2003).isNotEmpty);
+    expect(printer.trays[1]['filament_type'], 'PLA');
+    expect(printer.trays[1]['filament_color'], isNot('#FFFFFF'));
+
+    await phone.scrollTo('Mesurer le plateau', within: page());
+    await phone.tap('Mesurer le plateau');
+    await phone.tap('Il est vide, commencer');
+    await phone.until(() => printer.asked(1032).isNotEmpty);
+
+    await phone.scrollTo('Arrêt d’urgence', within: page());
+    await phone.tap('Arrêt d’urgence');
+    await phone.shoot('137-emergency');
+    await phone.tap('Annuler');
+    expect(printer.asked(1007), isEmpty);
+    await phone.tap('Arrêt d’urgence');
+    await phone.tap('Tout couper');
+    await phone.until(() => printer.asked(1007).isNotEmpty);
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('its files and its history', (tester) async {
+    final printer = await open();
+    if (printer == null) return;
+    final phone = await Phone.ready(tester, folder);
+    await phone.studio.savePrinters([workshop]);
+    await phone.tap(Icons.more_vert);
+    await phone.tap('Mes imprimantes');
+    await phone.tap('Atelier');
+    await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
+
+    // It does not answer: the app says so, and reads them once it does.
+    printer.refusals[1044] = 1000;
+    await phone.tap('Fichiers');
+    await phone.until(() => find.textContaining('imprimante').evaluate().isNotEmpty);
+    expect(find.textContaining('vase'), findsNothing);
+    await phone.shoot('138-no-files');
+    printer.refusals.clear();
+    await tester.fling(page(), const Offset(0, 400), 1500);
+    await phone.until(() => find.textContaining('vase').evaluate().isNotEmpty);
+
+    await phone.tap(find.textContaining('vase').first);
+    await phone.until(() => find.text('Supprimer de l’imprimante').evaluate().isNotEmpty);
+    await phone.show(find.text('Supprimer de l’imprimante'));
+    await phone.tap('Supprimer de l’imprimante');
+    await phone.tap('Annuler');
+    expect(printer.asked(1047), isEmpty);
+    await phone.tap('Supprimer de l’imprimante');
+    await phone.tap('Supprimer');
+    await phone.until(() => find.textContaining('vase').evaluate().isEmpty && find.byType(BottomSheet).evaluate().isEmpty);
+    expect(printer.files.any((f) => f['filename'] == 'vase.gcode'), isFalse);
+
+    await phone.tap('Historique');
+    await phone.until(() => find.textContaining('Terminée').evaluate().isNotEmpty);
+    // Its file is gone.
+    await phone.tap(find.textContaining('vase').first);
+    expect(find.text('Son fichier n’est plus dans l’imprimante.'), findsOneWidget);
+    await phone.tap('Enregistrer la vidéo');
+    await phone.until(() => phone.device.shared.isNotEmpty);
+    expect(phone.device.shared.last.$2.length, printer.video.length);
+    await phone.back();
+    await phone.tap(find.textContaining('cube').first);
+    await phone.tap('Préparer la vidéo');
+    await phone.until(() => printer.asked(1051).isNotEmpty && find.byType(BottomSheet).evaluate().isEmpty);
+    await phone.tap(find.textContaining('cube').first);
+    await phone.until(() => find.text('Partager la vidéo').evaluate().isNotEmpty);
+    await phone.tap('Retirer de l’historique');
+    await phone.until(() => find.textContaining('cube').evaluate().isEmpty);
+    expect(printer.past.map((p) => p['task_name']), isNot(contains('cube.gcode')));
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('one printer among two, and one that refuses', (tester) async {
+    final printer = await open();
+    if (printer == null) return;
+    final phone = await Phone.ready(tester, folder);
+    await phone.studio.savePrinters([
+      workshop,
+      const SavedPrinter(kind: PrinterKind.centauri2, name: 'Grenier', host: 'localhost', code: 'faux', serial: 'SN1'),
+    ]);
+    await phone.add('Cube');
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
+    await phone.tap('Découper');
+    await phone.tap('Imprimer');
+    await phone.until(() => find.text('A1').evaluate().isNotEmpty);
+    await phone.shoot('139-two-printers');
+    await phone.tap('Grenier');
+    await phone.until(() => find.text('Réessayer').evaluate().isNotEmpty);
+    expect(find.text('A1'), findsNothing);
+    await phone.shoot('139-refused');
+    await phone.tap('Réessayer');
+    await phone.until(() => find.text('Réessayer').evaluate().isNotEmpty);
+    await phone.tap('Atelier');
+    await phone.until(() => find.text('A1').evaluate().isNotEmpty);
+    expect(find.text('Réessayer'), findsNothing);
+    // Refused at the last moment: nothing is lost, and one can send it again.
+    printer.uploadError = 1;
+    await phone.tap(find.byType(CheckboxListTile)); // the plate is empty
+    await phone.show(find.text('Envoyer et imprimer'));
+    await phone.tap('Envoyer et imprimer');
+    await phone.until(() => find.byType(LinearProgressIndicator).evaluate().isEmpty && printer.pieces.isNotEmpty);
+    expect(printer.asked(1020), isEmpty);
+    await phone.shoot('139-not-sent');
+    printer.uploadError = 0;
+    await phone.until(() => find.text('Envoyer et imprimer').hitTestable().evaluate().isNotEmpty);
+    await phone.tap('Envoyer et imprimer');
+    await phone.until(() => printer.asked(1020).isNotEmpty);
+    await phone.stop();
+  }, skip: noEngine != false);
+}
