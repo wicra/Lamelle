@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/state/settings.dart';
+import 'package:slicer_mobile/ui/filaments_view.dart';
+import 'package:slicer_mobile/ui/widgets.dart';
 
 import '../support.dart';
 
@@ -80,6 +82,24 @@ void main() {
     expect(await retraction(), 'nil');
     await phone.shoot('40-filament-auto');
     model.dispose();
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('on a small phone, the tab in use stays in sight after the keyboard', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final phone = await Phone.ready(tester, folder, size: const Size(320, 480));
+    openPage<void>(tester.element(find.byTooltip('Menu')), const FilamentSettingsPage(slot: 0)).ignore();
+    await phone.idle();
+    final tabs = find.ancestor(of: find.widgetWithText(ChoiceChip, 'Filament'), matching: find.byType(Scrollable)).first;
+    final last = find.widgetWithText(ChoiceChip, 'Forçage des réglages');
+    await phone.scrollTo('Forçage des réglages', within: tabs, by: 80);
+    await phone.tap(last);
+    final before = tester.getRect(last);
+    expect(before.right, lessThanOrEqualTo(320));
+    await phone.write(find.byType(TextField).last, '1');
+    final after = tester.getRect(last);
+    expect((after.left, after.right), (before.left, before.right));
     await phone.stop();
   }, skip: noEngine != false);
 
