@@ -129,6 +129,8 @@ class Troubles {
     return names;
   }
 
+  static final _private = RegExp(r"""«[^»]*»|"[^"]*"|\S*/\S*""");
+
   Future<String> _report(Map<String, dynamic> told, {bool open = false}) async {
     final memory = await _studio.engine.call('memory') as Json, speed = await _studio.engine.call('view.speed') as Json;
     String ms(String key) => '${(speed[key] as num).toStringAsFixed(1)} ms';
@@ -141,6 +143,9 @@ class Troubles {
         '  dernière ${ms('last')}, la plus longue ${ms('longest')}, complète ${ms('wholeLast')} (${speed['whole']} finies, ${speed['stopped']} interrompues)',
       )
       ..writeln('Mémoire : ${memory['used']} Mo pris, ${memory['available']} Mo libres sur ${memory['total']}');
+    for (final what in _studio.engine.surprises) {
+      text.writeln('Imprévu : ${open ? what.replaceAll(_private, '…') : what}');
+    }
     for (final stop in _stops(told).where((s) => !open || s.kind != StopKind.other)) {
       text
         ..writeln()

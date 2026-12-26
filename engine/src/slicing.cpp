@@ -162,9 +162,10 @@ json Engine::summarize(const SliceResult &result, const ConfigBase &config, json
     if (gcode.toolpath_outside) warnings.push_back({{"level", 2}, {"text", tr("A G-code path goes beyond the plate boundaries.")}});
     if (gcode.conflict_result.has_value()) {
         const auto       &conflict = *gcode.conflict_result;
+        const auto        name     = [](const std::string &object) { return object == "WipeTower" ? tr("Prime tower") : object; };
         char              text[512];
         const std::string format = tr("Conflicts of G-code paths have been found at layer %d, z = %.2lf mm. Please separate the conflicted objects farther (%s <-> %s).");
-        std::snprintf(text, sizeof(text), format.c_str(), conflict.layer, conflict._height, conflict._objName1.c_str(), conflict._objName2.c_str());
+        std::snprintf(text, sizeof(text), format.c_str(), conflict.layer, conflict._height, name(conflict._objName1).c_str(), name(conflict._objName2).c_str());
         warnings.push_back({{"level", 2}, {"text", text}});
     }
 
@@ -225,7 +226,7 @@ void Engine::Run::apply(const Model &plate, const DynamicPrintConfig &config)
     // Print::apply() decides on the prime tower from the filaments it found the time before. The desktop applies again at
     // each change of the plate, so it always ends up right.
     for (int i = 0; i < 3 && print.apply(model, config) != PrintBase::APPLY_STATUS_UNCHANGED; ++i) {}
-    if (print.empty()) throw UserError(tr("No object can be printed. It may be too small"));
+    if (print.empty()) throw UserError("none-printed");
     StringObjectException       caution;
     const StringObjectException problem = print.validate(&caution);
     if (problem.type == STRING_EXCEPT_FILAMENTS_DIFFERENT_TEMP && print.need_check_multi_filaments_compatibility()) {
@@ -258,6 +259,7 @@ void Engine::Run::work(std::unique_lock<std::recursive_mutex> &lock, const std::
     } catch (const SlicingErrors &e) {
         throw UserError(message_of(e, print));
     } catch (const std::exception &e) {
+        if (std::strstr(e.what(), "Is the disk full?") != nullptr) throw UserError("disk-full");
         throw UserError(tr(e.what()));
     }
 }
@@ -382,7 +384,7 @@ json Engine::slice()
         }
         if (first == nullptr && !object->instances.empty() && object->instances.front()->is_printable()) first = object;
     }
-    if (!any) throw UserError(tr("No object can be printed. It may be too small"));
+    if (!any) throw UserError("none-printed");
 
     const size_t revision = shown().revision, settings = settings_stamp(m_plate, settings_text());
     const auto   known    = result_of(m_plate);

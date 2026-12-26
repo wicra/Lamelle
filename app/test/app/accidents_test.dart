@@ -3,12 +3,17 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/state/printers.dart';
 import 'package:slicer_mobile/state/studio.dart';
+import 'package:slicer_mobile/ui/monitor_page.dart';
+import 'package:slicer_mobile/ui/widgets.dart';
 
+import '../fake_klipper.dart';
 import '../support.dart';
 
 void main() {
   LiveTestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null; // the stand-in is a real server
   late Directory folder;
   setUp(() => folder = Directory.systemTemp.createTempSync('slicer'));
   tearDown(() => folder.deleteSync(recursive: true));
@@ -21,6 +26,79 @@ void main() {
     expect(find.textContaining('sous le nom « Plateau récupéré »'), findsOneWidget);
     await phone.shoot('80-damaged');
     expect(data('projects/Plateau récupéré.3mf').readAsStringSync(), 'not a project');
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('a second damaged plate does not take the place of the first, nor do other damaged files stop the app', (tester) async {
+    data('projects/Plateau récupéré.3mf')
+      ..parent.createSync()
+      ..writeAsStringSync('the first');
+    data('current.3mf').writeAsStringSync('the second');
+    data('printers.json').writeAsStringSync('[{"kind');
+    final phone = await Phone.ready(
+      tester,
+      folder,
+      prefs: {
+        'session': {'printer': 'A printer that is gone'},
+      },
+    );
+    expect(find.textContaining('sous le nom « Plateau récupéré 2 »'), findsOneWidget);
+    expect(data('projects/Plateau récupéré.3mf').readAsStringSync(), 'the first');
+    expect(data('projects/Plateau récupéré 2.3mf').readAsStringSync(), 'the second');
+    expect(phone.studio.savedPrinters, isEmpty);
+    await phone.add('Cube');
+    expect(phone.studio.scene.objects, hasLength(1));
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('one plate that cannot be sliced does not stop the others', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await phone.add('Cube');
+    await studio.plates.duplicate(0);
+    await studio.plates.duplicate(0);
+    // The one in the middle goes through the ground.
+    await studio.plates.bring(studio.scene.plates[1].id);
+    await studio.edit('printable', {
+      'instances': [studio.scene.objects.single.instances.single.id],
+      'value': false,
+    });
+    await studio.sliceAll();
+    await phone.wait();
+    expect([for (final p in studio.scene.plates) p.sliced?.fresh ?? false], [true, false, true]);
+    expect(find.textContaining('Plateau 2 : Rien ne s’imprimerait'), findsOneWidget);
+    await phone.shoot('87-one-refused');
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('a printer that refuses an order, then is gone, then is back', (tester) async {
+    final printer = FakeKlipper()
+      ..state = 'printing'
+      ..progress = .5;
+    await printer.open();
+    addTearDown(printer.close);
+    final phone = await Phone.ready(tester, folder);
+    openPage<void>(
+      tester.element(find.byTooltip('Menu')),
+      MonitorPage(
+        printer: SavedPrinter(kind: PrinterKind.klipper, name: 'Neptune', host: printer.host),
+      ),
+    ).ignore();
+    await phone.until(() => find.text('Pause').evaluate().isNotEmpty);
+    printer.refuses = 'Shutdown due to MCU';
+    await tester.tap(find.text('Pause'));
+    await phone.until(() => find.textContaining('Shutdown due to MCU').evaluate().isNotEmpty);
+    expect(printer.state, 'printing');
+    expect(find.text('Pause'), findsOneWidget, reason: 'it can be asked again');
+    printer.refuses = null;
+
+    printer.silent = true;
+    await phone.until(() => find.textContaining('n’a pas répondu').evaluate().isNotEmpty, seconds: 20);
+    await phone.shoot('88-gone');
+    printer.silent = false;
+    await phone.until(() => find.textContaining('n’a pas répondu').evaluate().isEmpty, seconds: 20);
+    await tester.tap(find.text('Pause'));
+    await phone.until(() => printer.state == 'paused');
     await phone.stop();
   }, skip: noEngine != false);
 
@@ -151,6 +229,33 @@ void main() {
     }
     for (final private in ['secret', 'Cube', folder.path]) {
       expect(report, isNot(contains(private)));
+    }
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('what nobody expected is told in plain words, and can be reported without naming anything', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await phone.add('Cube');
+    expect(await studio.edit('model.add', {'ready': '/sdcard/cadeau-secret.stl'}), false);
+    await phone.until(() => find.textContaining('Quelque chose d’imprévu est arrivé').evaluate().isNotEmpty);
+    await phone.shoot('123-unexpected');
+    await phone.tap('Signaler');
+    await phone.until(() => find.textContaining('Téléphone :').evaluate().isNotEmpty);
+    await phone.type('Que faisiez-vous ?', 'J’ouvrais un modèle');
+    await phone.tap('Écrire le ticket');
+    final told = phone.device.browsed.single.queryParameters;
+    expect(told['title'], 'J’ouvrais un modèle');
+    expect(told['rapport'], contains('Imprévu : model.add : Unknown model: …'));
+    expect(told['rapport'], isNot(contains('secret')));
+    expect(studio.scene.objects.single.name, contains('Cube'), reason: 'the plate is as it was');
+    // What the phone refuses comes from it in English.
+    for (final (path, words) in [
+      ('${folder.path}/nowhere.stl', 'Ce fichier n’est plus là.'),
+      (folder.path, 'Le téléphone n’a pas laissé l’app lire ou écrire ce fichier.'),
+    ]) {
+      await tester.runAsync(() => studio.run(() => File(path).readAsBytes()));
+      await phone.until(() => find.text(words).evaluate().isNotEmpty);
     }
     await phone.stop();
   }, skip: noEngine != false);

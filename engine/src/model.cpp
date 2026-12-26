@@ -57,7 +57,7 @@ ModelObject *Engine::object_by_id(size_t id)
 {
     for (ModelObject *object : m_model.objects)
         if (object->id().id == id) return object;
-    throw UserError("Object not found: " + std::to_string(id));
+    throw UserError(tr("This object is no longer there."));
 }
 
 ModelInstance *Engine::instance_by_id(size_t id)
@@ -65,7 +65,7 @@ ModelInstance *Engine::instance_by_id(size_t id)
     for (ModelObject *object : m_model.objects)
         for (ModelInstance *instance : object->instances)
             if (instance->id().id == id) return instance;
-    throw UserError("Instance not found: " + std::to_string(id));
+    throw UserError(tr("This object is no longer there."));
 }
 
 ModelVolume *Engine::volume_by_id(size_t id)
@@ -73,7 +73,7 @@ ModelVolume *Engine::volume_by_id(size_t id)
     for (ModelObject *object : m_model.objects)
         for (ModelVolume *volume : object->volumes)
             if (volume->id().id == id) return volume;
-    throw UserError("Part not found: " + std::to_string(id));
+    throw UserError(tr("This part is no longer there."));
 }
 
 // {"instances": [ids]}; every instance when absent.
@@ -563,7 +563,7 @@ void Engine::set_layer_code(const json &args)
         } else if (type == "code")
             item.type = CustomGCode::Custom;
         else if (type != "pause")
-            throw UserError("Unknown layer code: " + type);
+            throw std::invalid_argument("Unknown layer code: " + type);
         info.gcodes.push_back(std::move(item));
         std::sort(info.gcodes.begin(), info.gcodes.end());
         info.mode = count == 1 ? CustomGCode::SingleExtruder : CustomGCode::MultiAsSingle;
@@ -633,7 +633,7 @@ json Engine::add_file(const json &args)
     std::string path = args.value("path", std::string()), given_name = args.value("name", std::string());
     if (args.contains("ready")) {
         const std::string which = args["ready"];
-        if (which.empty() || which.find_first_not_of("abcdefghijklmnopqrstuvwxyz-") != std::string::npos) throw UserError("Unknown model: " + which);
+        if (which.empty() || which.find_first_not_of("abcdefghijklmnopqrstuvwxyz-") != std::string::npos) throw std::invalid_argument("Unknown model: " + which);
         path = m_resources + "/models/" + which + ".mesh";
         if (!fs::exists(path)) path = m_resources + "/models/" + which + ".3mf";
     }
@@ -867,7 +867,7 @@ void Engine::set_own_option(ModelConfig &target, const std::string &key, const j
     DynamicPrintConfig config = target.get();
     if (!config.has(key)) {
         const ConfigOption *global = m_presets->prints.get_edited_preset().config.option(key);
-        if (global == nullptr) throw UserError("Unknown option: " + key);
+        if (global == nullptr) throw std::invalid_argument("Unknown option: " + key);
         config.set_key_value(key, global->clone());
     }
     assign_option(config, key, value);
@@ -1174,7 +1174,7 @@ void Engine::register_model()
         const std::string key  = a.at("key");
         const bool        part = a.contains("volume"), range = a.contains("range");
         if (!a.at("value").is_null() && !(part ? of_part(key) : range ? of_part(key) || key == "layer_height" : of_object(key)))
-            throw UserError("This setting is for the whole plate: " + key);
+            throw std::invalid_argument("This setting is for the whole plate: " + key);
         set_own_option(config_target(a), key, a["value"]);
         if (!range || key != "layer_height" || a["value"].is_null()) return;
         // The heights painted along the object would come before those of the range.

@@ -105,6 +105,8 @@ class _SettingsViewState extends State<SettingsView> {
           final tabBar = SizedBox(
             height: 46,
             child: ListView(
+              // The tab in use stays in sight when the keyboard, which takes this line away, closes.
+              key: const PageStorageKey('tabs'),
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [

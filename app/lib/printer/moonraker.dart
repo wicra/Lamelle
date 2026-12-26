@@ -16,7 +16,10 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
   final int port;
   @override
   final Duration timeout;
-  late final _http = HttpClient()..connectionTimeout = timeout;
+
+  /// Closed when the app is left; opened again when it is back.
+  HttpClient? _open;
+  HttpClient get _http => _open ??= HttpClient()..connectionTimeout = timeout;
 
   Uri _uri(String path, [Map<String, String>? query]) => Uri(scheme: 'http', host: host, port: port, path: path, queryParameters: query);
 
@@ -32,7 +35,8 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
   }
 
   Future<_Json> _read(HttpClientResponse response) async {
-    final body = await utf8.decodeStream(response);
+    // The network may fall silent in the middle of an answer too.
+    final body = await const Utf8Decoder(allowMalformed: true).bind(response).join().timeout(timeout);
     _Json json;
     try {
       json = jsonDecode(body) as _Json;
@@ -143,14 +147,7 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
       request.headers.set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=$boundary');
       request.contentLength = head.length + size + tail.length;
       request.add(head);
-      var sent = 0;
-      await request.addStream(
-        file.openRead().map((piece) {
-          sent += piece.length;
-          progress(sent / size);
-          return piece;
-        }),
-      );
+      await pour(file, request, patience: timeout * 8, progress: progress);
       request.add(tail);
       await _read(await request.close().timeout(timeout * 8));
     } on IOException {
@@ -278,7 +275,10 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
   }
 
   @override
-  Future<void> close() async => _http.close();
+  Future<void> close() async {
+    _open?.close();
+    _open = null;
+  }
 }
 
 /// No answer in time.

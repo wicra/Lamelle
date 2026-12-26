@@ -5,20 +5,27 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'native.dart';
 
 typedef Json = Map<String, dynamic>;
 
-/// A message meant for the user, already translated by the engine.
+/// A message meant for the user, already translated by the engine, or the code of one.
 class EngineException implements Exception {
-  const EngineException(this.message, {this.canceled = false, this.internal = false});
+  const EngineException(this.message, {this.canceled = false, this.internal = false, this.detail});
+
+  /// Something that should not have happened: the user is only told that it did.
+  const EngineException.unexpected(String this.detail) : message = 'unexpected', canceled = false, internal = true;
 
   final String message;
   final bool canceled, internal;
 
+  /// For who makes the app.
+  final String? detail;
+
   @override
-  String toString() => message;
+  String toString() => detail ?? message;
 }
 
 /// What a finger touches on the plate.
@@ -70,6 +77,9 @@ abstract interface class SlicerEngine {
   ({int percent, String step}) progress();
   void cancel();
   EngineView get view;
+
+  /// What should not have happened since the start, the last first, for a report.
+  List<String> get surprises;
   Future<void> dispose();
 }
 
@@ -166,12 +176,15 @@ class NativeEngine implements SlicerEngine {
   final Isolate _isolate;
   final SendPort _requests;
   final ReceivePort _replies;
-  final _pending = <int, Completer<dynamic>>{};
+  final _pending = <int, (String, Completer<dynamic>)>{};
   final _stopped = Completer<void>();
   int _next = 0;
 
   @override
   final EngineView view;
+
+  @override
+  final surprises = <String>[];
 
   void _listen(Stream<dynamic> stream) => stream.listen((message) {
     if (message == null) {
@@ -179,9 +192,17 @@ class NativeEngine implements SlicerEngine {
       return;
     }
     final (int id, dynamic reply) = message as (int, dynamic);
-    final completer = _pending.remove(id)!;
-    if (reply is Map && reply.containsKey('error')) {
-      completer.completeError(EngineException(reply['error'] as String, canceled: reply['canceled'] == true, internal: reply['internal'] == true));
+    final (method, completer) = _pending.remove(id)!;
+    if (reply is Map && reply['internal'] == true) {
+      final what = '$method : ${reply['error']}';
+      debugPrint(what);
+      surprises
+        ..remove(what)
+        ..insert(0, what);
+      if (surprises.length > 5) surprises.removeLast();
+      completer.completeError(EngineException.unexpected(what));
+    } else if (reply is Map && reply.containsKey('error')) {
+      completer.completeError(EngineException(reply['error'] as String, canceled: reply['canceled'] == true));
     } else {
       completer.complete((reply as Map)['ok']);
     }
@@ -210,7 +231,8 @@ class NativeEngine implements SlicerEngine {
 
   Future<dynamic> _post(String method, Json arguments) {
     final id = _next++;
-    final completer = _pending[id] = Completer<dynamic>();
+    final completer = Completer<dynamic>();
+    _pending[id] = (method, completer);
     _requests.send((id, method, jsonEncode(arguments)));
     return completer.future;
   }

@@ -144,7 +144,7 @@ void Engine::register_transform()
     // {axis: 0, 1 or 2}: what is on one side of its centre goes to the other
     m_methods["mirror"] = edit("Mirror", [this](const json &a) {
         const int axis = a.at("axis").get<int>();
-        if (axis < 0 || axis > 2) throw UserError("axis: 0, 1 or 2");
+        if (axis < 0 || axis > 2) throw std::invalid_argument("axis: 0, 1 or 2");
         Vec3d sides = Vec3d::Ones();
         sides[axis] = -1.;
         reshape(a, [&](const Matrix3d &world) { return Matrix3d(sides.asDiagonal() * world); });

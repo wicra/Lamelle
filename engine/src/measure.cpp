@@ -454,7 +454,7 @@ json Engine::measure(const json &args)
         std::vector<Found> all;
         for (const Touched &touch : touches) {
             auto feature = find(touch);
-            if (!feature) throw UserError("The object is no longer there");
+            if (!feature) throw UserError(tr("This object is no longer there."));
             const ColorRGBA &color = COLORS[all.size()];
             switch (feature->feature.get_type()) {
             case Type::Point:

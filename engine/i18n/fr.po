@@ -1,0 +1,321 @@
+# What the French dictionary of ElegooSlicer does not have: our own messages, and the texts it leaves in English.
+# This file wins over the one of ElegooSlicer. Any editor of .po files opens it; engine/scripts/pack-resources.sh puts both together.
+msgid ""
+msgstr ""
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+# ---- Messages of the engine, in engine/src
+
+msgid "Invalid value"
+msgstr "Valeur impossible"
+
+msgid "The text is empty."
+msgstr "Le texte est vide."
+
+msgid "This object is no longer there."
+msgstr "Cet objet n’est plus là."
+
+msgid "This part is no longer there."
+msgstr "Cette partie n’est plus là."
+
+msgid "This plate is no longer there."
+msgstr "Ce plateau n’est plus là."
+
+msgid "This profile is no longer there:"
+msgstr "Ce profil n’existe plus :"
+
+msgid "The selected font can't be used."
+msgstr "Cette police ne peut pas être utilisée."
+
+msgid "Export failed."
+msgstr "L’enregistrement du fichier a échoué."
+
+msgid "Failed to save the project."
+msgstr "Le projet n’a pas pu être enregistré."
+
+msgid "Conflicts of G-code paths have been found at layer %d, z = %.2lf mm. Please separate the conflicted objects farther (%s <-> %s)."
+msgstr "Des trajets se croisent à la couche %d, à %.2lf mm de haut. Éloignez ces objets l’un de l’autre : %s et %s."
+
+msgid "Please slice the plate first."
+msgstr "Découpez d’abord le plateau."
+
+msgid "Please input valid values:"
+msgstr "Donnez des valeurs possibles :"
+
+msgid "The model looked like it was in meters, it was converted."
+msgstr "Ce modèle semblait être en mètres : il a été converti."
+
+msgid "The model looked like it was in inches, it was converted."
+msgstr "Ce modèle semblait être en pouces : il a été converti."
+
+msgid "The 3mf file's printer is not available here, only the models were loaded."
+msgstr "L’imprimante de ce fichier 3MF n’est pas dans l’app : seuls les modèles ont été chargés."
+
+msgid "Select two or more objects to assemble."
+msgstr "Choisissez au moins deux objets à assembler."
+
+msgid "Repair failed."
+msgstr "La réparation n’a pas réussi."
+
+msgid "Can't delete a system preset"
+msgstr "Un profil d’origine ne se supprime pas."
+
+msgid "Invalid cut plane"
+msgstr "La coupe ne traverse pas cet objet."
+
+# ---- What slicing says
+
+msgid "The print is empty. The model is not printable with current print settings."
+msgstr "Il n’y a rien à imprimer : ce modèle est trop fin ou trop petit pour ces réglages."
+
+msgid "Levitating objects cannot be printed without supports."
+msgstr "Un objet qui flotte au-dessus du plateau ne s’imprime pas sans supports."
+
+msgid "Flow::spacing() produced negative spacing. Did you set some extrusion width too small?"
+msgstr "Une largeur de ligne est trop petite pour cette hauteur de couche. Augmentez-la, ou remettez-la à 0 pour la largeur automatique."
+
+msgid "Flow::mm3_per_mm() produced negative flow. Did you set some extrusion width too small?"
+msgstr "Une largeur de ligne est trop petite pour cette hauteur de couche. Augmentez-la, ou remettez-la à 0 pour la largeur automatique."
+
+msgid "Wipe tower generation failed, possibly due to empty first layer."
+msgstr "La tour de purge n’a pas pu être créée, peut-être parce que la première couche est vide."
+
+msgid "Prime Tower is too close to exclusion area, there may be collisions when printing.\n"
+msgstr "La tour de purge est trop près d’une zone interdite : la buse pourrait la heurter.\n"
+
+msgid "Different nozzle diameters and different filament diameters may not work well when prime tower is enabled. It's very experimental, please proceed with caucious."
+msgstr "Des buses ou des filaments de diamètres différents peuvent mal s’accorder avec la tour de purge. C’est encore à l’essai : surveillez l’impression."
+
+msgid ""
+"The jerk setting exceeds the printer's maximum jerk (machine_max_jerk_x/machine_max_jerk_y).\n"
+"ElegooSlicer will automatically cap the jerk speed to ensure it doesn't surpass the printer's capabilities.\n"
+"You can adjust the maximum jerk setting in your printer's configuration to get higher speeds."
+msgstr ""
+"Le jerk demandé dépasse celui de l’imprimante (machine_max_jerk_x/machine_max_jerk_y).\n"
+"Il sera limité automatiquement à ce que l’imprimante supporte.\n"
+"Pour aller plus vite, vous pouvez augmenter ces maximums dans les réglages de l’imprimante."
+
+msgid ""
+"Junction deviation setting exceeds the printer's maximum value (machine_max_junction_deviation).\n"
+"ElegooSlicer will automatically cap the junction deviation to ensure it doesn't surpass the printer's capabilities.\n"
+"You can adjust the machine_max_junction_deviation value in your printer's configuration to get higher limits."
+msgstr ""
+"La déviation de jonction dépasse celle de l’imprimante (machine_max_junction_deviation).\n"
+"Elle sera limitée automatiquement à ce que l’imprimante supporte.\n"
+"Pour aller plus loin, vous pouvez augmenter ce maximum dans les réglages de l’imprimante."
+
+msgid ""
+"Per-object skirts cannot fit between the objects in By object print sequence.\n"
+"\n"
+"Move the objects farther apart, reduce brim/skirt size, switch Skirt type to Combined, or switch Print sequence to By layer."
+msgstr ""
+"Imprimés l’un après l’autre, les objets n’ont pas la place d’avoir chacun leur jupe.\n"
+"\n"
+"Éloignez-les, réduisez la bordure ou la jupe, choisissez une jupe commune, ou imprimez couche par couche."
+
+msgid "Empty layers around bottom are replaced by nearest normal layers."
+msgstr "Des couches vides près du bas ont été remplacées par les couches voisines."
+
+msgid "The model has too many empty layers."
+msgstr "Ce modèle a trop de couches vides."
+
+msgid "In the custom G-code were found reserved keywords:"
+msgstr "Le G-code personnalisé contient des mots réservés :"
+
+msgid "This may cause problems in g-code visualization and printing time estimation."
+msgstr "L’aperçu et la durée annoncée peuvent être faux."
+
+msgid "Color Change G-code"
+msgstr "G-code de changement de couleur"
+
+msgid "Support: generate toolpath at layer %d"
+msgstr "Supports : tracé des trajets, couche %d"
+
+msgid "Support: generate polygons at layer %d"
+msgstr "Supports : calcul des formes, couche %d"
+
+msgid "Support: fix holes at layer %d"
+msgstr "Supports : bouchage des trous, couche %d"
+
+msgid "Support: propagate branches at layer %d"
+msgstr "Supports : croissance des branches, couche %d"
+
+msgid ""
+"Post-processing script %1% failed.\n"
+"\n"
+"The post-processing script is expected to change the G-code file %2% in place, but the G-code file was deleted and likely saved under a new name.\n"
+"Please adjust the post-processing script to change the G-code in place and consult the manual on how to optionally rename the post-processed G-code file.\n"
+msgstr ""
+"Le script %1% a échoué.\n"
+"\n"
+"Un script de post-traitement doit modifier le fichier %2% sur place, mais celui-ci a été supprimé, et sans doute enregistré sous un autre nom.\n"
+"Corrigez le script pour qu’il garde le même fichier. Sa documentation dit peut-être comment faire.\n"
+
+# ---- What reading a file says
+
+msgid "Importing obj with png function is developing."
+msgstr "Les images de ce modèle OBJ ne sont pas encore reprises."
+
+msgid "The selected 3mf file has been saved with a newer version of "
+msgstr "Ce fichier 3MF a été enregistré avec une version plus récente de "
+
+msgid "The selected 3mf file has been saved with a newer version of %1% and is not compatible."
+msgstr "Ce fichier 3MF a été enregistré avec une version plus récente de %1%, que l’app ne sait pas encore lire."
+
+msgid "The selected amf file has been saved with a newer version of "
+msgstr "Ce fichier AMF a été enregistré avec une version plus récente de "
+
+msgid "The selected amf file has been saved with a newer version of %1% and is not compatible."
+msgstr "Ce fichier AMF a été enregistré avec une version plus récente de %1%, que l’app ne sait pas encore lire."
+
+msgid "The selected 3MF contains FDM supports painted object using a newer version of OrcaSlicer and is not compatible."
+msgstr "Ce fichier 3MF contient des supports peints avec une version plus récente de OrcaSlicer, que l’app ne sait pas encore lire."
+
+msgid "The selected 3MF contains seam painted object using a newer version of OrcaSlicer and is not compatible."
+msgstr "Ce fichier 3MF contient une couture peinte avec une version plus récente de OrcaSlicer, que l’app ne sait pas encore lire."
+
+msgid "The selected 3MF contains multi-material painted object using a newer version of OrcaSlicer and is not compatible."
+msgstr "Ce fichier 3MF contient des couleurs peintes avec une version plus récente de OrcaSlicer, que l’app ne sait pas encore lire."
+
+msgid "The selected 3MF contains FDM supports painted object using a newer version of PrusaSlicer and is not compatible."
+msgstr "Ce fichier 3MF contient des supports peints avec une version plus récente de PrusaSlicer, que l’app ne sait pas encore lire."
+
+msgid "The selected 3MF contains seam painted object using a newer version of PrusaSlicer and is not compatible."
+msgstr "Ce fichier 3MF contient une couture peinte avec une version plus récente de PrusaSlicer, que l’app ne sait pas encore lire."
+
+msgid "The selected 3MF contains multi-material painted object using a newer version of PrusaSlicer and is not compatible."
+msgstr "Ce fichier 3MF contient des couleurs peintes avec une version plus récente de PrusaSlicer, que l’app ne sait pas encore lire."
+
+# ---- Settings
+
+msgid "Billow"
+msgstr "Nuageux"
+
+msgid "Ripple"
+msgstr "Ondulé"
+
+msgid "Lightning"
+msgstr "Éclair"
+
+msgid "Marlin(legacy)"
+msgstr "Marlin (ancien)"
+
+msgid "Tightens the gyroid wave along the Z (vertical) axis at low infill density to shorten the effective vertical column length and improve Z-axis compression buckling resistance. Filament use is preserved. No effect at ~30% sparse infill density and above. Only applies when Sparse infill pattern is set to Gyroid."
+msgstr "Resserre l’onde du gyroïde sur la hauteur (axe Z) quand le remplissage est faible : les colonnes sont plus courtes et résistent mieux quand on appuie dessus. La quantité de filament ne change pas. Sans effet à partir d’environ 30 % de remplissage. Seulement avec le motif Gyroïde."
+
+msgid ""
+"Connect an infill line to an internal perimeter with a short segment of an additional perimeter. If expressed as percentage (example: 15%) it is calculated over infill extrusion width. ElegooSlicer tries to connect two close infill lines to a short perimeter segment. If no such perimeter segment shorter than infill_anchor_max is found, the infill line is connected to a perimeter segment at just one side and the length of the perimeter segment taken is limited to this parameter, but no longer than anchor_length_max.\n"
+"Set this parameter to zero to disable anchoring perimeters connected to a single infill line."
+msgstr ""
+"Relie une ligne de remplissage à la paroi intérieure par un petit bout de paroi en plus. En pourcentage (par exemple 15 %), la longueur dépend de la largeur des lignes de remplissage. Deux lignes voisines sont reliées par ce petit bout quand il est plus court que la longueur maximale de l’ancrage. Sinon, la ligne n’est reliée que d’un côté, sur cette longueur au plus.\n"
+"Mettez 0 pour ne pas ancrer les lignes reliées d’un seul côté."
+
+msgid ""
+"Connect an infill line to an internal perimeter with a short segment of an additional perimeter. If expressed as percentage (example: 15%) it is calculated over infill extrusion width. ElegooSlicer tries to connect two close infill lines to a short perimeter segment. If no such perimeter segment shorter than this parameter is found, the infill line is connected to a perimeter segment at just one side and the length of the perimeter segment taken is limited to infill_anchor, but no longer than this parameter.\n"
+"If set to 0, the old algorithm for infill connection will be used, it should create the same result as with 1000 & 0."
+msgstr ""
+"Relie une ligne de remplissage à la paroi intérieure par un petit bout de paroi en plus. En pourcentage (par exemple 15 %), la longueur dépend de la largeur des lignes de remplissage. Deux lignes voisines sont reliées par ce petit bout quand il est plus court que cette valeur. Sinon, la ligne n’est reliée que d’un côté, sur la longueur de l’ancrage, sans dépasser cette valeur.\n"
+"Avec 0, l’ancienne façon de relier est utilisée : elle donne le même résultat que 1000 et 0."
+
+msgid "Positive values can increase the size of the rib wall, while negative values can reduce the size.However, the size of the rib wall can not be smaller than that determined by the cleaning volume."
+msgstr "Une valeur positive agrandit la nervure, une valeur négative la réduit. Elle ne peut pas devenir plus petite que ce que demande le volume à purger."
+
+msgid ""
+"The maximum print speed when purging in the wipe tower and printing the wipe tower sparse layers. When purging, if the sparse infill speed or calculated speed from the filament max volumetric speed is lower, the lowest will be used instead.\n"
+"\n"
+"When printing the sparse layers, if the internal perimeter speed or calculated speed from the filament max volumetric speed is lower, the lowest will be used instead.\n"
+"\n"
+"Increasing this speed may affect the tower's stability as well as increase the force with which the nozzle collides with any blobs that may have formed on the wipe tower.\n"
+"\n"
+"Before increasing this parameter beyond the default of 90 mm/s, make sure your printer can reliably bridge at the increased speeds and that ooze when tool changing is well controlled.\n"
+"\n"
+"For the wipe tower external perimeters the internal perimeter speed is used regardless of this setting."
+msgstr ""
+"Vitesse maximale pour purger dans la tour et imprimer ses couches peu remplies. Pour purger, si la vitesse du remplissage ou celle que permet le débit maximal du filament est plus basse, c’est la plus basse qui sert.\n"
+"\n"
+"Pour les couches peu remplies, si la vitesse des parois intérieures ou celle que permet le débit maximal du filament est plus basse, c’est la plus basse qui sert.\n"
+"\n"
+"Plus vite, la tour peut être moins stable, et la buse heurte plus fort les gouttes qui s’y sont formées.\n"
+"\n"
+"Avant de dépasser les 90 mm/s d’origine, vérifiez que votre imprimante réussit les ponts à cette vitesse et que le filament coule peu pendant les changements d’outil.\n"
+"\n"
+"La paroi extérieure de la tour garde toujours la vitesse des parois intérieures."
+
+msgid "Contours of objects will expand or contract in the XY plane by the configured value. Positive values make contours bigger, negative values make contours smaller. This function is used to adjust sizes slightly when the objects have assembling issues."
+msgstr "Agrandit ou rétrécit le contour des objets à plat (XY). Une valeur positive l’agrandit, une valeur négative le rétrécit. Sert à corriger un peu les dimensions quand des pièces s’emboîtent mal."
+
+msgid "Holes in objects will expand or contract in the XY plane by the configured value. Positive values make holes bigger, negative values make holes smaller. This function is used to adjust sizes slightly when the objects have assembling issues."
+msgstr "Agrandit ou rétrécit les trous des objets à plat (XY). Une valeur positive les agrandit, une valeur négative les rétrécit. Sert à corriger un peu les dimensions quand des pièces s’emboîtent mal."
+
+msgid ""
+"With increasing print speeds (and hence increasing volumetric flow through the nozzle) and increasing accelerations, it has been observed that the effective PA value typically decreases. This means that a single PA value is not always 100% optimal for all features and a compromise value is usually used that does not cause too much bulging on features with lower flow speed and accelerations while also not causing gaps on faster features.\n"
+"\n"
+"This feature aims to address this limitation by modeling the response of your printer's extrusion system depending on the volumetric flow speed and acceleration it is printing at. Internally, it generates a fitted model that can extrapolate the needed pressure advance for any given volumetric flow speed and acceleration, which is then emitted to the printer depending on the current print conditions.\n"
+"\n"
+"When enabled, the pressure advance value above is overridden. However, a reasonable default value above is strongly recommended to act as a fallback and for when tool changing.\n"
+"\n"
+msgstr ""
+"Plus l’impression va vite et accélère fort, plus la bonne valeur de Pressure Advance baisse. Une seule valeur ne convient donc pas partout : on prend d’habitude un compromis, qui ne fait pas trop gonfler les zones lentes sans laisser de vides dans les rapides.\n"
+"\n"
+"Cette option évite ce compromis : à partir de mesures, elle calcule la valeur qui convient à chaque débit et à chaque accélération, et l’envoie à l’imprimante au fur et à mesure.\n"
+"\n"
+"Elle remplace alors la valeur indiquée au-dessus. Gardez-y quand même une valeur raisonnable : elle sert de secours, et lors des changements d’outil.\n"
+"\n"
+
+msgid "Chamber minimal temperature"
+msgstr "Température minimale du caisson"
+
+msgid ""
+"This is the chamber temperature at which printing should start, while the chamber continues heating toward the \"Target\" chamber temperature. For example, set the Target to 60 and the Minimal to 50 to begin printing once the chamber reaches 50°C, without waiting for the full 60°C.\n"
+"\n"
+"It sets a G-code variable named chamber_minimal_temperature, which can be passed to your print start macro or a heat soak macro, like this: PRINT_START (other variables) CHAMBER_MIN_TEMP=[chamber_minimal_temperature].\n"
+"\n"
+"Unlike the \"Target\" chamber temperature, this option does not emit any M141/M191 commands; it only exposes the value to your custom G-code. It should not exceed the \"Target\" chamber temperature."
+msgstr ""
+"Température du caisson à partir de laquelle l’impression commence, pendant qu’il continue de chauffer vers la température voulue. Par exemple, avec 60 voulus et 50 au minimum, l’impression commence à 50 °C sans attendre les 60 °C.\n"
+"\n"
+"Elle donne une variable de G-code, chamber_minimal_temperature, à passer à votre macro de démarrage ou de chauffe, comme ceci : PRINT_START (autres variables) CHAMBER_MIN_TEMP=[chamber_minimal_temperature].\n"
+"\n"
+"Contrairement à la température voulue, elle n’envoie aucune commande M141 ou M191 : elle est seulement disponible dans votre G-code personnalisé. Elle ne doit pas dépasser la température voulue."
+
+msgid ""
+"If enabled, this setting will ensure external perimeters are not slowed down to meet the minimum layer time. This is particularly helpful in the below scenarios:\n"
+"1. To avoid changes in shine when printing glossy filaments\n"
+"2. To avoid changes in external wall speed which may create slight wall artifacts that appear like Z banding\n"
+"3. To avoid printing at speeds which cause VFAs (fine artifacts) on the external walls"
+msgstr ""
+"Les parois extérieures ne sont pas ralenties pour atteindre la durée minimale d’une couche. Utile surtout pour :\n"
+"1. garder le même brillant avec un filament brillant ;\n"
+"2. éviter les changements de vitesse, qui marquent la paroi comme des bandes ;\n"
+"3. éviter les vitesses qui font de fines vagues sur la paroi (VFA)"
+
+msgid "Target chamber temperature, and the minimal chamber temperature at which printing should start"
+msgstr "Température voulue du caisson, et température minimale à laquelle l’impression commence"
+
+msgid "Cool Plate (SuperTack)"
+msgstr "Plaque froide (SuperTack)"
+
+msgid "Retraction Length (Toolchange)"
+msgstr "Longueur de rétraction (changement d’outil)"
+
+msgid "Maximum speed of X axis"
+msgstr "Vitesse maximale de l’axe X"
+
+msgid "Maximum speed of Y axis"
+msgstr "Vitesse maximale de l’axe Y"
+
+msgid "Maximum speed of Z axis"
+msgstr "Vitesse maximale de l’axe Z"
+
+msgid "Maximum speed of E axis"
+msgstr "Vitesse maximale de l’axe E"
+
+msgid "Enable this if the printer accepts a 3MF file as the print job. When enabled, ElegooSlicer sends the sliced file as a .gcode.3mf, instead of a plain .gcode file."
+msgstr "À activer si l’imprimante accepte un fichier 3MF comme travail. Le fichier découpé est alors envoyé en .gcode.3mf au lieu de .gcode."
+
+msgid "Use 3MF instead of G-code"
+msgstr "Envoyer un 3MF au lieu d’un G-code"

@@ -4,6 +4,12 @@ import 'dart:io';
 /// A printer with Klipper and Moonraker, one spool and no changer.
 class FakeKlipper {
   late final HttpServer _server;
+
+  /// Why it refuses the orders, if so.
+  String? refuses;
+
+  /// Whether it hears without answering.
+  bool silent = false;
   String state = 'standby';
   double progress = 0;
   int layer = 0, layers = 100;
@@ -31,6 +37,16 @@ class FakeKlipper {
       } on HttpException {
         return; // cut in the middle
       }
+      if (refuses != null && request.method == 'POST') {
+        request.response
+          ..statusCode = 400
+          ..write(
+            jsonEncode({
+              'error': {'message': refuses},
+            }),
+          );
+        return request.response.close();
+      }
       if (path.endsWith('/upload')) received.add(size);
       if (path == '/printer/print/start') {
         file = request.uri.queryParameters['filename'];
@@ -42,6 +58,7 @@ class FakeKlipper {
       if (request.uri.queryParameters['script'] case final script? when script.startsWith('EXCLUDE_OBJECT NAME=')) {
         cancelled.add(script.split('=').last);
       }
+      if (silent) return;
       request.response.write(
         jsonEncode({
           'result': {

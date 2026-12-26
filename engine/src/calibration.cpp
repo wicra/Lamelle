@@ -18,7 +18,7 @@ constexpr double TOWER_TOP_TEMPERATURE = 500., TOWER_BLOCK = 10., TOWER_DEGREES 
 double value_of(const DynamicPrintConfig &config, const char *key, size_t index = 0)
 {
     const auto *list = dynamic_cast<const ConfigOptionVector<double> *>(config.option(key));
-    if (list == nullptr || list->values.empty()) throw UserError(std::string("Missing setting: ") + key);
+    if (list == nullptr || list->values.empty()) throw std::invalid_argument(std::string("Missing setting: ") + key);
     return list->get_at(index);
 }
 
@@ -50,7 +50,7 @@ indexed_triangle_set read_mesh(const std::string &path)
         file.read(reinterpret_cast<char *>(mesh.vertices.data()), std::streamsize(mesh.vertices.size() * sizeof(stl_vertex)));
         file.read(reinterpret_cast<char *>(mesh.indices.data()), std::streamsize(mesh.indices.size() * sizeof(stl_triangle_vertex_indices)));
     }
-    if (!file || mesh.indices.empty()) throw UserError("Missing file: " + path);
+    if (!file || mesh.indices.empty()) throw std::runtime_error("Missing file: " + path);
     return mesh;
 }
 
@@ -88,7 +88,7 @@ json checked(const json &args)
 {
     const std::string kind = args.at("kind");
     json              test = {{"kind", kind}, {"slot", args.value("slot", 0)}};
-    if (test["slot"].get<int>() < 0) throw UserError("Unknown filament");
+    if (test["slot"].get<int>() < 0) throw std::invalid_argument("Unknown filament");
     if (kind == "flow") {
         test["fine"] = args.value("fine", false);
         return test;
@@ -96,15 +96,15 @@ json checked(const json &args)
     const double start = args.at("start"), end = args.at("end"), step = args.value("step", TOWER_DEGREES);
     auto         number = [&args](const char *key, double other) {
         const double value = args.value(key, other);
-        if (!std::isfinite(value)) throw UserError("Invalid number");
+        if (!std::isfinite(value)) throw UserError(tr("Invalid value"));
         return value;
     };
-    if (!std::isfinite(start) || !std::isfinite(end) || !std::isfinite(step)) throw UserError("Invalid number");
+    if (!std::isfinite(start) || !std::isfinite(end) || !std::isfinite(step)) throw UserError(tr("Invalid value"));
     if (kind == "frequency" || kind == "damping" || kind == "cornering") { // something changes little by little, on a tower as it is
         test["start"] = start;
         test["end"]   = end;
         test["model"] = args.value("model", std::string("ringing"));
-        if (test["model"] != "ringing" && test["model"] != "fast" && (kind != "cornering" || test["model"] != "corners")) throw UserError("Unknown object");
+        if (test["model"] != "ringing" && test["model"] != "fast" && (kind != "cornering" || test["model"] != "corners")) throw std::invalid_argument("Unknown object");
         if (kind == "cornering") {
             if (start < 0. || end <= start) throw UserError(tr("Please input valid values:") + " (0 <= start < end)");
             return test;
@@ -141,7 +141,7 @@ json checked(const json &args)
         if (start < 0. || step < 0.001 || end < start + step)
             throw UserError(tr("Please input valid values:\nStart PA: >= 0.0\nEnd PA: > Start PA\nPA step: >= 0.001"));
         const std::string way = args.value("way", std::string("tower"));
-        if (way != "tower" && way != "line" && way != "pattern") throw UserError("Unknown calibration: " + way);
+        if (way != "tower" && way != "line" && way != "pattern") throw std::invalid_argument("Unknown calibration: " + way);
         test["way"] = way;
     } else if (kind == "vfa") {
         room = 300.;
@@ -151,7 +151,7 @@ json checked(const json &args)
         if (start < 0. || (kind == "volumetric" && start <= 0.) || step <= 0. || end < start + step)
             throw UserError(tr("Please input valid values:\nstart > 0\nstep >= 0\nend > start + step"));
     } else
-        throw UserError("Unknown calibration: " + kind);
+        throw std::invalid_argument("Unknown calibration: " + kind);
     test["start"] = start;
     test["end"]   = end;
     test["step"]  = step;
@@ -479,7 +479,7 @@ void Engine::start_calibration(const json &args)
     json              test = checked(args);
     const std::string kind = test["kind"], folder = m_resources + "/calibration/", name = args.value("name", kind);
     const size_t      slot = test["slot"];
-    if (slot >= m_presets->filament_presets.size()) throw UserError("Unknown filament");
+    if (slot >= m_presets->filament_presets.size()) throw std::invalid_argument("Unknown filament");
 
     // On a plate of its own. The settings are read once the one before is gone: it had its own.
     if (shown().file || (calibration() == nullptr && !m_model.objects.empty())) {
@@ -496,7 +496,7 @@ void Engine::start_calibration(const json &args)
     if (test.contains("shaper")) {
         const std::vector<std::string> known = shapers(config);
         if (test["shaper"] == "") test["shaper"] = known.front();
-        if (std::find(known.begin(), known.end(), test["shaper"].get<std::string>()) == known.end()) throw UserError("Unknown shaper: " + test["shaper"].get<std::string>());
+        if (std::find(known.begin(), known.end(), test["shaper"].get<std::string>()) == known.end()) throw std::invalid_argument("Unknown shaper: " + test["shaper"].get<std::string>());
     }
     if (kind == "cornering" && test["end"].get<double>() > (has_junction_deviation(config) ? 0.3 : 100.))
         throw UserError(tr("Please input valid values:") + (has_junction_deviation(config) ? " (0 - 0.3)" : " (0 - 100)"));

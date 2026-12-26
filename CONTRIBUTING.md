@@ -10,6 +10,12 @@ Pas besoin de savoir programmer : un problème bien raconté ou une idée font a
 
 Un modèle qui pose problème aide beaucoup, si vous acceptez de le montrer. Ne mettez jamais d'adresse, de mot de passe ou de clé.
 
+## Corriger un texte
+
+Les noms et les explications des réglages viennent d'ElegooSlicer. Ceux qui manquent ou se lisent mal en français sont dans
+[`engine/i18n/fr.po`](engine/i18n/fr.po), qui passe avant : ajoutez-y le texte anglais et le vôtre. Ce fichier se modifie depuis
+GitHub, sans rien installer.
+
 ## Proposer du code
 
 1. Pour un grand changement, ouvrez d'abord un ticket : il évite de travailler pour rien.

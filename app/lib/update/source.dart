@@ -103,7 +103,7 @@ class GitHubReleases implements UpdateSource {
         final response = await request.close().timeout(timeout);
         final next = response.headers.value(HttpHeaders.locationHeader);
         if (!const [301, 302, 303, 307, 308].contains(response.statusCode) || next == null) return response;
-        await response.drain<void>();
+        await response.drain<void>().timeout(timeout);
         final to = uri.resolve(next);
         if (uri.scheme == 'https' && to.scheme != 'https') throw const UpdateException('La connexion à GitHub n’est pas sûre.');
         uri = to;

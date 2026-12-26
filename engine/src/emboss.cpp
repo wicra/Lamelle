@@ -476,7 +476,7 @@ void Engine::emboss(const json &a)
         TextConfiguration text;
         text.text = boost::replace_all_copy(a["text"].get<std::string>(), "\r", "");
         boost::trim(text.text);
-        if (text.text.empty()) throw UserError("Empty text");
+        if (text.text.empty()) throw UserError(tr("The text is empty."));
         const std::string               wanted = a.value("font", std::string()), path = fs::exists(wanted) ? wanted : font_path(wanted);
         const Emboss::FontFileWithCache font   = open_font(path);
         if (!font.has_value()) throw UserError(tr("The selected font can't be used."));

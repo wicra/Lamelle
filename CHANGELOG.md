@@ -40,7 +40,13 @@
   - la fenêtre des couleurs, celle de la purge, les plateaux et le choix d'un filament dépassaient d'un petit écran ;
   - téléphone couché, les réglages ont plus de place : la recherche est à côté des onglets ;
   - le nom d'un champ est dans le champ, et non plus à cheval sur son bord.
+- Une centaine de textes étaient encore en anglais : des messages d'erreur, et l'explication de certains réglages. Ils sont en français.
+- Un imprévu ne montre plus un message technique : l'app le dit simplement, et propose de le signaler. Un téléphone plein est annoncé comme tel.
+- Un plateau dont tous les objets sont en « Ne pas imprimer » n'est plus dit « trop petit ».
+- Un projet abîmé deux fois de suite ne remplace plus le premier « Plateau récupéré ».
 - « Remplir le plateau » poussait les autres pièces hors du plateau. Elles restent maintenant où elles sont, et l'app remplit autour.
+- Imprimantes Klipper : quitter l'app un instant puis y revenir laissait la page de l'imprimante figée.
+- Avec « Objet par objet » choisi pour un seul plateau, l'app proposait une pause à une couche, qui n'aurait rien fait.
 - « Retour », touché pendant que l'app travaillait, pouvait fermer deux pages au lieu d'une.
 - « Optimiser » s'arrêtait net quand rien n'était à imprimer sur le plateau ; l'app le dit.
 - Vue 3D : de très près, des carrés clairs pouvaient apparaître sur le plateau.
@@ -52,6 +58,7 @@
 
 **Plus solide**
 - Une coupure du réseau pendant un envoi ne l'arrête plus : il reprend tout seul, et l'ordre d'imprimer n'est jamais donné deux fois. Vérifié en coupant le réseau à des moments tirés au hasard, pour les trois façons de se connecter.
+- Un réseau qui se tait sans couper (tunnel, ascenseur, Wi-Fi trop loin) est remarqué : l'envoi recommence au lieu de rester bloqué.
 - Le G-code de 978 pièces de vrais projets a été comparé à celui du PC, commande par commande. Les seuls écarts sont sur 36 pièces où le PC lui-même ne donne pas deux fois le même résultat.
 - Certains supports dépendaient de ce qui avait été découpé avant, comme sur le PC tant qu'on ne le ferme pas. Chaque découpe repart maintenant de zéro.
 

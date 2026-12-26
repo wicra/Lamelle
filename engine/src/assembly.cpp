@@ -118,7 +118,7 @@ void Engine::move_assembled(const json &ids, const std::function<Transform3d(con
         if (copy) m_plates[plate].model = std::move(copy);
         left -= here;
     }
-    if (left != 0) throw UserError("Unknown instance");
+    if (left != 0) throw UserError(tr("This object is no longer there."));
 }
 
 // Where it is on the screen, a little in front so that one sees it.

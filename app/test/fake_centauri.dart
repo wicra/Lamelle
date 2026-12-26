@@ -13,6 +13,9 @@ typedef Json = Map<String, dynamic>;
 class FakeCentauri {
   int status = 1, detail = 0, uploadError = 0;
 
+  /// How far its print is.
+  int progress = 42;
+
   /// The network fails at this piece of a file: the connection is closed, or nothing comes back.
   int? cutAfter, deafAfter;
   List<int> wrong = [];
@@ -223,7 +226,7 @@ class FakeCentauri {
     switch (method) {
       case 1002:
         return {
-          'machine_status': {'status': status, 'sub_status': detail, 'progress': 42, 'exception_status': wrong},
+          'machine_status': {'status': status, 'sub_status': detail, 'progress': progress, 'exception_status': wrong},
           'print_status': {'filename': 'a.gcode', 'current_layer': 3, 'total_layer': 10, 'remaining_time_sec': 60},
           'extruder': {'temperature': 25.5, 'target': heat['extruder']},
           'heater_bed': {'temperature': 24.0, 'target': heat['heater_bed']},

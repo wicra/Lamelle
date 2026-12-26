@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -241,6 +242,39 @@ Future<T> insist<T>(Future<T> Function() ask, {required Duration timeout, void F
     }
   }
   return ask();
+}
+
+/// Gives [file] to a request. A network that falls silent does not say so: when nothing has left for [patience], it is over.
+Future<void> pour(File file, HttpClientRequest into, {required Duration patience, required void Function(double part) progress}) async {
+  final size = await file.length();
+  final silence = Completer<void>();
+  Timer? watch;
+  void moving() {
+    watch?.cancel();
+    watch = Timer(patience, () {
+      silence.completeError(TimeoutException('Nothing leaves any more.', patience));
+      into.abort();
+    });
+  }
+
+  var sent = 0;
+  moving();
+  into.done.ignore();
+  try {
+    await Future.any([
+      silence.future,
+      into.addStream(
+        file.openRead().map((piece) {
+          moving();
+          sent += piece.length;
+          progress(sent / size);
+          return piece;
+        }),
+      ),
+    ]);
+  } finally {
+    watch?.cancel();
+  }
 }
 
 /// Sends a file and starts it, only on a printer that waits for work: nothing tells what a transfer does to a running print.
