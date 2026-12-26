@@ -92,10 +92,12 @@ class GuideCard extends StatelessWidget {
 
 /// A ring that beats around what the guide speaks of: a few times, then it stays.
 class Beacon extends StatefulWidget {
-  const Beacon({super.key, required this.spot, required this.child, this.radius = 20});
+  const Beacon({super.key, required this.spot, required this.child, required this.radius, this.gap = -1});
 
   final Spot spot;
-  final double radius;
+
+  /// That of the corners of the child, and the room left around it.
+  final double radius, gap;
   final Widget child;
 
   @override
@@ -133,15 +135,15 @@ class _BeaconState extends State<Beacon> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) =>
-      CustomPaint(foregroundPainter: _on ? _Ring(_time, _beats, widget.radius, context.colors.primary) : null, child: widget.child);
+      CustomPaint(foregroundPainter: _on ? _Ring(_time, _beats, widget.radius, widget.gap, context.colors.primary) : null, child: widget.child);
 }
 
 class _Ring extends CustomPainter {
-  _Ring(this.time, this.beats, this.radius, this.color) : super(repaint: time);
+  _Ring(this.time, this.beats, this.radius, this.gap, this.color) : super(repaint: time);
 
   final Animation<double> time;
   final int beats;
-  final double radius;
+  final double radius, gap;
   final Color color;
 
   @override
@@ -154,8 +156,8 @@ class _Ring extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = width,
     );
-    ring(-1, 1, 2.5);
-    if (beat > 0) ring(8 * Curves.easeOut.transform(beat), .55 * math.pow(1 - beat, 1.5), 3);
+    ring(gap, 1, 2.5);
+    if (beat > 0) ring(gap + 9 * Curves.easeOut.transform(beat), .55 * math.pow(1 - beat, 1.5), 3);
   }
 
   @override

@@ -176,8 +176,9 @@ void main() {
       if (studio.guide!.step.spot == Spot.slice) await phone.until(() => studio.selection.isEmpty);
       await visit.pages('step-$at');
       // Its button is in sight on the smallest of them.
-      await phone.scrollTo(studio.guide!.step.action, by: -60);
-      await phone.tap(find.descendant(of: find.byType(GuideCard), matching: find.byType(TextButton)));
+      final button = find.descendant(of: find.byType(GuideCard), matching: find.byType(TextButton));
+      await phone.show(button);
+      await phone.tap(button);
     }
     expect(studio.stage, Stage.assembly);
   });

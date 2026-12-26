@@ -749,7 +749,8 @@ class _PrepareBar extends StatelessWidget {
                 Expanded(
                   child: Beacon(
                     spot: Spot.slice,
-                    radius: 27,
+                    radius: 14,
+                    gap: 4,
                     child: FilledButton(
                       style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 54)),
                       onPressed: studio.busy
