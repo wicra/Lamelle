@@ -22,7 +22,9 @@ cp "$src/fonts/Sarabun-SemiBold.ttf" "$out/fonts/text.ttf"
 cp "$src/fonts/OFL.txt" "$(dirname "$0")"/../fonts/* "$out/fonts/"
 for language in "${languages[@]}"; do
     mkdir -p "$out/i18n/$language"
-    msgfmt -o "$out/i18n/$language/ElegooSlicer.mo" "$elegoo/localization/i18n/$language/"ElegooSlicer*.po
+    ours="$(dirname "$0")/../i18n/$language.po" # what theirs does not have
+    [ -e "$ours" ] || ours=/dev/null
+    msgcat --use-first "$ours" "$elegoo/localization/i18n/$language/"ElegooSlicer*.po | msgfmt -o "$out/i18n/$language/ElegooSlicer.mo" -
 done
 python3 -I "$(dirname "$0")/extract-ui.py" "$elegoo" "$out/layout.json"
 libs="$(mktemp -d)"

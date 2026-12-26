@@ -529,7 +529,7 @@ json Engine::postures(const json &args)
     if (glance) behind.emplace();
     const std::function<void()> pause = [&] { if (glance && m_give_way) throw CanceledException(); };
     const ModelObject &object = *object_by_id(args.at("object").get<size_t>());
-    if (object.instances.empty()) throw UserError("Object without a place on the plate");
+    if (object.instances.empty()) throw UserError(tr("This object is no longer there."));
     const DynamicPrintConfig &config    = m_presets->prints.get_edited_preset().config;
     const double              threshold = overhang_threshold(object, config), layer_height = std::max(0.05, config.opt_float("layer_height"));
     const Vec3d               room      = m_volume.bounding_volume().size();
@@ -600,7 +600,7 @@ double Engine::apply_plan(const json &plan)
 {
     const bool                       partly  = plan.contains("objects");
     const std::vector<ModelObject *> objects = partly ? objects_of(plan) : std::vector<ModelObject *>(m_model.objects.begin(), m_model.objects.end());
-    if (partly && objects.empty()) throw UserError("Unknown object");
+    if (partly && objects.empty()) throw UserError(tr("This object is no longer there."));
     std::set<const ModelObject *> free; // for this plan to choose where the supports go
     if (plan.contains("bridges"))
         for (const ModelObject *object : objects)
@@ -620,7 +620,7 @@ double Engine::apply_plan(const json &plan)
     }
     if (plan.contains("preset")) {
         const std::string name = plan["preset"];
-        if (m_presets->prints.find_preset(name, false) == nullptr) throw UserError("Unknown print settings: " + name);
+        if (m_presets->prints.find_preset(name, false) == nullptr) throw UserError(tr("This profile is no longer there:") + " " + name);
         if (m_presets->prints.get_selected_preset_name() != name) {
             m_presets->prints.select_preset_by_name(name, true);
             m_presets->update_compatible(PresetSelectCompatibleType::Never);

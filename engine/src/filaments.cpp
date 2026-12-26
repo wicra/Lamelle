@@ -42,10 +42,10 @@ struct Renumbering
 // slots: [{preset, color}]
 void Engine::set_filaments(const json &slots)
 {
-    if (!slots.is_array() || slots.empty() || slots.size() > 16) throw UserError("filaments: 1 to 16 slots");
+    if (!slots.is_array() || slots.empty() || slots.size() > 16) throw std::invalid_argument("filaments: 1 to 16 slots");
     for (const json &slot : slots) {
         const std::string name = slot.at("preset");
-        if (m_presets->filaments.find_preset(name, false) == nullptr) throw UserError("Unknown filament: " + name);
+        if (m_presets->filaments.find_preset(name, false) == nullptr) throw UserError(tr("This profile is no longer there:") + " " + name);
     }
     keep_flush([&] { change_filaments(slots); });
     limit_filaments();

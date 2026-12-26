@@ -123,10 +123,19 @@ class Studio extends ChangeNotifier {
   Stream<Notice> get notices => _notices.stream;
   void notify(String text, {bool error = false, NoticeAction? action}) => _notices.add((text: words(text), error: error, action: action));
 
+  /// Shows the page where the user can tell what went wrong. Given by the screen.
+  VoidCallback? report;
+
   /// What the engine says, or only has a code for.
   static String words(String text) => _words[text] ?? text;
   static const _words = {
+    'unexpected': 'Quelque chose d’imprévu est arrivé dans l’app. Votre plateau est toujours là.',
+    'memory': 'Le téléphone n’a plus assez de mémoire pour ça. Fermez d’autres apps, ou allégez le modèle.',
+    'disk-full': 'Il n’y a plus de place sur le téléphone. Libérez-en un peu, puis recommencez.',
+    'file-gone': 'Ce fichier n’est plus là.',
+    'file-refused': 'Le téléphone n’a pas laissé l’app lire ou écrire ce fichier.',
     'picture-empty': 'Rien à imprimer : donnez un filament à une couleur au moins.',
+    'none-printed': 'Rien ne s’imprimerait : les objets de ce plateau sont en « Ne pas imprimer », ou à côté.',
     'too-large': 'Le modèle dépasse du plateau : posez-le autrement, réduisez-le ou coupez-le.',
     'no-corner': 'Cet objet n’a pas d’angle vif. Touchez son bord là où il faut le tenir.',
     'ears-lost': 'Les oreilles de bordure qui ne touchent plus le plateau ont été enlevées.',
@@ -431,9 +440,16 @@ class Studio extends ChangeNotifier {
     try {
       return await action();
     } on EngineException catch (e) {
-      if (!e.canceled) notify(e.message, error: true);
+      final report = this.report;
+      if (!e.canceled) notify(e.message, error: true, action: e.internal && report != null ? (label: 'Signaler', onTap: report) : null);
     } on FileSystemException catch (e) {
-      notify('${e.message} ${e.osError?.message ?? ''}', error: true);
+      debugPrint('$e');
+      // The numbers of Linux, the same on every phone.
+      notify(switch (e.osError?.errorCode) {
+        28 => 'disk-full',
+        2 => 'file-gone',
+        _ => 'file-refused',
+      }, error: true);
     } finally {
       _running--;
       notifyListeners();

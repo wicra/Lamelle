@@ -6,6 +6,7 @@ With ELEGOO_SLICER=/opt/slicer (made by scripts/install-desktop.sh) the G-code i
 compared with the one of the official application.
 """
 import collections
+import gettext
 import json
 import math
 import os
@@ -13,6 +14,7 @@ import pathlib
 import re
 import resource
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -212,6 +214,101 @@ class Presets(unittest.TestCase):
             self.assertEqual(names["layer_height"], "Hauteur de couche")
         finally:
             engine("language", code="en")
+
+
+class French(unittest.TestCase):
+    """The app is in French: nothing the engine says may stay in English. What ElegooSlicer does not translate goes in i18n/fr.po."""
+
+    maxDiff = None
+    SOURCES = [p for p in sorted((ROOT / "engine" / "src").rglob("*.cpp")) if p.name != "i18n.cpp"]
+    TEXT = r'((?:"(?:[^"\\\n]|\\.)*"\s*)+)'
+    CODE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)+")
+
+    def setUp(self):
+        reset()
+        engine("language", code="fr")
+        self.addCleanup(engine, "language", code="en")
+
+    def texts(self, before):
+        for path in self.SOURCES:
+            for found in re.finditer(before + r"\(\s*" + self.TEXT, path.read_text()):
+                yield path.name, "".join(json.loads(f'"{part}"') for part in re.findall(r'"((?:[^"\\\n]|\\.)*)"', found[1]))
+
+    def test_every_message(self):
+        with open(pathlib.Path(RESOURCES) / "i18n" / "fr" / "ElegooSlicer.mo", "rb") as file:
+            known = {text if isinstance(text, str) else text[0] for text in gettext.GNUTranslations(file)._catalog}
+        said = set(self.texts(r"\btr"))
+        self.assertGreater(len(said), 60)
+        said |= {(name, text) for name, text in self.texts(r"UserError") if not self.CODE.fullmatch(text)}
+        self.assertEqual([], sorted((name, text) for name, text in said if text not in known))
+
+    def test_every_code(self):
+        """Some messages are codes, that the app has its own words for."""
+        words = (ROOT / "app" / "lib" / "state" / "studio.dart").read_text()
+        words = words[words.index("static const _words = {"):]
+        words = set(re.findall(r"^    '([a-z-]+)':", words[:words.index("  };")], re.M))
+        codes = {text for _, text in self.texts(r"UserError") if self.CODE.fullmatch(text)}
+        self.assertGreater(len(codes), 20)
+        self.assertEqual(set(), codes - words)
+
+    # The same word in both languages, or a name.
+    SAME = re.compile(
+        r"Support|Auto|Condition|Contour|Extrusion|Perlin|Voronoi|Zig Zag|Triangles|TPMS-D|TPMS-FK|Style|Type|Timelapse|Rectangle|Notes|Normal( \(auto\))?|"
+        r"Filament|Minimal|Klipper|RepRapFirmware|Repetier|Marlin 2|[A-Z0-9]+(_EI)?|HRC|CoreXY|Hbot|Delta|Type [12]|CoPE|[A-Z0-9]+-[A-Z0-9]+(-[A-Z]+)?|(\d+ )?(mm[²³]?|g/cm|g|ms|Hz|°C|s|min|h|W)\b.*")
+
+    def test_every_setting(self):
+        """The names, the explanations and the choices of the settings that have a place on the screen."""
+        same = {}
+        for kind in ("print", "filament", "printer"):
+            shown, read = {"layout"}, {}
+            for code in ("en", "fr"):
+                engine("language", code=code)
+                texts = read[code] = {}
+                for number, page in enumerate(engine("layout", type=kind)):
+                    texts["layout", number] = page["title"]
+                    for at, group in enumerate(page["groups"]):
+                        texts["layout", number, at] = group["title"]
+                        for which, line in enumerate(group["lines"]):
+                            shown.update(line["keys"])
+                            texts["layout", number, at, which] = line.get("label") or ""
+                            texts["layout", number, at, which, "help"] = line.get("help") or ""
+                for definition in engine("definitions", type=kind):
+                    key = definition["key"]
+                    for what in ("label", "fullLabel", "help", "unit"):
+                        texts[key, what] = definition.get(what) or ""
+                    for value, name in definition.get("choices") or []:
+                        texts[key, value] = name
+            for place, text in read["en"].items():
+                if place[0] in shown and text and read["fr"][place] == text and re.search("[A-Za-z]", text) and not self.SAME.fullmatch(text):
+                    same[(kind, *place)] = text
+        self.assertEqual({}, same)
+
+    def test_what_is_refused(self):
+        def refused(method, **arguments):
+            with self.assertRaises(EngineError) as refusal:
+                engine(method, **arguments)
+            return str(refusal.exception)
+
+        self.assertEqual("Valeur impossible", refused("config.set", type="print", values={"layer_height": ""}))
+        self.assertEqual("Cet objet n’est plus là.", refused("delete", instances=[987654321]))
+        self.assertEqual("Ce plateau n’est plus là.", refused("plate.delete", plate=35))
+        self.assertEqual("Ce profil n’existe plus : Gone", refused("printer.select", preset="Gone"))
+        engine("model.add", path=str(CUBE))
+        engine("config.set", type="print", values={"outer_wall_line_width": 0.01})
+        self.assertRegex(refused("slice"), "argeur de ligne")
+
+    def test_no_room_left_on_the_phone(self):
+        engine("model.add", path=str(CUBE))
+        before, handler = resource.getrlimit(resource.RLIMIT_FSIZE), signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        try:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (100_000, before[1]))
+            with self.assertRaises(EngineError) as refusal:
+                engine("slice")
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, before)
+            signal.signal(signal.SIGXFSZ, handler)
+        self.assertEqual("disk-full", str(refusal.exception))
+        self.assertGreater(engine("slice")["time"], 60, "once there is room again")
 
 
 class Profiles(unittest.TestCase):

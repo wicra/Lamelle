@@ -25,6 +25,9 @@ scripts/pack-resources.sh $W/elegooslicer $W/resources   # also writes $W/resour
 ENGINE_LIB=$W/engine/libslicer_engine.so ENGINE_RESOURCES=$W/resources python3 test/test_engine.py
 ```
 
+The dictionaries of ElegooSlicer are packed with what they lack, from `i18n/<language>.po`; `French` in `test/test_engine.py` fails when a
+message or a setting has no French.
+
 OpenCASCADE, for STEP files, is by far the longest library to build. `-DENGINE_STEP=OFF` leaves it out.
 
 Set `ELEGOO_SLICER=/opt/slicer` (installed by `scripts/install-desktop.sh`) to also run the

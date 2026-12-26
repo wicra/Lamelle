@@ -66,7 +66,7 @@ void main() {
     await studio.sliceAll();
     await phone.wait();
     expect([for (final p in studio.scene.plates) p.sliced?.fresh ?? false], [true, false, true]);
-    expect(find.textContaining('Plateau 2 : '), findsOneWidget);
+    expect(find.textContaining('Plateau 2 : Rien ne s’imprimerait'), findsOneWidget);
     await phone.shoot('87-one-refused');
     await phone.stop();
   }, skip: noEngine != false);
@@ -229,6 +229,33 @@ void main() {
     }
     for (final private in ['secret', 'Cube', folder.path]) {
       expect(report, isNot(contains(private)));
+    }
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('what nobody expected is told in plain words, and can be reported without naming anything', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await phone.add('Cube');
+    expect(await studio.edit('model.add', {'ready': '/sdcard/cadeau-secret.stl'}), false);
+    await phone.until(() => find.textContaining('Quelque chose d’imprévu est arrivé').evaluate().isNotEmpty);
+    await phone.shoot('123-unexpected');
+    await phone.tap('Signaler');
+    await phone.until(() => find.textContaining('Téléphone :').evaluate().isNotEmpty);
+    await phone.type('Que faisiez-vous ?', 'J’ouvrais un modèle');
+    await phone.tap('Écrire le ticket');
+    final told = phone.device.browsed.single.queryParameters;
+    expect(told['title'], 'J’ouvrais un modèle');
+    expect(told['rapport'], contains('Imprévu : model.add : Unknown model: …'));
+    expect(told['rapport'], isNot(contains('secret')));
+    expect(studio.scene.objects.single.name, contains('Cube'), reason: 'the plate is as it was');
+    // What the phone refuses comes from it in English.
+    for (final (path, words) in [
+      ('${folder.path}/nowhere.stl', 'Ce fichier n’est plus là.'),
+      (folder.path, 'Le téléphone n’a pas laissé l’app lire ou écrire ce fichier.'),
+    ]) {
+      await tester.runAsync(() => studio.run(() => File(path).readAsBytes()));
+      await phone.until(() => find.text(words).evaluate().isNotEmpty);
     }
     await phone.stop();
   }, skip: noEngine != false);

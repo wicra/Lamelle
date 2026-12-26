@@ -221,7 +221,7 @@ class CutModel extends ChangeNotifier {
         }
         problem = null;
       } on EngineException catch (e) {
-        problem = e.message;
+        problem = Studio.words(e.message);
       }
       notifyListeners();
     }

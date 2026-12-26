@@ -343,7 +343,7 @@ class Advisor extends ChangeNotifier {
       await _studio.saveNow();
       await _compare(since);
     } on EngineException catch (e) {
-      if (!e.canceled) problem = e.message;
+      if (!e.canceled) problem = Studio.words(e.message);
     } finally {
       timer.cancel();
       took = since.elapsed;
@@ -443,7 +443,7 @@ class Advisor extends ChangeNotifier {
       return trial;
     } on EngineException catch (e) {
       if (!e.canceled) debugPrint('$what: $e');
-      if (first && !e.canceled) problem = e.message;
+      if (first && !e.canceled) problem = Studio.words(e.message);
       return null;
     } finally {
       done++;

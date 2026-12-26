@@ -118,7 +118,7 @@ class WasteTrials extends ChangeNotifier {
         _done++;
       }
     } on EngineException catch (e) {
-      if (!e.canceled) problem = e.message;
+      if (!e.canceled) problem = Studio.words(e.message);
     } finally {
       timer.cancel();
       trying = null;

@@ -279,6 +279,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
       WidgetsBinding.instance.addPostFrameCallback((_) => _studio.notify(text, error: true));
     }
     unawaited(_tellTrouble());
+    _studio.report = _report;
     _studio.updates.tell = _tellUpdate;
     WidgetsBinding.instance.addPostFrameCallback((_) => _studio.updates.begin());
   }
@@ -290,8 +291,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     _studio.notify(
       '${stop.kind.text} la dernière fois. Un rapport aide à corriger : il décrit le téléphone, jamais vos fichiers.',
       error: true,
-      action: (label: 'Signaler', onTap: () => openSheet<void>(context, const ReportSheet(), height: .85)),
+      action: (label: 'Signaler', onTap: _report),
     );
+  }
+
+  void _report() {
+    if (mounted) unawaited(openSheet<void>(context, const ReportSheet(), height: .85));
   }
 
   @override

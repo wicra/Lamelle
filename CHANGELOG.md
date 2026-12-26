@@ -30,6 +30,10 @@
   - la fenêtre des couleurs, celle de la purge, les plateaux et le choix d'un filament dépassaient d'un petit écran ;
   - téléphone couché, les réglages ont plus de place : la recherche est à côté des onglets ;
   - le nom d'un champ est dans le champ, et non plus à cheval sur son bord.
+- Une centaine de textes étaient encore en anglais : des messages d'erreur, et l'explication de certains réglages. Ils sont en français.
+- Un imprévu ne montre plus un message technique : l'app le dit simplement, et propose de le signaler. Un téléphone plein est annoncé comme tel.
+- Un plateau dont tous les objets sont en « Ne pas imprimer » n'est plus dit « trop petit ».
+- Un projet abîmé deux fois de suite ne remplace plus le premier « Plateau récupéré ».
 - « Remplir le plateau » poussait les autres pièces hors du plateau. Elles restent maintenant où elles sont, et l'app remplit autour.
 - Imprimantes Klipper : quitter l'app un instant puis y revenir laissait la page de l'imprimante figée.
 - Avec « Objet par objet » choisi pour un seul plateau, l'app proposait une pause à une couche, qui n'aurait rien fait.

@@ -178,7 +178,7 @@ PaintKind paint_kind(const std::string &name)
     if (name == "seam") return PaintKind::Seam;
     if (name == "color") return PaintKind::Color;
     if (name == "fuzzy") return PaintKind::Fuzzy;
-    throw UserError("Unknown painting: " + name);
+    throw std::invalid_argument("Unknown painting: " + name);
 }
 
 FacetsAnnotation &annotation(ModelVolume &volume, PaintKind kind)

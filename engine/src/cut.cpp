@@ -43,7 +43,7 @@ Plane plane_of(ModelInstance *instance, const json &a)
     const auto &all = instance->get_object()->instances;
     plane.index     = int(std::find(all.begin(), all.end(), instance) - all.begin());
     const int axis  = a.value("axis", 2);
-    if (axis < 0 || axis > 2) throw UserError("axis: 0, 1 or 2");
+    if (axis < 0 || axis > 2) throw std::invalid_argument("axis: 0, 1 or 2");
     plane.center       = instance->get_object()->instance_bounding_box(size_t(plane.index)).center();
     plane.center[axis] = a.at("at").get<double>();
     const Vec3d facing = axis == 0 ? Vec3d(0., PI / 2., 0.) : axis == 1 ? Vec3d(-PI / 2., 0., 0.) : Vec3d(0., 0., 0.);

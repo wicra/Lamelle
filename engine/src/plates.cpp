@@ -235,13 +235,13 @@ size_t Engine::plate_index(size_t id) const
 {
     for (size_t i = 0; i < m_plates.size(); ++i)
         if (m_plates[i].id == id) return i;
-    throw UserError("Plate not found: " + std::to_string(id));
+    throw UserError(tr("This plate is no longer there."));
 }
 
 size_t Engine::plate_of(const json &args) const
 {
     const size_t plate = args.value("plate", m_plate);
-    if (plate >= m_plates.size()) throw UserError("Plate not found: " + std::to_string(plate));
+    if (plate >= m_plates.size()) throw UserError(tr("This plate is no longer there."));
     return plate;
 }
 
@@ -460,7 +460,7 @@ DynamicPrintConfig Engine::plate_config() const
 // first_layer_print_sequence: [...], other_layers_print_sequence: [{from, to, order: [...]}]
 void Engine::set_plate_option(size_t index, const std::string &key, const json &value)
 {
-    if (!of_plate(key) || key == OTHER_LAYERS_COUNT) throw UserError("Unknown option: " + key);
+    if (!of_plate(key) || key == OTHER_LAYERS_COUNT) throw std::invalid_argument("Unknown option: " + key);
     if (m_plates[index].file) throw UserError("gcode-plate");
     const int           count  = int(m_presets->filament_presets.size());
     DynamicPrintConfig &config = m_plates[index].config;

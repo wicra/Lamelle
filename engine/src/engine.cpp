@@ -229,11 +229,11 @@ char *sc_call(sc_engine *handle, const char *method, const char *arguments)
         const sc::json args = arguments == nullptr || *arguments == 0 ? sc::json::object() : sc::json::parse(arguments);
         reply["ok"]         = handle->engine->call(method, args);
     } catch (const sc::UserError &e) {
-        reply = {{"error", e.what()}};
+        reply = {{"error", sc::tr(e.what())}};
     } catch (const Slic3r::CanceledException &) {
         reply = {{"error", "canceled"}, {"canceled", true}};
     } catch (const std::bad_alloc &) {
-        reply = {{"error", "Out of memory"}, {"memory", true}};
+        reply = {{"error", "memory"}};
     } catch (const std::exception &e) {
         reply = {{"error", e.what()}, {"internal", true}};
     } catch (...) {

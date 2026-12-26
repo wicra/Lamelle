@@ -23,7 +23,7 @@ TriangleMesh primitive(const std::string &shape, const Vec3d &size)
     if (shape == "pyramid") return make_pyramid(float(size.x()), float(size.z()));
     if (shape == "torus") return make_torus(size.x() / 2, size.x() / 6);
     if (shape == "disc") return make_cylinder(size.x() / 2, 0.2);
-    throw UserError("Unknown shape: " + shape);
+    throw std::invalid_argument("Unknown shape: " + shape);
 }
 
 // Those that go through something when they are taken away from it.
@@ -54,7 +54,7 @@ Operation operation_of(const json &args)
     if (name == "union") return Operation::Union;
     if (name == "difference") return Operation::Difference;
     if (name == "intersection") return Operation::Intersection;
-    throw UserError("Unknown operation: " + name);
+    throw std::invalid_argument("Unknown operation: " + name);
 }
 
 // The desktop only has the second way. The first one is exact, also with shapes in several pieces, but refuses meshes with defects.
@@ -208,7 +208,7 @@ ModelVolumeType volume_type(const std::string &name)
     if (name == "modifier") return ModelVolumeType::PARAMETER_MODIFIER;
     if (name == "blocker") return ModelVolumeType::SUPPORT_BLOCKER;
     if (name == "enforcer") return ModelVolumeType::SUPPORT_ENFORCER;
-    throw UserError("Unknown part type: " + name);
+    throw std::invalid_argument("Unknown part type: " + name);
 }
 
 const char *file_unit(const ModelObject &object)

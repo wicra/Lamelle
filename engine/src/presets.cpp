@@ -44,7 +44,7 @@ static const char *type_name(ConfigOptionType type)
 void assign_option(DynamicPrintConfig &config, const std::string &key, const json &value, int index)
 {
     ConfigOption *option = config.option(key, true);
-    if (option == nullptr) throw UserError(tr("Unknown option") + ": " + key);
+    if (option == nullptr) throw std::invalid_argument("Unknown option: " + key);
     std::unique_ptr<ConfigOption> updated(option->clone());
     bool                          ok = true;
     auto text = [](const json &v) { return v.is_string() ? v.get<std::string>() : v.is_boolean() ? (v.get<bool>() ? "1" : "0") : v.dump(); };
@@ -106,7 +106,7 @@ PresetCollection &Engine::collection(const std::string &type)
     if (type == "print") return m_presets->prints;
     if (type == "filament") return m_presets->filaments;
     if (type == "printer") return m_presets->printers;
-    throw UserError("Unknown preset type: " + type);
+    throw std::invalid_argument("Unknown preset type: " + type);
 }
 
 json Engine::printer_models()
@@ -360,7 +360,7 @@ void Engine::after_printer_change()
 
 void Engine::select_printer(const std::string &name)
 {
-    if (m_presets->printers.find_preset(name) == nullptr) throw UserError("Unknown printer: " + name);
+    if (m_presets->printers.find_preset(name) == nullptr) throw UserError(tr("This profile is no longer there:") + " " + name);
     keep_flush([&] { change_printer(name); });
     limit_filaments();
     after_printer_change();
@@ -574,7 +574,7 @@ void Engine::register_presets()
     // keep: with the changes that are not saved
     m_methods["print.select"] = [this](const json &a) {
         const std::string name = a.at("preset");
-        if (m_presets->prints.find_preset(name, false) == nullptr) throw UserError("Unknown print settings: " + name);
+        if (m_presets->prints.find_preset(name, false) == nullptr) throw UserError(tr("This profile is no longer there:") + " " + name);
         const DynamicPrintConfig changes = a.value("keep", false) ? print_changes() : DynamicPrintConfig();
         m_presets->prints.select_preset_by_name(name, true);
         m_presets->update_compatible(PresetSelectCompatibleType::Never);
