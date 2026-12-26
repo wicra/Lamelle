@@ -54,8 +54,25 @@ class Visit {
       final left = await _besideTheEdge(guideline, verdict.reason!);
       if (left.isNotEmpty) faults.add('== $screen\n${left.join('\n')}');
     }
+    _unsaid(screen);
     _cut(screen);
     await _fields(screen);
+  }
+
+  /// A screen reader says what is written on a button, and then not what a long touch shows: « Aa », and not « Police et style ».
+  void _unsaid(String screen) {
+    void visit(SemanticsNode node) {
+      final data = node.getSemanticsData();
+      if (data.label.isNotEmpty && !data.label.toLowerCase().contains(data.tooltip.toLowerCase())) {
+        faults.add('== $screen\n« ${data.label} » does not say « ${data.tooltip} »');
+      }
+      node.visitChildren((child) {
+        visit(child);
+        return true;
+      });
+    }
+
+    visit(phone.tester.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!);
   }
 
   /// A button half out of what scrolls is no fault: those are left out that are fine a little higher or lower.

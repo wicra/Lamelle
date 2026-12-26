@@ -40,7 +40,7 @@
   - le téléphone couché, le clavier cachait certains champs des réglages ;
   - des boutons et des titres étaient coupés ou illisibles sur un petit écran, dont « Copier » ;
   - un réglage laissé à l'imprimante affichait « nil » ; il affiche « Auto » ;
-  - des interrupteurs et des boutons sans nom pour les lecteurs d'écran en ont un ;
+  - les interrupteurs et les boutons disent tous leur nom aux lecteurs d'écran : « Objets : 4 », et non plus « 4 » ;
   - les petits messages passent au-dessus de tout : certains restaient cachés derrière les réglages ou le clavier ;
   - la fenêtre des couleurs, celle de la purge, les plateaux et le choix d'un filament dépassaient d'un petit écran ;
   - téléphone couché, les réglages ont plus de place : la recherche est à côté des onglets ;

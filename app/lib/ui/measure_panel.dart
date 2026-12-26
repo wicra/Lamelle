@@ -26,7 +26,7 @@ class MeasurePanel extends StatelessWidget {
               detail: 'Mesurer',
               actions: [
                 FilterChip(
-                  label: const Text('Point libre'),
+                  label: const Text('Point libre', semanticsLabel: 'Point libre : exactement sous le doigt, sans chercher les angles et les arêtes'),
                   tooltip: 'Exactement sous le doigt, sans chercher les angles et les arêtes',
                   selected: model.free,
                   onSelected: model.setFree,

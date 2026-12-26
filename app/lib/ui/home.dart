@@ -651,7 +651,7 @@ class _ViewButtons extends StatelessWidget {
                 isLabelVisible: count > 1,
                 backgroundColor: context.colors.secondaryContainer,
                 textColor: context.colors.onSecondaryContainer,
-                label: Text('$count'),
+                label: Text('$count', semanticsLabel: 'Objets : $count'),
                 child: const Icon(Icons.format_list_bulleted),
               ),
             ),

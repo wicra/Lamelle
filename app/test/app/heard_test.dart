@@ -27,10 +27,23 @@ void main() {
     await phone.tapHeard('Formes');
     await phone.tapHeard('Cylindre');
     await phone.until(() => heard('20 × 20 × 20 mm'));
+
+    // A word on it.
+    await phone.scrollTo('Texte, logo');
+    await phone.tapHeard('Texte, logo');
+    await phone.until(() => heard('Police et style'));
+    tester.testTextInput.enterText('Zoe');
+    await phone.until(() => heard('Zoe') && heard('Terminé'));
+    await phone.tapHeard('Terminé');
+    await phone.until(() => heard('Relief'));
+    await phone.tapHeard('Fermer');
+    await phone.until(() => heard('Déplacer'));
+    expect(phone.studio.scene.objects.single.volumes, hasLength(2));
+
     await phone.tapHeard('Ne plus sélectionner');
     await phone.tapHeard('Découper');
     await phone.until(() => heard('durée'));
-    expect(phone.studio.result!.layers, 100);
+    expect(phone.studio.result!.layers, 105); // 20 mm, and the word 1 mm above
     await phone.shoot('08-preview-back');
     expect(heard('Objets'), isFalse);
     await phone.tapHeard('Plateau', exact: true);
