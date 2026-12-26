@@ -2,6 +2,7 @@
 stand-in GitHub on this computer calls 99.0.0. First with the user in front of it, then alone. Usage: update.py <apk>
 """
 
+import base64
 import hashlib
 import json
 import pathlib
@@ -70,6 +71,12 @@ def main():
     # With the owner and the label of another file of the app.
     config = json.dumps({"server": f"http://10.0.2.2:{server.server_port}"})
     adb("shell", f"cd {FOLDER} && cp -p app.json updates.json && echo '{config}' > updates.json && restorecon updates.json")
+
+    # It has just looked at the real GitHub, and would not look again for some hours.
+    known = json.loads(adb("shell", f"cat {FOLDER}/app.json"))
+    known.get("updates", {}).pop("checked", None)
+    text = base64.b64encode(json.dumps(known).encode()).decode()
+    adb("shell", f"cd {FOLDER} && echo {text} | base64 -d > known.json && cat known.json > app.json && rm known.json")
 
     before = installed()
     start()
