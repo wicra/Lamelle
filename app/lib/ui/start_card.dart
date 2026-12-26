@@ -11,7 +11,7 @@ import 'projects_view.dart';
 import 'updates_view.dart';
 import 'widgets.dart';
 
-/// What an empty plate offers.
+/// What an empty plate offers. On a small screen or in large letters, the filaments come before the ideas, which stay in the menu.
 class StartCard extends StatelessWidget {
   const StartCard({super.key});
 
@@ -81,7 +81,7 @@ class StartCard extends StatelessWidget {
             ),
           ],
         ),
-        if (!isLowScreen(context)) _Shelf(recent: recent),
+        if (!isLowScreen(context) && MediaQuery.sizeOf(context).height >= MediaQuery.textScalerOf(context).scale(560)) _Shelf(recent: recent),
       ],
     );
   }
