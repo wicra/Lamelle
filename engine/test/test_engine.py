@@ -5,6 +5,7 @@
 With ELEGOO_SLICER=/opt/slicer (made by scripts/install-desktop.sh) the G-code is also
 compared with the one of the official application.
 """
+import collections
 import json
 import math
 import os
@@ -1227,6 +1228,27 @@ class View(unittest.TestCase):
         other.join(20)
         self.assertEqual(kept, [True])
         self.assertGreater(path.stat().st_size, 1000)
+
+    def test_the_lines_of_the_plate_stay_thin_up_close(self):
+        """Those that pass behind the eye used to fill whole squares of the picture."""
+        engine("shape.add", shape="cube", size=20)
+        engine("view.look", direction="iso")
+        time.sleep(0.4)
+        wide, high = 400, 860
+        for _ in range(9):
+            engine.lib.sc_view_gesture(engine.handle, 2, 1.45, 200, 430)
+            time.sleep(0.25)
+            raw = engine.picture(wide, high)
+            at = lambda x, y: raw[(y * wide + x) * 4:(y * wide + x) * 4 + 3]
+            plate = collections.Counter(at(x, y) for x in range(0, wide, 3) for y in range(high // 2, high, 3) if max(at(x, y)) - min(at(x, y)) < 12)
+            if not plate:
+                break
+            plate = plate.most_common(1)[0][0]
+            for y in range(high // 2, high - 7, 7):
+                for x in range(0, wide - 7, 7):
+                    square = [at(x + i, y + j) for i in range(0, 7, 2) for j in range(0, 7, 2)]
+                    lighter = all(max(c) - min(c) < 12 and c[0] > plate[0] + 6 for c in square)
+                    self.assertFalse(lighter, f"a square of light at {x}, {y}")
 
     def test_the_preview_brings_what_is_printed_close(self):
         """Not the line that cleans the nozzle at the edge of the plate."""

@@ -363,8 +363,31 @@ void Renderer::set_bed(const BedData &bed)
         for (const Vec2f &p : {bed.outline[i], bed.outline[(i + 1) % bed.outline.size()]}) m_bed_grid_bold.emplace_back(p.x(), p.y(), -0.015f);
 }
 
-void Renderer::draw_lines(const std::vector<Vec3f> &points, const Matrix4f &matrix, const ColorRGBA &color)
+// Without what is behind the eye, or far beside the picture: some drivers fill squares of it with such lines.
+static std::vector<Vec3f> in_front(const std::vector<Vec3f> &points, const Matrix4f &matrix)
 {
+    std::vector<Vec3f> kept;
+    kept.reserve(points.size());
+    for (size_t i = 0; i + 1 < points.size(); i += 2) {
+        const Vec4f a = matrix * points[i].homogeneous(), b = matrix * points[i + 1].homogeneous();
+        float from = 0.f, to = 1.f;
+        for (const Vec4f &side : {Vec4f(0.f, 0.f, 1.f, 1.f), Vec4f(1.f, 0.f, 0.f, 2.f), Vec4f(-1.f, 0.f, 0.f, 2.f), Vec4f(0.f, 1.f, 0.f, 2.f), Vec4f(0.f, -1.f, 0.f, 2.f)}) {
+            const float first = side.dot(a), last = side.dot(b);
+            if (first <= 0.f && last <= 0.f) to = -1.f;
+            else if (first < 0.f) from = std::max(from, first / (first - last));
+            else if (last < 0.f) to = std::min(to, first / (first - last));
+        }
+        if (from >= to) continue;
+        const Vec3f along = points[i + 1] - points[i];
+        kept.push_back(points[i] + from * along);
+        kept.push_back(points[i] + to * along);
+    }
+    return kept;
+}
+
+void Renderer::draw_lines(const std::vector<Vec3f> &all, const Matrix4f &matrix, const ColorRGBA &color)
+{
+    const std::vector<Vec3f> points = in_front(all, matrix);
     if (points.empty()) return;
     glUseProgram(m_flat_program);
     set_matrix(m_flat_program, "matrix", matrix);

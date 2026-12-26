@@ -22,6 +22,7 @@ import 'package:slicer_mobile/ui/profiles_view.dart';
 import 'package:slicer_mobile/ui/projects_view.dart';
 import 'package:slicer_mobile/ui/purge_page.dart';
 import 'package:slicer_mobile/ui/report_sheet.dart';
+import 'package:slicer_mobile/ui/settings_view.dart';
 import 'package:slicer_mobile/ui/shape_sheets.dart';
 import 'package:slicer_mobile/ui/widgets.dart';
 
@@ -89,11 +90,16 @@ void main() {
     Future<void> tabs(String name) async {
       // Those out of sight are only made when the line slides.
       final seen = <String>{};
-      String? next() =>
-          phone.tester.widgetList<ChoiceChip>(find.byType(ChoiceChip)).map((c) => (c.label as Text).data!).where((t) => !seen.contains(t)).firstOrNull;
+      // A tablet has the same tabs beside its plate.
+      final view = find.byType(SettingsView).last;
+      String? next() => phone.tester
+          .widgetList<ChoiceChip>(find.descendant(of: view, matching: find.byType(ChoiceChip)))
+          .map((c) => (c.label as Text).data!)
+          .where((t) => !seen.contains(t))
+          .firstOrNull;
       for (var title = next(); title != null; title = next()) {
         seen.add(title);
-        final chip = find.widgetWithText(ChoiceChip, title);
+        final chip = find.descendant(of: view, matching: find.widgetWithText(ChoiceChip, title));
         await phone.show(chip);
         await phone.tap(chip);
         await visit.pages('$name-${seen.length}');
