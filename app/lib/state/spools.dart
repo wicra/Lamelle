@@ -11,6 +11,9 @@ import 'studio.dart';
 /// The place of a printer that has no filament changer.
 const onlySpool = -1;
 
+/// What a place holds. Null when the printer does not tell, or has no changer.
+Tray? trayAt(List<Tray> trays, int place) => place == onlySpool ? null : trays.elementAtOrNull(place);
+
 /// How a print uses what the spools hold, from its first layer to its last.
 class PrintCourse {
   const PrintCourse({required this.file, required this.layers, required this.uses, this.times = const []});
@@ -176,7 +179,7 @@ class SpoolBook extends ChangeNotifier {
   List<SpoolNeed> needs(SavedPrinter printer, PrintCourse course, List<Tray> trays) => [
     for (final place in course.uses.keys)
       () {
-        final there = left(printer, place, trays.elementAtOrNull(place));
+        final there = left(printer, place, trayAt(trays, place));
         return SpoolNeed(place: place, grams: course.total(place), left: there, end: there == null ? null : course.endOf(place, there));
       }(),
   ];
@@ -185,8 +188,8 @@ class SpoolBook extends ChangeNotifier {
   Future<void> begin(SavedPrinter printer, PrintCourse course, List<Tray> trays) async {
     final notes = {...?_read(_notes, printer)};
     for (final place in course.uses.keys) {
-      final there = left(printer, place, trays.elementAtOrNull(place));
-      notes['$place'] = there == null ? null : {'grams': there - course.total(place), 'what': _identity(trays.elementAtOrNull(place))};
+      final there = left(printer, place, trayAt(trays, place));
+      notes['$place'] = there == null ? null : {'grams': there - course.total(place), 'what': _identity(trayAt(trays, place))};
     }
     await _write(_notes, printer, notes);
     await _write(_running, printer, course.toJson());

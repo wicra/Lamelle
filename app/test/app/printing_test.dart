@@ -4,10 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/printer/link.dart';
 import 'package:slicer_mobile/state/printers.dart';
+import 'package:slicer_mobile/state/spools.dart';
 import 'package:slicer_mobile/ui/monitor_page.dart';
 
 import '../fake_centauri.dart';
 import '../fake_home_assistant.dart';
+import '../fake_klipper.dart';
 import '../support.dart';
 
 void main() {
@@ -452,6 +454,64 @@ void main() {
     await phone.tap(find.widgetWithText(TextButton, 'Oublier'));
     await phone.until(() => home.revoked.isNotEmpty);
     expect(studio.savedPrinters, isEmpty);
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('prints on a printer without a changer', (tester) async {
+    final printer = FakeKlipper();
+    await printer.open();
+    addTearDown(printer.close);
+    final phone = await Phone.ready(
+      tester,
+      folder,
+      prefs: {
+        'session': {'printer': 'Elegoo Neptune 4 Pro 0.4 nozzle'},
+      },
+    );
+    final studio = phone.studio, device = phone.device;
+    final saved = SavedPrinter(kind: PrinterKind.klipper, name: 'Neptune', host: printer.host);
+    await studio.savePrinters([saved]);
+    await phone.wait();
+    await phone.add('Cube');
+    await phone.tap(find.byTooltip('Ne plus sélectionner'));
+    await phone.tap('Découper');
+
+    // The only spool has no name.
+    final needed = studio.result!.grams.round();
+    await phone.tap('Imprimer');
+    await phone.until(() => find.text('Il faut $needed\u00A0g.').evaluate().isNotEmpty);
+    expect(find.text('Emplacement du filament'), findsNothing);
+    await phone.tap('Noter le reste');
+    expect(find.text('Que reste-t-il sur la bobine ?'), findsOne);
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '2');
+    await phone.wait();
+    await phone.tap('Enregistrer');
+    expect(find.textContaining('Préparez-en une autre.'), findsOne);
+    await phone.shoot('79-one-spool');
+    await phone.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.text('Envoyer et imprimer'));
+    await phone.until(() => find.text('Pause').evaluate().isNotEmpty);
+    expect(printer.received.single, greaterThan(1000));
+    expect(device.works.last, 'Impression lancée null');
+    expect(studio.spools.left(saved, onlySpool, null), isNull, reason: 'this print takes more than there was');
+
+    // It waits, and the spool that was put there is noted during the print.
+    printer
+      ..state = 'paused'
+      ..progress = .5
+      ..layer = 50;
+    await phone.until(() => find.textContaining('à imprimer.').evaluate().isNotEmpty);
+    await phone.shoot('80-one-spool-paused');
+    await phone.tap('Contrôle');
+    await phone.wait(500);
+    expect(tester.takeException(), isNull);
+    await phone.tap('Suivi');
+    await phone.show(find.text('Arrêter'));
+    await phone.tap('Arrêter');
+    await tester.tap(find.widgetWithText(TextButton, 'Arrêter'));
+    await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
+    expect(printer.calls, ['/server/files/upload', '/printer/print/start', '/printer/print/cancel']);
+    expect((device.followed.length, device.alerts.length, studio.follow.printer), (0, 0, null));
     await phone.stop();
   }, skip: noEngine != false);
 

@@ -187,7 +187,7 @@ class StartForm extends StatelessWidget {
                 need: need,
                 layers: course.layers,
                 next: plan.next(need.place),
-                onNote: onChanged == null ? null : () => askSpool(context, printer, need.place, plan.places.elementAtOrNull(need.place)),
+                onNote: onChanged == null ? null : () => askSpool(context, printer, need.place, trayAt(plan.places, need.place)),
               ),
           ],
         ),

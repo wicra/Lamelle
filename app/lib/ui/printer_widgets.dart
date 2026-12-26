@@ -321,7 +321,11 @@ class SpoolNeedLine extends StatelessWidget {
     if (end == null) return '$place : ${formatSpool(left)}, il en faut $needed.';
     final when = [if (layers > 1) 'vers la couche ${end.layer} sur $layers', if (end.after != null) 'après ${formatDuration(end.after!)}'].join(', ');
     return '$place : ${formatSpool(left)}, et il en faut $needed. La bobine sera vide${when.isEmpty ? ' avant la fin' : ' $when'}. '
-        '${next == null ? 'L’imprimante attendra que vous la changiez.' : 'L’imprimante continuera avec ${placeName(next!)}.'}';
+        '${need.place == onlySpool
+            ? 'Préparez-en une autre.'
+            : next == null
+            ? 'L’imprimante attendra que vous la changiez.'
+            : 'L’imprimante continuera avec ${placeName(next!)}.'}';
   }
 
   @override
