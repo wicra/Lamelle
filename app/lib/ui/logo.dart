@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 /// Three strands of filament, laid side by side in one go, write the l of Lamelle. The same drawing as `docs/logo.svg` and the icon of Android.
@@ -51,14 +53,16 @@ class Logo extends StatelessWidget {
     ),
   ];
 
+  static const CustomPainter painter = _LogoPainter();
+
   @override
-  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: const _LogoPainter());
+  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: painter);
 }
 
 class _LogoPainter extends CustomPainter {
   const _LogoPainter();
 
-  static const _tile = Rect.fromLTWH(18, 18, 72, 72);
+  static const night = Color(0xFF1B1E24), _tile = Rect.fromLTWH(18, 18, 72, 72);
   static final _strands = [for (final (color, shape) in Logo.strands) (Paint()..color = Color(color), _path(shape))];
 
   /// Only what the logo needs of SVG: M, L, C and Z, each with its letter.
@@ -82,12 +86,18 @@ class _LogoPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // The canvas of an Android icon is 108 wide, of which 72 are seen.
-    canvas
-      ..scale(size.width / 72)
-      ..translate(-18, -18)
-      ..clipRRect(RRect.fromRectAndRadius(_tile, const Radius.circular(18)))
-      ..drawRect(_tile, Paint()..color = const Color(0xFF1B1E24));
+    drawTile(canvas, size);
+    drawStrands(canvas);
+  }
+
+  /// The canvas of an Android icon is 108 wide, of which 72 are seen.
+  static void drawTile(Canvas canvas, Size size) => canvas
+    ..scale(size.width / 72)
+    ..translate(-18, -18)
+    ..clipRRect(RRect.fromRectAndRadius(_tile, const Radius.circular(18)))
+    ..drawRect(_tile, Paint()..color = night);
+
+  static void drawStrands(Canvas canvas) {
     for (final (paint, path) in _strands) {
       canvas.drawPath(path, paint);
     }
@@ -95,4 +105,214 @@ class _LogoPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LogoPainter old) => false;
+}
+
+/// The logo while it is being laid, like filament. Without a [value] the strands come in, stay a moment, then leave, for as long as it shows.
+/// With one, they are laid as far as that: 0 for nothing yet, 1 for the whole letter.
+class LivingLogo extends StatefulWidget {
+  const LivingLogo({super.key, this.size = 56, this.value}) : opening = false;
+
+  /// Takes over from what Android draws while it opens the app (`ic_logo_laid.xml`): the same place, the same size, once the letter is whole.
+  const LivingLogo.opening({super.key}) : size = 192, value = null, opening = true;
+
+  final bool opening;
+  final double size;
+  final double? value;
+
+  @override
+  State<LivingLogo> createState() => _LivingLogoState();
+}
+
+class _LivingLogoState extends State<LivingLogo> with TickerProviderStateMixin {
+  /// A turn when there is no value; else how far the strands are, which follows the value smoothly.
+  late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600), value: widget.opening ? .5 : 0);
+  late final _laid = AnimationController(vsync: this, value: widget.value ?? 0);
+  bool _still = false;
+
+  void _move() {
+    final value = widget.value;
+    if (value != null) {
+      _turn.stop();
+      _still ? _laid.value = value : _laid.animateTo(value, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    } else if (_still) {
+      _turn.stop();
+    } else if (!_turn.isAnimating) {
+      _turn.repeat();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // People who asked their phone for fewer animations.
+    _still = MediaQuery.disableAnimationsOf(context);
+    _move();
+  }
+
+  @override
+  void didUpdateWidget(LivingLogo old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value) _move();
+  }
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    _laid.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final turning = widget.value == null;
+    final logo = _still && turning
+        ? Logo(size: widget.size)
+        : RepaintBoundary(
+            child: CustomPaint(
+              size: Size.square(widget.size),
+              painter: LaidLogo(turning ? _turn : _laid, turning: turning),
+            ),
+          );
+    return widget.opening ? ClipOval(child: logo) : logo;
+  }
+}
+
+/// The strands from one point of their way to another.
+class LaidLogo extends CustomPainter {
+  LaidLogo(this.time, {required this.turning}) : super(repaint: time);
+
+  final Animation<double> time;
+
+  /// Whether [time] is a turn of the endless animation, or how far the strands are.
+  final bool turning;
+
+  static const _wide = 4.3, _apart = 5.7, _under = 1.7;
+
+  /// The way of the strand in the middle, as Bézier curves: in from the left, up, around the top, down, around the foot, and out.
+  static const _way = [
+    Offset(-2, 83.65),
+    ...[Offset(26.739, 82.144), Offset(55.177, 70.105), Offset(66.684, 44.261)],
+    ...[Offset(69.805, 37.251), Offset(64.674, 29.35), Offset(57, 29.35)],
+    ...[Offset(52.064, 29.35), Offset(47.782, 32.756), Offset(46.672, 37.566)],
+    ...[Offset(44.641, 46.361), Offset(42.611, 55.156), Offset(40.58, 63.951)],
+    ...[Offset(38.726, 71.98), Offset(45.332, 79.446), Offset(53.527, 78.584)],
+    ...[Offset(73.018, 76.536), Offset(92.509, 74.487), Offset(112, 72.439)],
+  ];
+
+  /// Points of the way for each curve, and the one from which the strands go over themselves.
+  static const _steps = 40, _over = 88;
+
+  /// Where the strands come into the tile and leave it.
+  static const _in = .07, _out = .93;
+
+  /// Each point of the way with the direction to its side, and how far along it is, from 0 to 1.
+  static final ({List<Offset> points, List<Offset> sides, List<double> far}) _line = () {
+    final points = <Offset>[], sides = <Offset>[], far = <double>[0];
+    for (var i = 0; i < _way.length - 1; i += 3) {
+      final [a, b, c, d] = _way.sublist(i, i + 4);
+      for (var k = 0; k < _steps + (i == _way.length - 4 ? 1 : 0); k++) {
+        final t = k / _steps, u = 1 - t;
+        final speed = (b - a) * (3 * u * u) + (c - b) * (6 * u * t) + (d - c) * (3 * t * t);
+        points.add(a * (u * u * u) + b * (3 * u * u * t) + c * (3 * u * t * t) + d * (t * t * t));
+        sides.add(Offset(-speed.dy, speed.dx) / speed.distance);
+      }
+    }
+    for (var i = 1; i < points.length; i++) {
+      far.add(far.last + (points[i] - points[i - 1]).distance);
+    }
+    return (points: points, sides: sides, far: [for (final f in far) f / far.last]);
+  }();
+
+  /// The way beside the middle one, from one point to another, among those [first] to [last]; null when nothing of it is there.
+  static Path? _part(double aside, double from, double to, int first, int last) {
+    final (:points, :sides, :far) = _line;
+    final start = math.max(from, far[first]), end = math.min(to, far[last]);
+    if (end - start < 1e-4) return null;
+    Offset at(int i) => points[i] + sides[i] * aside;
+    Offset between(double f) {
+      final i = far.indexWhere((x) => x >= f, first), before = math.max(i - 1, first);
+      return i == before ? at(i) : Offset.lerp(at(before), at(i), (f - far[before]) / (far[i] - far[before]))!;
+    }
+
+    final path = Path()..moveTo(between(start).dx, between(start).dy);
+    for (var i = first; i <= last; i++) {
+      if (far[i] > start && far[i] < end) path.lineTo(at(i).dx, at(i).dy);
+    }
+    return path..lineTo(between(end).dx, between(end).dy);
+  }
+
+  static double _ease(double t, double from, double to) => Curves.easeInOutCubic.transform(((t - from) / (to - from)).clamp(0.0, 1.0));
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _LogoPainter.drawTile(canvas, size);
+    // The letter to come.
+    canvas.saveLayer(null, Paint()..color = const Color(0x2EFFFFFF));
+    _LogoPainter.drawStrands(canvas);
+    canvas.restore();
+    final t = time.value;
+    (double, double) reach(int strand) {
+      final late = strand * .035;
+      final (tail, head) = turning ? (_ease(t, .56 + late, .93 + late), _ease(t, late, .44 + late)) : (0.0, t);
+      return (_in + (_out - _in) * tail - (tail == 0 ? _in : 0), _in + (_out - _in) * head + (head == 1 ? 1 - _out : 0));
+    }
+
+    final last = _line.points.length - 1;
+    for (final (first, end) in [(0, _over), (_over, last)]) {
+      final parts = [
+        for (final (i, (color, _)) in Logo.strands.indexed)
+          if (reach(i) case (final from, final to)) (Color(color), _part((i - 1) * _apart, from, to, first, end)),
+      ];
+      void draw(double width, StrokeCap cap, {Color? as}) {
+        for (final (color, path) in parts) {
+          if (path != null) canvas.drawPath(path, _stroke(as ?? color, width, cap));
+        }
+      }
+
+      // What is laid now passes over what was laid before.
+      if (first > 0) draw(_wide + 2 * _under, StrokeCap.butt, as: _LogoPainter.night);
+      draw(_wide, StrokeCap.round);
+    }
+  }
+
+  static Paint _stroke(Color color, double width, StrokeCap cap) => Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width
+    ..strokeJoin = StrokeJoin.round
+    ..strokeCap = cap;
+
+  @override
+  bool shouldRepaint(LaidLogo old) => old.time != time || old.turning != turning;
+}
+
+/// What fills a place until its content comes. Nothing for the first moment, so that a short wait does not blink.
+class Waiting extends StatelessWidget {
+  const Waiting({super.key, this.text, this.size = 64});
+
+  final String? text;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 450),
+      curve: const Interval(.45, 1),
+      builder: (_, shown, child) => Opacity(opacity: shown, child: child),
+      child: Semantics(
+        label: text == null ? 'Chargement' : null,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LivingLogo(size: size),
+              if (text != null) ...[const SizedBox(height: 18), Text(text!, textAlign: TextAlign.center)],
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }

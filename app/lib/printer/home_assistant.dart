@@ -10,6 +10,11 @@ import 'mjpeg.dart';
 
 typedef _Json = Map<String, dynamic>;
 
+/// The session was ended, or the key is wrong or was taken away.
+class AccessRefused extends PrinterException {
+  const AccessRefused() : super('Home Assistant ne reconnaît plus l’app. Reconnectez-vous depuis « Mes imprimantes ».');
+}
+
 /// How the app proves who it is. It keeps the [refresh] token given by a sign-in, never the password; or a long-lived
 /// token that the user made in Home Assistant.
 class HomeAssistantAccess {
@@ -140,8 +145,8 @@ class HomeAssistant {
         if (step['type'] != 'form' || flow is! String) {
           throw PrinterException(
             step['status'] == 404
-                ? 'Ce Home Assistant n’accepte pas de mot de passe. Utilisez un jeton.'
-                : 'Home Assistant a refusé la connexion. Utilisez un jeton si votre compte ne peut se connecter que chez vous.',
+                ? 'Ce Home Assistant n’accepte pas de mot de passe. Utilisez une clé.'
+                : 'Home Assistant a refusé la connexion. Utilisez une clé si votre compte ne peut se connecter que chez vous.',
           );
         }
         final errors = step['errors'];
@@ -156,7 +161,7 @@ class HomeAssistant {
           if (code == null) throw const PrinterException('Connexion annulée.');
           answer = {'code': code.replaceAll(' ', '')};
         } else {
-          throw const PrinterException('Home Assistant demande une étape inconnue. Utilisez un jeton.');
+          throw const PrinterException('Home Assistant demande une étape inconnue. Utilisez une clé.');
         }
         step = await _post(http, Uri.parse('$url/auth/login_flow/$flow'), {'client_id': id, ...answer}, timeout);
       }
@@ -198,7 +203,7 @@ class HomeAssistant {
       if (token is! String) {
         final status = reply['status'] as int;
         if (status >= 500) throw const PrinterException(_unreachable);
-        throw const PrinterException(_refused);
+        throw const AccessRefused();
       }
       final seconds = reply['expires_in'];
       _expires = DateTime.now().add(Duration(seconds: (seconds is int ? seconds : 600) - 60));
@@ -211,8 +216,6 @@ class HomeAssistant {
       http.close(force: true);
     }
   }
-
-  static const _refused = 'Home Assistant ne reconnaît plus l’app. Reconnectez-vous depuis « Mes imprimantes ».';
 
   /// Ends the session on the server, when the user forgets the printer.
   Future<void> signOut() async {
@@ -285,7 +288,7 @@ class HomeAssistant {
         if (!ready.isCompleted) ready.complete();
       case 'auth_invalid':
         _token = null;
-        if (!ready.isCompleted) ready.completeError(const PrinterException(_refused));
+        if (!ready.isCompleted) ready.completeError(const AccessRefused());
       case 'result':
         final waiting = _waiting.remove(message['id']);
         if (message['success'] == true) {
@@ -374,7 +377,7 @@ class HomeAssistant {
       final response = await request.close().timeout(timeout * 10);
       final body = await utf8.decodeStream(response).timeout(timeout);
       if (response.statusCode == HttpStatus.requestEntityTooLarge) throw tooBig;
-      if (response.statusCode == HttpStatus.unauthorized) throw const PrinterException(_refused);
+      if (response.statusCode == HttpStatus.unauthorized) throw const AccessRefused();
       final id = response.statusCode == 200 ? (jsonDecode(body) as Map)['file_id'] : null;
       if (id is! String) throw PrinterException('Home Assistant a refusé le fichier (HTTP ${response.statusCode}).');
       return id;
@@ -399,7 +402,7 @@ class HomeAssistant {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       // The camera of the printer is started first.
       final response = await request.close().timeout(timeout * 2);
-      if (response.statusCode == HttpStatus.unauthorized) throw const PrinterException(_refused);
+      if (response.statusCode == HttpStatus.unauthorized) throw const AccessRefused();
       if (response.statusCode != 200) throw silent;
       yield* jpegsOf(response.timeout(timeout * 2));
     } on TimeoutException {

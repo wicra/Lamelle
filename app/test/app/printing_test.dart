@@ -521,8 +521,31 @@ void main() {
     addTearDown(home.close);
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
-    await studio.savePrinters([SavedPrinter(kind: PrinterKind.homeAssistant, name: 'Atelier', host: home.url, code: 'refresh', serial: 'entry1')]);
+    // With a key of Home Assistant.
+    await phone.tap(Icons.more_vert);
+    await phone.tap('Mes imprimantes');
+    await phone.tap('Ajouter');
+    await phone.tap('Par Home Assistant');
+    await phone.tap('Une clé');
+    await phone.tap('Créer une clé');
+    expect(find.text('Indiquez d’abord l’adresse de Home Assistant.'), findsOne);
+    await phone.type('Adresse de Home Assistant', home.url);
+    await tester.tap(find.text('Créer une clé'));
+    await phone.until(() => phone.device.browsed.isNotEmpty);
+    expect('${phone.device.browsed.single}', '${home.url}/profile/security');
+    await phone.type('Clé de Home Assistant', 'coupée');
+    await phone.type('Nom', 'Atelier');
+    await phone.show(find.text('Se connecter'));
+    await tester.tap(find.text('Se connecter'));
+    await phone.until(() => find.textContaining('refuse cette clé').evaluate().isNotEmpty);
+    await phone.shoot('81-key');
+    await phone.type('Clé de Home Assistant', 'Bearer lo\nng');
+    await phone.show(find.text('Se connecter'));
+    await tester.tap(find.text('Se connecter'));
+    await phone.until(() => studio.savedPrinters.isNotEmpty);
+    expect((studio.savedPrinters.single.code, studio.savedPrinters.single.longLived), ('long', true));
     await phone.wait();
+    await phone.back();
     // Two plates that would have the same name on the printer.
     await phone.add('Cube');
     await studio.plates.duplicate(0);

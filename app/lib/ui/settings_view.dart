@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../engine/models.dart';
 import '../state/settings.dart';
 import '../state/studio.dart';
+import 'logo.dart';
 import 'quick_settings.dart';
 import 'widgets.dart';
 
@@ -77,9 +78,7 @@ class _SettingsViewState extends State<SettingsView> {
     listenable: Listenable.merge([model, studio]),
     builder: (context, _) {
       if (model.config == null) {
-        return const Center(
-          child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()),
-        );
+        return const Waiting();
       }
       final everywhere = _search.isNotEmpty || _onlyModified;
       final pages = [

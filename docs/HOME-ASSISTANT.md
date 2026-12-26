@@ -11,8 +11,13 @@ Lamelle peut parler à l'imprimante de deux façons :
 2. L'intégration **Elegoo Printer** (`elegoo_printer`, à installer avec HACS), qui connaît déjà votre imprimante.
 3. Dans Lamelle : toucher le nom de l'imprimante, « Ajouter une imprimante », « Par Home Assistant », puis l'adresse.
 
-On s'identifie avec son compte Home Assistant, validation en deux étapes comprise, ou avec un jeton de longue durée. L'app liste
-alors les imprimantes que Home Assistant connaît.
+Deux façons de se connecter, au choix :
+
+- **« Mon compte »** : l'identifiant et le mot de passe de Home Assistant, validation en deux étapes comprise ;
+- **« Une clé »** : ce que Home Assistant appelle un jeton d'accès de longue durée. « Créer une clé » ouvre la page où la faire : tout en
+  bas, « Créer un jeton ». Copiez-la, puis touchez « Coller ». Pour la retirer un jour, supprimez-la sur cette même page.
+
+L'app liste alors les imprimantes que Home Assistant connaît.
 
 ## Ce que l'app peut faire
 
@@ -46,5 +51,6 @@ alors les imprimantes que Home Assistant connaît.
 | « Home Assistant ne répond pas à cette adresse. » | Ouvrir la même adresse dans le navigateur du téléphone, Wi-Fi coupé. |
 | « La connexion à ce serveur n'est pas sûre… » | Le certificat du serveur a expiré, ou l'adresse n'est pas en `https`. |
 | « Aucune imprimante Elegoo dans ce Home Assistant… » | Installer l'intégration Elegoo Printer, puis y ajouter l'imprimante. |
+| « Home Assistant refuse cette clé. » | La copier en entier. Home Assistant ne la montre qu'une fois : en cas de doute, en créer une autre. |
 | « Home Assistant a bloqué cet appareil après trop d'essais. » | Retirer l'adresse du fichier `ip_bans.yaml` de Home Assistant, puis le relancer. |
 | L'envoi d'un très gros fichier échoue | Un intermédiaire (Cloudflare, proxy) limite souvent la taille à 100 Mo. Envoyer ce fichier depuis la maison. |

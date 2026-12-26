@@ -44,6 +44,7 @@ build occt -DBUILD_LIBRARY_TYPE=Static -DINSTALL_DIR_LAYOUT=Unix -DBUILD_ADDITIO
   -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF -DBUILD_MODULE_Draw=OFF -DBUILD_MODULE_FoundationClasses=OFF \
   -DBUILD_MODULE_ModelingAlgorithms=OFF -DBUILD_MODULE_ModelingData=OFF -DBUILD_MODULE_Visualization=OFF -DBUILD_DOC_Overview=OFF \
   -DUSE_TK=OFF -DUSE_TBB=OFF -DUSE_FREETYPE=OFF -DUSE_XLIB=OFF -DUSE_OPENGL=OFF -DUSE_GLES2=OFF -DUSE_FFMPEG=OFF -DUSE_VTK=OFF
+build draco -DDRACO_TESTS=OFF -DDRACO_JS_GLUE=OFF
 # CGAL is header-only; GMP/MPFR are not needed because Boost.Multiprecision takes over.
 if [ ! -f "$PFX/.done-cgal" ]; then cp -r "$SRC/cgal/include/CGAL" "$PFX/include/"; touch "$PFX/.done-cgal"; fi
 echo "deps ready in $PFX"

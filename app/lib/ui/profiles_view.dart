@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../engine/models.dart';
 import '../state/studio.dart';
 import 'export.dart';
+import 'logo.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -315,7 +316,7 @@ class _ProfilesPageState extends State<ProfilesPage> {
       ),
       body: SafeArea(
         child: profiles == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const Waiting()
             : ListView(
                 padding: const EdgeInsets.only(bottom: 24),
                 children: [

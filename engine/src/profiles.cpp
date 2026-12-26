@@ -273,7 +273,7 @@ void Engine::rename_profile(const std::string &type, const std::string &from, co
 // A project of a slicer is an archive too, which web browsers sometimes rename to .zip.
 json archive_files(const std::string &path)
 {
-    static const std::set<std::string> models = {".stl", ".3mf", ".obj", ".amf", ".svg", ".step", ".stp"};
+    static const std::set<std::string> models = {".stl", ".oltp", ".3mf", ".obj", ".amf", ".svg", ".step", ".stp", ".drc"};
     Archive archive(path);
     if (!archive) throw UserError(tr("Error in zip archive"));
     json found   = json::array();

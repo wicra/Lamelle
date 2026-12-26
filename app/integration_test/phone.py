@@ -1,5 +1,6 @@
 """Touches the app installed on the connected emulator as people do, and finds what to touch as a screen reader would."""
 
+import os
 import re
 import subprocess
 import time
@@ -86,3 +87,13 @@ def process():
 
 def start():
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+
+
+def opening(folder):
+    """Opens the app as the home screen does, with the logo that Android draws meanwhile, and takes pictures of it in this folder."""
+    adb("shell", "mkdir", "-p", "/sdcard/opening")
+    pictures = subprocess.Popen(["adb", "shell", "for i in 0 1 2 3 4 5 6 7 8 9; do screencap -p /sdcard/opening/$i.png; done"])
+    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--splashscreen-show-icon")
+    pictures.wait(timeout=60)
+    os.makedirs(folder, exist_ok=True)
+    adb("pull", "/sdcard/opening/.", folder)

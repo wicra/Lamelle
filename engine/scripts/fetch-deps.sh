@@ -25,3 +25,4 @@ get zlib    https://github.com/madler/zlib/archive/refs/tags/v1.2.13.zip c285695
 get png     https://github.com/glennrp/libpng/archive/refs/tags/v1.6.35.zip 3d22d46c566b1761a0e15ea397589b3a5f36ac09b7c785382e6470156c04247f
 get jpeg    https://github.com/libjpeg-turbo/libjpeg-turbo/archive/refs/tags/3.0.1.zip d6d99e693366bc03897677650e8b2dfa76b5d6c54e2c9e70c03f0af821b0a52f
 get occt    https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V7_6_0.zip 28334f0e98f1b1629799783e9b4d21e05349d89e695809d7e6dfa45ea43e1dbc
+get draco   https://github.com/google/draco/archive/refs/tags/1.5.7.zip 27b72ba2d5ff3d0a9814ad40d4cb88f8dc89a35491c0866d952473f8f9416b77

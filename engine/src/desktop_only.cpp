@@ -1,4 +1,4 @@
-// Replacements for the few libslic3r units that drag in OpenCASCADE, OpenVDB, OpenCV or Draco.
+// Replacements for the few libslic3r units that drag in OpenCASCADE, OpenVDB or OpenCV.
 // SVG import is re-implemented on top of libslic3r's own emboss code; the rest reports
 // "not supported" so callers get a clear error instead of a silent wrong result.
 #include "libslic3r/libslic3r.h"
@@ -9,7 +9,6 @@
 #include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/SLA/Hollowing.hpp"
 #include "libslic3r/Format/svg.hpp"
-#include "libslic3r/Format/DRC.hpp"
 #include "libslic3r/Format/STEP.hpp"
 
 namespace Slic3r {
@@ -46,14 +45,6 @@ bool load_svg(const char *path, Model *model, std::string &message)
     if (object == nullptr) { message = "The SVG file could not be turned into a solid."; return false; }
     return true;
 }
-
-// ---- Draco -----------------------------------------------------------------------------------
-
-bool load_drc(const char *, TriangleMesh *) { return false; }
-bool load_drc(const char *, Model *, const char *) { return false; }
-bool store_drc(const char *, TriangleMesh *, int, int) { return false; }
-bool store_drc(const char *, ModelObject *, int, int) { return false; }
-bool store_drc(const char *, Model *, int, int) { return false; }
 
 #ifndef ENGINE_WITH_STEP
 // ---- STEP ------------------------------------------------------------------------------------

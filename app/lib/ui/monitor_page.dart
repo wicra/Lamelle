@@ -7,6 +7,7 @@ import '../state/session.dart';
 import '../state/spools.dart';
 import 'camera_view.dart';
 import 'control_panel.dart';
+import 'logo.dart';
 import 'print_sheet.dart';
 import 'printer_files.dart';
 import 'printer_widgets.dart';
@@ -243,7 +244,7 @@ class _Gauge extends StatelessWidget {
             child: switch (s.state) {
               PrinterState.idle => Icon(Icons.check_circle_outline, size: 64, color: context.colors.tertiary),
               PrinterState.error => Icon(Icons.error_outline, size: 64, color: context.colors.error),
-              _ => const Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator()),
+              _ => const LivingLogo(size: 64),
             },
           ),
           const SizedBox(height: 8),

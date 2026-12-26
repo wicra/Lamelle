@@ -5,6 +5,7 @@ import '../printer/link.dart';
 import '../state/printers.dart';
 import '../state/session.dart';
 import '../state/spools.dart';
+import 'logo.dart';
 import 'widgets.dart';
 
 String stateName(PrinterState state) => switch (state) {
@@ -118,10 +119,7 @@ class SessionTroubles extends StatelessWidget {
     children: [
       if (session.error != null) Advice(text: session.error!, lines: null),
       for (final problem in session.status?.problems ?? const <String>[]) Advice(text: problem, lines: null),
-      if (session.status == null && session.error == null)
-        const Center(
-          child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()),
-        ),
+      if (session.status == null && session.error == null) const Waiting(),
     ],
   );
 }

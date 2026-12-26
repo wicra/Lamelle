@@ -8,6 +8,7 @@
 #include <boost/filesystem.hpp>
 
 #include "libslic3r/ClipperUtils.hpp"
+#include "libslic3r/Format/DRC.hpp"
 #include "libslic3r/Format/STL.hpp"
 #include "libslic3r/Format/bbs_3mf.hpp"
 #include "libslic3r/GCode/WipeTower.hpp"
@@ -1230,10 +1231,13 @@ void Engine::register_model()
         sync_view();
         return result;
     };
+    // {path, objects}: one shape for all of them, in STL or, much smaller, in DRC
     m_methods["export.stl"] = [this](const json &a) {
         TriangleMesh mesh;
         for (ModelObject *object : objects_of(a)) mesh.merge(object->mesh());
-        if (mesh.empty() || !store_stl(a.at("path").get<std::string>().c_str(), &mesh, true)) throw UserError(tr("Export failed."));
+        const std::string path = a.at("path");
+        const bool        drc  = boost::iends_with(path, ".drc");
+        if (mesh.empty() || !(drc ? store_drc(path.c_str(), &mesh, DRC_BITS_DEFAULT) : store_stl(path.c_str(), &mesh, true))) throw UserError(tr("Export failed."));
         return json(true);
     };
 }

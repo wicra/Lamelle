@@ -8,6 +8,7 @@ import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../state/printers.dart';
 import '../state/studio.dart';
+import 'logo.dart';
 import 'send_all.dart';
 import 'widgets.dart';
 
@@ -459,6 +460,8 @@ class SlicingProgress extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
       child: Row(
         children: [
+          LivingLogo(size: 52, value: studio.progress),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,

@@ -1,0 +1,151 @@
+<!-- The logo that draws itself while Android opens the app: the strands of ic_logo.xml, laid from the left. Those above leave some room around them. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path
+                android:name="first0"
+                android:pathData="M-2.3,77.96 C15.88,76.92 34.97,71.73 48.77,59.31 C53.44,55.1 57.37,50.1 60.25,44.51 C60.76,43.51 61.32,42.5 61.67,41.44 C62.89,37.71 59.41,34.22 55.68,35.23"
+                android:strokeAlpha="0"
+                android:strokeColor="#BC4507"
+                android:strokeLineCap="round"
+                android:strokeWidth="4.3"
+                android:trimPathEnd="0" />
+            <path
+                android:name="first1"
+                android:pathData="M-2,83.65 C19.26,82.44 41.7,75.71 56.53,59.65 C60.25,55.63 63.38,51.09 65.79,46.17 C66.53,44.66 67.25,43.16 67.5,41.47 C68.63,33.85 61.51,27.74 54.14,29.74"
+                android:strokeAlpha="0"
+                android:strokeColor="#F6741F"
+                android:strokeLineCap="round"
+                android:strokeWidth="4.3"
+                android:trimPathEnd="0" />
+            <path
+                android:name="first2"
+                android:pathData="M-1.7,89.34 C3.2,89.06 8.08,88.54 12.91,87.68 C32.16,84.26 51.17,75.67 63.62,60.14 C66.46,56.6 68.91,52.76 70.91,48.68 C71.53,47.41 72.15,46.13 72.57,44.77 C72.95,43.57 73.18,42.33 73.27,41.08 C73.46,38.42 72.97,35.73 71.88,33.3 C68.55,25.86 60.42,22.13 52.6,24.25"
+                android:strokeAlpha="0"
+                android:strokeColor="#FFCB8E"
+                android:strokeLineCap="round"
+                android:strokeWidth="4.3"
+                android:trimPathEnd="0" />
+            <path
+                android:name="room0"
+                android:pathData="M55.68,35.23 C54.17,35.67 52.93,36.8 52.39,38.28 C52.14,38.99 52.02,39.76 51.84,40.5 C51.54,41.82 51.24,43.14 50.93,44.45 C49.94,48.74 48.95,53.03 47.96,57.32 C47.56,59.08 47.15,60.84 46.74,62.59 C46.48,63.76 46.06,65.09 45.98,66.27 C45.81,68.89 47.38,71.41 49.79,72.45 C51.57,73.22 53.24,72.88 55.12,72.69 C56.46,72.54 57.8,72.4 59.14,72.26 C62.07,71.96 64.99,71.65 67.91,71.34 C82.41,69.82 96.91,68.29 111.4,66.77"
+                android:strokeAlpha="0"
+                android:strokeColor="@color/background"
+                android:strokeLineCap="butt"
+                android:strokeWidth="7.7"
+                android:trimPathEnd="0" />
+            <path
+                android:name="room1"
+                android:pathData="M54.14,29.74 C50.9,30.68 48.24,33.08 47.07,36.25 C46.63,37.42 46.42,38.66 46.14,39.87 C45.77,41.47 45.4,43.06 45.03,44.66 C44.07,48.83 43.11,53.01 42.14,57.19 C41.77,58.78 41.41,60.38 41.04,61.97 C40.75,63.22 40.4,64.46 40.3,65.74 C39.93,70.5 42.54,75.13 46.77,77.32 C48.61,78.28 50.69,78.73 52.76,78.64 C53.51,78.61 54.25,78.51 54.99,78.43 C56.09,78.32 57.18,78.2 58.28,78.08 C61.08,77.79 63.88,77.5 66.68,77.2 C81.79,75.61 96.89,74.03 112,72.44"
+                android:strokeAlpha="0"
+                android:strokeColor="@color/background"
+                android:strokeLineCap="butt"
+                android:strokeWidth="7.7"
+                android:trimPathEnd="0" />
+            <path
+                android:name="room2"
+                android:pathData="M52.6,24.25 C47.53,25.72 43.39,29.53 41.63,34.53 C41.24,35.64 41,36.79 40.74,37.93 C40.39,39.42 40.05,40.9 39.71,42.38 C38.74,46.56 37.78,50.74 36.82,54.92 C36.41,56.68 36,58.44 35.6,60.19 C34.73,63.95 34.12,66.5 34.97,70.41 C36,75.17 39.05,79.38 43.24,81.88 C46.11,83.59 49.45,84.45 52.79,84.34 C54.45,84.29 56.12,84.04 57.78,83.87 C60.58,83.57 63.38,83.28 66.18,82.99 C81.65,81.36 97.12,79.73 112.6,78.11"
+                android:strokeAlpha="0"
+                android:strokeColor="@color/background"
+                android:strokeLineCap="butt"
+                android:strokeWidth="7.7"
+                android:trimPathEnd="0" />
+            <path
+                android:name="then0"
+                android:pathData="M55.68,35.23 C54.17,35.67 52.93,36.8 52.39,38.28 C52.14,38.99 52.02,39.76 51.84,40.5 C51.54,41.82 51.24,43.14 50.93,44.45 C49.94,48.74 48.95,53.03 47.96,57.32 C47.56,59.08 47.15,60.84 46.74,62.59 C46.48,63.76 46.06,65.09 45.98,66.27 C45.81,68.89 47.38,71.41 49.79,72.45 C51.57,73.22 53.24,72.88 55.12,72.69 C56.46,72.54 57.8,72.4 59.14,72.26 C62.07,71.96 64.99,71.65 67.91,71.34 C82.41,69.82 96.91,68.29 111.4,66.77"
+                android:strokeAlpha="0"
+                android:strokeColor="#BC4507"
+                android:strokeLineCap="round"
+                android:strokeWidth="4.3"
+                android:trimPathEnd="0" />
+            <path
+                android:name="then1"
+                android:pathData="M54.14,29.74 C50.9,30.68 48.24,33.08 47.07,36.25 C46.63,37.42 46.42,38.66 46.14,39.87 C45.77,41.47 45.4,43.06 45.03,44.66 C44.07,48.83 43.11,53.01 42.14,57.19 C41.77,58.78 41.41,60.38 41.04,61.97 C40.75,63.22 40.4,64.46 40.3,65.74 C39.93,70.5 42.54,75.13 46.77,77.32 C48.61,78.28 50.69,78.73 52.76,78.64 C53.51,78.61 54.25,78.51 54.99,78.43 C56.09,78.32 57.18,78.2 58.28,78.08 C61.08,77.79 63.88,77.5 66.68,77.2 C81.79,75.61 96.89,74.03 112,72.44"
+                android:strokeAlpha="0"
+                android:strokeColor="#F6741F"
+                android:strokeLineCap="round"
+                android:strokeWidth="4.3"
+                android:trimPathEnd="0" />
+            <path
+                android:name="then2"
+                android:pathData="M52.6,24.25 C47.53,25.72 43.39,29.53 41.63,34.53 C41.24,35.64 41,36.79 40.74,37.93 C40.39,39.42 40.05,40.9 39.71,42.38 C38.74,46.56 37.78,50.74 36.82,54.92 C36.41,56.68 36,58.44 35.6,60.19 C34.73,63.95 34.12,66.5 34.97,70.41 C36,75.17 39.05,79.38 43.24,81.88 C46.11,83.59 49.45,84.45 52.79,84.34 C54.45,84.29 56.12,84.04 57.78,83.87 C60.58,83.57 63.38,83.28 66.18,82.99 C81.65,81.36 97.12,79.73 112.6,78.11"
+                android:strokeAlpha="0"
+                android:strokeColor="#FFCB8E"
+                android:strokeLineCap="round"
+                android:strokeWidth="4.3"
+                android:trimPathEnd="0" />
+        </vector>
+    </aapt:attr>
+    <target android:name="first0">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:duration="1" android:propertyName="strokeAlpha" android:startOffset="0" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="330" android:interpolator="@android:interpolator/accelerate_quad" android:propertyName="trimPathEnd" android:startOffset="0" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="first1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:duration="1" android:propertyName="strokeAlpha" android:startOffset="45" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="330" android:interpolator="@android:interpolator/accelerate_quad" android:propertyName="trimPathEnd" android:startOffset="45" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="first2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:duration="1" android:propertyName="strokeAlpha" android:startOffset="90" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="330" android:interpolator="@android:interpolator/accelerate_quad" android:propertyName="trimPathEnd" android:startOffset="90" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="room0">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:duration="1" android:propertyName="strokeAlpha" android:startOffset="330" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="420" android:interpolator="@android:interpolator/decelerate_quad" android:propertyName="trimPathEnd" android:startOffset="330" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="room1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:duration="1" android:propertyName="strokeAlpha" android:startOffset="375" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="420" android:interpolator="@android:interpolator/decelerate_quad" android:propertyName="trimPathEnd" android:startOffset="375" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="room2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:duration="1" android:propertyName="strokeAlpha" android:startOffset="420" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="420" android:interpolator="@android:interpolator/decelerate_quad" android:propertyName="trimPathEnd" android:startOffset="420" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="then0">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:duration="1" android:propertyName="strokeAlpha" android:startOffset="330" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="420" android:interpolator="@android:interpolator/decelerate_quad" android:propertyName="trimPathEnd" android:startOffset="330" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="then1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:duration="1" android:propertyName="strokeAlpha" android:startOffset="375" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="420" android:interpolator="@android:interpolator/decelerate_quad" android:propertyName="trimPathEnd" android:startOffset="375" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="then2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:duration="1" android:propertyName="strokeAlpha" android:startOffset="420" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+                <objectAnimator android:duration="420" android:interpolator="@android:interpolator/decelerate_quad" android:propertyName="trimPathEnd" android:startOffset="420" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

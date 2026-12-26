@@ -17,10 +17,11 @@ import 'add_sheet.dart';
 import 'advisor_sheet.dart';
 import 'calibration_view.dart';
 import 'export.dart';
-import 'file_choice.dart';
 import 'filaments_view.dart';
+import 'file_choice.dart';
 import 'gcode_bar.dart';
 import 'handle_label.dart';
+import 'logo.dart';
 import 'look_sheet.dart';
 import 'monitor_page.dart';
 import 'object_tools.dart';
@@ -354,7 +355,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
               ),
             ),
           ),
-          if (studio.busy && !studio.slicing) const Positioned(top: 0, left: 0, right: 0, child: SafeArea(child: _SlowProgress())),
+          if (studio.busy && !studio.slicing)
+            const Positioned.fill(
+              child: IgnorePointer(child: SafeArea(child: _SlowProgress())),
+            ),
         ],
       ),
     );
@@ -693,8 +697,15 @@ class _SlowProgress extends StatefulWidget {
 }
 
 class _SlowProgressState extends State<_SlowProgress> {
-  bool _visible = false;
-  late final Timer _timer = Timer(const Duration(milliseconds: 250), () => setState(() => _visible = true));
+  /// Milliseconds after which the line shows, then the logo.
+  static const _line = 250, _logo = 1200;
+  int _waited = 0;
+  late Timer _timer = _after(_line, () => _timer = _after(_logo - _line));
+
+  Timer _after(int wait, [void Function()? then]) => Timer(Duration(milliseconds: wait), () {
+    setState(() => _waited += wait);
+    then?.call();
+  });
 
   @override
   void initState() {
@@ -709,5 +720,10 @@ class _SlowProgressState extends State<_SlowProgress> {
   }
 
   @override
-  Widget build(BuildContext context) => _visible ? const LinearProgressIndicator(minHeight: 3) : const SizedBox.shrink();
+  Widget build(BuildContext context) => Stack(
+    children: [
+      if (_waited >= _line) const Positioned(top: 0, left: 0, right: 0, child: LinearProgressIndicator(minHeight: 3)),
+      if (_waited >= _logo) const Waiting(),
+    ],
+  );
 }

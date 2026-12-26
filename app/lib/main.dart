@@ -117,11 +117,19 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
         home: Scaffold(
           body: Center(
             child: Padding(
-              padding: const EdgeInsets.all(32),
+              padding: const EdgeInsets.symmetric(horizontal: 32),
               child: _error == null
                   ? const Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: [Logo(size: 88), SizedBox(height: 28), CircularProgressIndicator(), SizedBox(height: 20), Text('Préparation du moteur…')],
+                      children: [
+                        // As much above as below: the logo is in the middle, where Android has drawn it.
+                        SizedBox(height: 48),
+                        LivingLogo.opening(),
+                        SizedBox(
+                          height: 48,
+                          child: Align(alignment: Alignment.bottomCenter, child: Text('Préparation du moteur…')),
+                        ),
+                      ],
                     )
                   : SelectableText('Le moteur n’a pas pu démarrer.\n\n$_error', textAlign: TextAlign.center),
             ),

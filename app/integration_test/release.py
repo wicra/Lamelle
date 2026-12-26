@@ -6,13 +6,13 @@ The other test runs a debug build with the test inside. This one only touches th
 import sys
 import time
 
-from phone import APP, adb, process, start, tap, wait
+from phone import APP, adb, opening, process, start, tap, wait
 
 
 def main():
     adb("uninstall", APP)
     print(adb("install", sys.argv[1], seconds=180).strip())
-    start()
+    opening("build/emulator/opening")
     wait("Quelle est votre imprimante", seconds=120)
     tap("Centauri 2", then="0,4 mm", exact=True)
     tap("0,4 mm", then="Plus tard")

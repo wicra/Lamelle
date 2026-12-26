@@ -177,12 +177,12 @@ class FakeHomeAssistant {
     }
 
     if (path == '/api/camera_proxy_stream/${entity('camera.chamber_camera')}') {
-      if (request.headers.value('authorization') != 'Bearer access') return reply({}, 401);
+      if (!{'Bearer access', 'Bearer long'}.contains(request.headers.value('authorization'))) return reply({}, 401);
       return showPictures(request.response);
     }
     if (path == '/api/websocket') return _talk(await WebSocketTransformer.upgrade(request));
     if (path == '/api/file_upload') {
-      if (request.headers.value('authorization') != 'Bearer access') return reply({}, 401);
+      if (!{'Bearer access', 'Bearer long'}.contains(request.headers.value('authorization'))) return reply({}, 401);
       final body = latin1.decode(await request.expand((b) => b).toList());
       final end = body.indexOf('\r\n\r\n') + 4;
       final id = 'file${files.length}';

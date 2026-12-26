@@ -70,7 +70,7 @@ class _PrinterChoiceState extends State<PrinterChoice> {
     final models = [...studio.printers]..sort((a, b) => _rank(a) != _rank(b) ? _rank(a) - _rank(b) : a.name.compareTo(b.name));
     // The profiles the user made come first.
     final own = studio.firstRun ? const <OwnPrinter>[] : studio.presets.ownPrinters;
-    if (_choosing) return const Center(child: CircularProgressIndicator());
+    if (_choosing) return const Waiting();
     return GridView.builder(
       padding: const EdgeInsets.all(16),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 210, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 172),

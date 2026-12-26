@@ -107,5 +107,10 @@ if python3 -m pip install --quiet --break-system-packages pillow 2>/dev/null || 
   echo "::group::Pictures"
   python3 integration_test/sheet.py "$out" | base64 -w 200
   echo "::endgroup::"
+  if [ -d "$out/opening" ]; then
+    echo "::group::Opening"
+    python3 integration_test/sheet.py "$out/opening" | base64 -w 200
+    echo "::endgroup::"
+  fi
 fi
 exit $status

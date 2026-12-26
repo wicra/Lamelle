@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../printer/link.dart';
+import 'logo.dart';
 
 /// The camera of the printer, as long as it is on the screen.
 class CameraView extends StatefulWidget {
@@ -77,7 +78,7 @@ class _CameraViewState extends State<CameraView> {
                 ),
               )
             : _picture == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const Waiting()
             : InteractiveViewer(
                 maxScale: 5,
                 child: Image.memory(

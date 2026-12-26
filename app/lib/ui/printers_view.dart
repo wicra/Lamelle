@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../printer/centauri2.dart';
@@ -136,11 +137,13 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
   /// Opens a session, then lets the user choose among the printers that Home Assistant knows.
   Future<void> _signIn() async {
     final old = _old?.kind == PrinterKind.homeAssistant ? _old : null;
-    final name = _name.text.trim(), user = _user.text.trim(), token = _code.text.trim();
+    final name = _name.text.trim(), user = _user.text.trim();
+    // Copied with what is around it in an example, or cut in several lines.
+    final token = _code.text.trim().replaceFirst(RegExp('^Bearer ', caseSensitive: false), '').replaceAll(RegExp(r'\s'), '');
     final nothing = _byToken ? token.isEmpty : user.isEmpty && _password.text.isEmpty;
     // Only another name.
     if (old != null && nothing && _host.text.trim() == old.host) return _keep(old.renamed(name.isEmpty ? old.name : name));
-    if (nothing) return setState(() => _error = _byToken ? 'Collez votre jeton.' : 'Indiquez votre identifiant et votre mot de passe.');
+    if (nothing) return setState(() => _error = _byToken ? 'Collez votre clé.' : 'Indiquez votre identifiant et votre mot de passe.');
     setState(() {
       _testing = true;
       _error = null;
@@ -186,7 +189,8 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
     } on PrinterException catch (e) {
       // A session that no printer uses is not left open.
       unawaited(server?.signOut());
-      if (mounted) setState(() => _error = e.message);
+      final wrong = e is AccessRefused && _byToken;
+      if (mounted) setState(() => _error = wrong ? 'Home Assistant refuse cette clé. Copiez-la en entier, ou créez-en une autre.' : e.message);
     } finally {
       unawaited(server?.close());
       if (mounted) setState(() => _testing = false);
@@ -315,17 +319,62 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
     ),
   );
 
+  Future<void> _paste() async {
+    final copied = await Clipboard.getData(Clipboard.kTextPlain);
+    if (mounted && (copied?.text?.trim().isNotEmpty ?? false)) setState(() => _code.text = copied!.text!.trim());
+  }
+
+  /// Where Home Assistant makes keys.
+  Future<void> _makeKey() async {
+    if (_host.text.trim().isEmpty) return setState(() => _error = 'Indiquez d’abord l’adresse de Home Assistant.');
+    setState(() {
+      _testing = true;
+      _error = null;
+    });
+    try {
+      final url = await HomeAssistant.find(_host.text);
+      if (!await _studio.device.browse(url.replace(path: '/profile/security'))) throw const PrinterException('Aucun navigateur sur ce téléphone.');
+    } on PrinterException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
   List<Widget> _account() => [
     if (_old != null) ...[const Text('À remplir seulement pour vous reconnecter.'), const SizedBox(height: 12)],
+    SegmentedButton<bool>(
+      showSelectedIcon: false,
+      segments: const [
+        ButtonSegment(value: false, icon: Icon(Icons.person_outline), label: FitText('Mon compte')),
+        ButtonSegment(value: true, icon: Icon(Icons.key), label: FitText('Une clé')),
+      ],
+      selected: {_byToken},
+      onSelectionChanged: (chosen) => setState(() {
+        _byToken = chosen.single;
+        _error = null;
+      }),
+    ),
+    const SizedBox(height: 14),
     if (_byToken) ...[
       TextField(
         controller: _code,
         autocorrect: false,
+        enableSuggestions: false,
         obscureText: true,
-        decoration: const InputDecoration(labelText: 'Jeton d’accès'),
+        decoration: InputDecoration(
+          labelText: 'Clé de Home Assistant',
+          suffixIcon: IconButton(tooltip: 'Coller', icon: const Icon(Icons.content_paste), onPressed: _paste),
+        ),
       ),
-      const SizedBox(height: 6),
-      const Text('Dans Home Assistant : votre profil, onglet Sécurité, « Jetons d’accès de longue durée ».'),
+      const SizedBox(height: 8),
+      const Text(
+        'Home Assistant l’appelle « jeton d’accès de longue durée ». Elle se crée tout en bas de la page qui s’ouvre : « Créer un jeton », puis copiez-la.',
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(onPressed: _testing ? null : _makeKey, icon: const Icon(Icons.open_in_new, size: 18), label: const Text('Créer une clé')),
+      ),
     ] else
       AutofillGroup(
         child: Column(
@@ -351,13 +400,6 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
           ],
         ),
       ),
-    Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton(
-        onPressed: () => setState(() => _byToken = !_byToken),
-        child: Text(_byToken ? 'Utiliser mon mot de passe' : 'Utiliser un jeton à la place'),
-      ),
-    ),
-    const SizedBox(height: 4),
+    const SizedBox(height: 12),
   ];
 }

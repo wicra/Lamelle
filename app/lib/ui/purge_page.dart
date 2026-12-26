@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import 'logo.dart';
 import 'widgets.dart';
 
 /// How much filament the printer throws away at each change of colour, to clean its nozzle.
@@ -72,7 +73,7 @@ class _PurgePageState extends State<PurgePage> {
       ),
       body: SafeArea(
         child: !ready
-            ? const Center(child: CircularProgressIndicator())
+            ? const Waiting()
             : ListView(
                 padding: const EdgeInsets.only(bottom: 24),
                 children: [
