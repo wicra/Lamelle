@@ -38,6 +38,8 @@ Imprimantes : celles d'Elegoo pour préparer ; Centauri 2, Centauri Carbon 2 et 
 
 L'app annonce ensuite elle-même les nouvelles versions. Elles s'installent par-dessus l'ancienne, sans perdre les projets.
 
+Vous avez la 0.14.0 ou une version d'avant ? Une seule fois, il faut la désinstaller d'abord : [pourquoi, et que garder](CHANGELOG.md).
+
 ## Dans ce dépôt
 
 | Dossier | Contenu |

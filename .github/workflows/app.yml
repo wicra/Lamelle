@@ -71,16 +71,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: 3.50.4, cache: true }
       # Android only updates an app with a file signed by the same key: this one, and no other. It comes from the secret SIGNING_KEY
-      # (a keystore in base64) or, until it exists, from the cache that keep.yml keeps alive. See app/README.md, "Signature".
-      - id: key
-        env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
-        run: |
-          if [ -n "$SIGNING_KEY" ]; then base64 -di <<< "$SIGNING_KEY" > android/app/shared.keystore; echo "given=true" >> "$GITHUB_OUTPUT"; fi
-      - if: steps.key.outputs.given != 'true'
-        uses: actions/cache/restore@v4
-        with: { path: app/android/app/shared.keystore, key: apk-debug-key-v1 }
+      # (a keystore in base64), of which the owner of the project keeps a copy. See app/README.md, "Signature".
+      - env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
+        run: if [ -n "$SIGNING_KEY" ]; then base64 -di <<< "$SIGNING_KEY" > android/app/shared.keystore; fi
       - if: github.repository_id == '1510678191' # not in a copy of the project, which has a key of its own
         run: |
+          [ -f android/app/shared.keystore ] || { echo "::error title=Signing key::The secret SIGNING_KEY is missing. See app/README.md, « Signature »."; exit 1; }
           keytool -list -keystore android/app/shared.keystore -storepass android | grep SHA-256 | tee key.txt
           grep -qF "$(cat android/app/certificate.sha256)" key.txt || {
             echo "::error title=Signing key::This is not the key of the published versions: nobody could update their app. See app/README.md, « Signature »."

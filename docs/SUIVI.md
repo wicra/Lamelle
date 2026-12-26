@@ -38,7 +38,7 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 
 | Risque | Ce qui est fait | Ce qui manque |
 |---|---|---|
-| La clé qui signe l'app se perd : plus aucune mise à jour ne s'installerait par-dessus l'ancienne. | Vérifiée tous les trois jours, et avant chaque version. | Une copie hors de GitHub, gardée par le propriétaire. |
+| La clé qui signe l'app se perd : plus aucune mise à jour ne s'installerait par-dessus l'ancienne. | C'est arrivé avant la 0.15.0, avec une clé rangée dans un stockage temporaire. La nouvelle est dans un secret du dépôt, vérifiée tous les trois jours et avant chaque version ; le propriétaire en garde une copie. | — |
 | Un modèle énorme épuise la mémoire du téléphone. | Mémoire rendue après chaque découpe, projet sauvegardé en continu, rapport proposé après un arrêt. | Essais sur de vrais téléphones, avec peu de mémoire surtout. |
 | Une commande dangereuse à l'imprimante. | Rien ne part vers une imprimante occupée. Les limites de chauffe et de course viennent de son profil. | — |
 | Le G-code s'écarte de celui du PC. | Comparaison automatique à chaque changement du moteur, et sur 978 vraies pièces pour la 0.15.0. | À refaire à chaque nouvelle version d'ElegooSlicer. |

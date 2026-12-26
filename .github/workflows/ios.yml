@@ -56,7 +56,8 @@ jobs:
           bash "$RUNNER_TEMP/try.sh" "$WORK/src" "$WORK/build" "$WORK/prefix" $TOOLCHAIN
           ls -a "$WORK/prefix"
           engine/scripts/build-deps.sh "$WORK/src" "$WORK/build" "$WORK/prefix" $TOOLCHAIN > /dev/null
-      - if: always()
+      # Only when there is something new: past 10 GB, GitHub drops what the other workflows keep.
+      - if: always() && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.CCACHE_DIR }}
