@@ -466,7 +466,7 @@ class _NumberFieldState extends State<NumberField> {
         hintText: widget.unset,
         floatingLabelBehavior: widget.unset == null ? null : FloatingLabelBehavior.always,
         constraints: const BoxConstraints(minHeight: 48),
-        suffixText: widget.unit.isEmpty ? null : widget.unit,
+        suffixText: widget.unit.isEmpty || widget.value == 'nil' ? null : widget.unit,
         suffixStyle: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant),
       ),
     ),

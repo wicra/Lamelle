@@ -75,7 +75,7 @@ class _PurgePageState extends State<PurgePage> {
     final ready = state != null && state.densities.length == filaments.length && filaments.length > 1;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Purge entre couleurs'),
+        title: const FitText('Purge entre couleurs', alignment: Alignment.centerLeft),
         actions: [
           if (ready && state.nozzles.any((n) => n.changed)) TextButton(onPressed: () => _set({'automatic': true}), child: const Text('Automatique')),
         ],
@@ -138,7 +138,7 @@ class _PurgePageState extends State<PurgePage> {
               ),
               SizedBox(
                 width: 60,
-                child: Text('${(value * 100).round()} %', textAlign: TextAlign.right, style: context.texts.titleMedium),
+                child: FitText('${(value * 100).round()} %', alignment: Alignment.centerRight, style: context.texts.titleMedium),
               ),
             ],
           ),
@@ -149,7 +149,7 @@ class _PurgePageState extends State<PurgePage> {
   }
 
   Widget _table(int nozzle, Purge purge, List<FilamentSlot> filaments) {
-    const line = 48.0;
+    const line = 54.0; // what is left inside is enough for a finger
     Widget dot(int i) => FilamentDot(color: filaments[i].color, label: '${i + 1}');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),

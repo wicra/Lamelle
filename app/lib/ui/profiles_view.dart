@@ -300,7 +300,7 @@ class _ProfilesPageState extends State<ProfilesPage> {
     final quiet = TextStyle(color: context.colors.onSurfaceVariant);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Mes profils'),
+        title: const FitText('Mes profils', alignment: Alignment.centerLeft),
         actions: [
           if (profiles?.isNotEmpty ?? false)
             PopupMenuButton<String>(

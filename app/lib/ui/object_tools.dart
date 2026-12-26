@@ -198,10 +198,7 @@ class _CopyPanelState extends State<_CopyPanel> {
       child: Row(
         children: [
           IconButton.filledTonal(onPressed: _copies > 1 ? () => setState(() => _copies--) : null, icon: const Icon(Icons.remove)),
-          SizedBox(
-            width: 44,
-            child: Text('$_copies', textAlign: TextAlign.center, style: context.texts.titleMedium),
-          ),
+          SizedBox(width: 44, child: FitText('$_copies', style: context.texts.titleMedium)),
           IconButton.filledTonal(onPressed: _copies < 50 ? () => setState(() => _copies++) : null, icon: const Icon(Icons.add)),
           const SizedBox(width: 12),
           Expanded(

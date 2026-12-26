@@ -56,10 +56,7 @@ class QuickSettings extends StatelessWidget {
                 onPressed: walls > 1 ? () => _set('wall_loops', '${walls - 1}') : null,
                 icon: const Icon(Icons.remove),
               ),
-              SizedBox(
-                width: 44,
-                child: Text('$walls', textAlign: TextAlign.center, style: context.texts.titleMedium),
-              ),
+              SizedBox(width: 44, child: FitText('$walls', style: context.texts.titleMedium)),
               IconButton.filledTonal(tooltip: 'Une paroi de plus', onPressed: () => _set('wall_loops', '${walls + 1}'), icon: const Icon(Icons.add)),
             ],
           ),
@@ -285,10 +282,9 @@ class ChoiceField extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(
+              child: FitText(
                 current,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                alignment: Alignment.centerLeft,
                 style: TextStyle(fontSize: 14, color: onChanged == null ? Theme.of(context).disabledColor : null),
               ),
             ),

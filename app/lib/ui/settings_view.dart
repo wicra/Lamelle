@@ -192,6 +192,13 @@ class _LineView extends StatelessWidget {
     final modified = keys.where(model.modified).toList();
     final enabled = keys.any((k) => !model.config!.disabled.contains(k));
     final wide = keys.length == 1 && (first.multiline || first.type == 'string');
+    // A switch without a name turns the whole line on: it goes beside the title.
+    bool nameless(String key) => model.definitions[key]!.type == 'bool' && model.definitions[key]!.label.isEmpty;
+    final lead = keys.length > 1 ? keys.where(nameless).firstOrNull : null;
+    final fields = [
+      for (final key in keys)
+        if (key != lead) _editor(context, key, null, label: model.definitions[key]!.label),
+    ];
 
     final label = InkWell(
       onTap: () => _explain(context, title, keys),
@@ -261,21 +268,15 @@ class _LineView extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(child: label),
+                    if (lead != null) _editor(context, lead, null, title: title),
                     reset,
                   ],
                 ),
                 Padding(
                   padding: const EdgeInsets.only(right: 12, bottom: 6),
                   child: MediaQuery.textScalerOf(context).scale(10) > 13
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 10,
-                          children: [for (final key in keys) _editor(context, key, null, label: model.definitions[key]!.label)],
-                        )
-                      : Row(
-                          spacing: 8,
-                          children: [for (final key in keys) Expanded(child: _editor(context, key, null, label: model.definitions[key]!.label))],
-                        ),
+                      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: fields)
+                      : Row(spacing: 8, children: [for (final field in fields) Expanded(child: field)]),
                 ),
               ],
             ),
@@ -285,7 +286,7 @@ class _LineView extends StatelessWidget {
   /// For what the machine or the print decides.
   static const _unset = 'Auto';
 
-  Widget _editor(BuildContext context, String key, double? width, {String? label}) {
+  Widget _editor(BuildContext context, String key, double? width, {String? label, String? title}) {
     final definition = model.definitions[key]!;
     final value = model.text(key);
     final enabled = !model.config!.disabled.contains(key);
@@ -300,7 +301,7 @@ class _LineView extends StatelessWidget {
     }
     if (definition.type == 'bool') {
       final control = Semantics(
-        label: label ?? definition.label,
+        label: title ?? label ?? definition.label,
         child: Switch(value: value == '1', onChanged: enabled ? (on) => set(on) : null),
       );
       return label == null
@@ -332,12 +333,18 @@ class _LineView extends StatelessWidget {
         ),
       );
     }
+    // "mm ou %" hides what is typed: the number tells which of them it is.
+    final either = definition.unit.length > 1 && definition.unit.endsWith('%');
     final number = const ['float', 'int', 'percent'].contains(definition.type);
     return NumberField(
       value: definition.type == 'percent' ? value.replaceFirst('%', '') : value,
       onChanged: set,
       label: label,
-      unit: definition.unit,
+      unit: !either
+          ? definition.unit
+          : value.endsWith('%')
+          ? ''
+          : definition.unit.split(' ').first,
       enabled: enabled,
       width: width,
       free: !number,
