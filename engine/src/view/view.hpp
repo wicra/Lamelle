@@ -102,13 +102,14 @@ public:
     void    resize(int width, int height);
     // Nothing is drawn from the return of pause(true) to pause(false).
     void    pause(bool on);
+    bool    paused();
     // segments: of the layers, at most. 0: all of them.
     bool    read(int width, int height, uint8_t *rgba);
     void    set_read_segments(size_t segments) { m_read_segments = segments; }
     Speed   speed();
     int64_t revision();
-    // Bottom row first, as the desktop application stores it.
-    ThumbnailData thumbnail(int width, int height, const Shot *shot = nullptr);
+    // Bottom row first, as the desktop application stores it. Without wait, none when the view is paused.
+    ThumbnailData thumbnail(int width, int height, const Shot *shot = nullptr, bool wait = true);
     // The scene as it is now, for thumbnails made later.
     Shot capture();
     // Another scene, that only thumbnails will show. What it shares with the one on the screen is not computed again.
@@ -218,8 +219,8 @@ public:
 private:
     using Job = std::function<void(Renderer &)>;
     void run();
-    // Runs on the drawing thread and waits for it.
-    void on_gl(const Job &job);
+    // Runs on the drawing thread and waits for it. Without wait, not at all when the view is paused: then false.
+    bool on_gl(const Job &job, bool wait = true);
     void post(Job job);
     void touch();
     BoundingBoxf3 content_box(bool selection_only);

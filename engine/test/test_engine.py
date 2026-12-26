@@ -1205,6 +1205,18 @@ class View(unittest.TestCase):
         engine.pause(True)
         engine.pause(True)
 
+        # The project is saved without them: the phone may stop the app at any time.
+        engine("shape.add", shape="cube", size=20)
+        path, kept = pathlib.Path(work) / "hidden.3mf", []
+        def keep():
+            engine("project.keep", path=str(path))
+            kept.append(engine("project.kept"))
+        other = threading.Thread(target=keep)
+        other.start()
+        other.join(20)
+        self.assertEqual(kept, [True])
+        self.assertGreater(path.stat().st_size, 1000)
+
     def test_the_preview_brings_what_is_printed_close(self):
         """Not the line that cleans the nozzle at the edge of the plate."""
         reset()

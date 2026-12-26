@@ -20,7 +20,7 @@ jobs:
       # Without its own fdopen(), which old versions of zlib take away on a Mac. The prefix is looked at, and the small programs that come
       # with some libraries are not made into apps.
       TOOLCHAIN: >-
-        -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=${{ matrix.sdk }} -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+        -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCMAKE_OSX_SYSROOT=${{ matrix.sdk }} -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
         -DCMAKE_C_FLAGS=-Dfdopen=fdopen -DCMAKE_MACOSX_BUNDLE=OFF -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH
         -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
     steps:
@@ -45,6 +45,9 @@ jobs:
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
           engine/scripts/fetch-deps.sh "$WORK/src"
+          # libpng takes every Apple for a Macintosh of the last century. Boost sorts its files for an editor, in a way the last CMake refuses.
+          sed -i 's/ || defined(TARGET_OS_MAC)//' "$WORK/src/png/pngpriv.h"
+          sed -i '/^source_group(/d' "$WORK/src/boost/libs/locale/CMakeLists.txt"
           # All of them are tried, to see at once what is missing.
           sed 's/; exit 1; }/; echo "!!!! $name"; return 0; }/g' engine/scripts/build-deps.sh > "$RUNNER_TEMP/try.sh"
           bash "$RUNNER_TEMP/try.sh" "$WORK/src" "$WORK/build" "$WORK/prefix" $TOOLCHAIN

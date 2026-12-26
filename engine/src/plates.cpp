@@ -551,7 +551,10 @@ Engine::Picture &Engine::picture_of(size_t index)
     std::vector<ColorRGBA> colors  = palette();
     if (picture.revision != plate.revision || picture.palette != colors) {
         const View::Shot shot = view.prepare(scene_volumes(model_of(index)), colors);
-        picture               = {plate.revision, colors, view.thumbnail(PLATE_PICTURE, PLATE_PICTURE, &shot), {}};
+        ThumbnailData    now  = view.thumbnail(PLATE_PICTURE, PLATE_PICTURE, &shot, false);
+        // Nobody sees the app, which saves the project now or never: the last picture will do.
+        if (!now.is_valid() && !shot.volumes.empty() && view.paused()) return picture;
+        picture = {plate.revision, colors, std::move(now), {}};
     }
     return picture;
 }

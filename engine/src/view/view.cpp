@@ -146,11 +146,19 @@ void View::pause(bool on)
     if (on) m_rests_now.wait(lock, [this] { return m_resting || m_quit || !m_paused; });
 }
 
-void View::on_gl(const Job &job)
+bool View::paused()
+{
+    std::lock_guard<std::mutex> lock(m_queue_mutex);
+    return m_paused;
+}
+
+bool View::on_gl(const Job &job, bool wait)
 {
     auto              done   = std::make_shared<std::promise<void>>();
+    auto              taken  = std::make_shared<std::atomic<bool>>(false); // by the one that runs it, or that gives up
     std::future<void> future = done->get_future();
-    post([done, &job](Renderer &renderer) {
+    post([done, taken, &job](Renderer &renderer) {
+        if (taken->exchange(true)) return;
         try {
             job(renderer);
             done->set_value();
@@ -159,7 +167,12 @@ void View::on_gl(const Job &job)
         }
     });
     done.reset();
+    while (!wait && future.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready) {
+        std::lock_guard<std::mutex> lock(m_queue_mutex);
+        if (m_paused && !taken->exchange(true)) return false;
+    }
     future.get();
+    return true;
 }
 
 void View::touch()
@@ -307,7 +320,7 @@ static void aim(Camera &camera, const BoundingBoxf3 &box, int width, int height)
 }
 
 // On a transparent background.
-ThumbnailData View::thumbnail(int width, int height, const Shot *given)
+ThumbnailData View::thumbnail(int width, int height, const Shot *given, bool wait)
 {
     const Shot shot = given == nullptr ? capture() : *given;
 
@@ -354,7 +367,7 @@ ThumbnailData View::thumbnail(int width, int height, const Shot *given)
             const std::vector<uint8_t> pixels = renderer.draw_offscreen(frame, width, height);
             data.set(unsigned(width), unsigned(height));
             data.pixels.assign(pixels.begin(), pixels.end());
-        });
+        }, wait);
     } catch (const std::exception &) {
         data.reset();
     }
