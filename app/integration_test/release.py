@@ -11,6 +11,8 @@ from phone import APP, adb, opening, process, start, tap, wait
 
 def main():
     adb("uninstall", APP)
+    # A second later Android still ends what it knew of this app, and with it the new one, if it has started already.
+    time.sleep(5)
     print(adb("install", sys.argv[1], seconds=180).strip())
     opening("build/emulator/opening")
     wait("Quelle est votre imprimante", seconds=120)

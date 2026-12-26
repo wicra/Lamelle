@@ -113,6 +113,9 @@ struct PlateGrid
     int          count, across, down;
 };
 
+// Slices, owing nothing to what was sliced before.
+void compute(Print &print);
+
 class Engine
 {
 public:

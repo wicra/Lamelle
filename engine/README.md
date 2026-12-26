@@ -67,6 +67,9 @@ What the patches correct:
 - `triangle-selector.patch`: cutting or splitting a piece painted on a large face took minutes.
 - `gcode-export.patch`: at the end of a slicing the moves were held twice, which is a gigabyte for a long print.
 - `step-progress.patch`: the reading of a STEP file tells how far it is, stops at any time, and survives a broken file.
+- `support-arches.patch`: some supports depended on the first slicing since the application started. Each slicing now starts afresh, and gives
+  what a desktop that was just opened gives.
+- `first-layer.patch`: so did the narrowing of the first layer, for objects with another closing radius.
 - `gcode-processor.patch`: the pressure advance of a printer that never sets it was whatever the memory held.
 
 ## Upgrade ElegooSlicer

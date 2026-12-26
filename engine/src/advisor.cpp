@@ -745,13 +745,13 @@ json Engine::try_plan(const json &plan)
 
     set_supports(hanging);
     run.work(*m_call_lock, [&] {
-        print.process();
+        compute(print);
         if (!needed && !as_now && run.asks_for_supports()) {
             // Only the supports are computed again.
             needed = true;
             run.forget_warnings();
             set_supports(true);
-            print.process();
+            compute(print);
         }
         print.export_gcode(result.gcode_path, &result.gcode, [](const ThumbnailsParams &) { return ThumbnailsList(); });
         shot.extra.emplace_back(std::make_shared<const indexed_triangle_set>(support_blocks(print)), SUPPORT_COLOR);

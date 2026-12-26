@@ -12,7 +12,17 @@
 
 namespace fs = boost::filesystem;
 
+namespace Slic3r {
+void forget_support_spacing(); // added to a copy of FillBase.cpp by support-arches.patch
+}
+
 namespace sc {
+void compute(Print &print)
+{
+    forget_support_spacing();
+    print.process();
+}
+
 namespace {
 // Texts of Plater::get_slice_warning_string().
 constexpr int ANY_NOZZLE_HRC = 3; // what the profiles ask for when the filament wears nothing
@@ -415,7 +425,7 @@ json Engine::slice()
     // The model is only read again once this is done.
     std::string file;
     run.work(*m_call_lock, [&] {
-        m_print->process();
+        compute(*m_print);
         m_print->export_gcode(result->gcode_path, &result->gcode, [&](const ThumbnailsParams &params) {
             ThumbnailsList list;
             for (const Vec2d &size : params.sizes) {

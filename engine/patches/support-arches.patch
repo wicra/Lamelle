@@ -1,0 +1,42 @@
+The arches of supports are chosen after the spacing of the first support since the application started. Here, since the slicing started, as in a
+desktop that was just opened: a project always gives the same G-code, whatever was sliced before.
+
+diff --git a/FillBase.cpp b/FillBase.cpp
+index 9358667..ecc0c3c 100644
+--- a/FillBase.cpp
++++ b/FillBase.cpp
+@@ -2,6 +2,8 @@
+ #include <numeric>
+ 
+ #include <cmath>
++#include <atomic>
++
+ #include "../ClipperUtils.hpp"
+ #include "../Clipper2Utils.hpp"
+ #include "../EdgeGrid.hpp"
+@@ -2243,6 +2245,10 @@ static inline std::vector<SupportArcCost> evaluate_support_arches(Polylines &inf
+     return arches;
+ }
+ 
++// Of the first support of this slicing.
++static std::atomic<double> s_support_spacing { 0. };
++void forget_support_spacing() { s_support_spacing = 0.; }
++
+ // Both the poly_with_offset and polylines_out are rotated, so the infill lines are strictly vertical.
+ void Fill::connect_base_support(Polylines &&infill_ordered, const std::vector<const Polygon*> &boundary_src, const BoundingBox &bbox, Polylines &polylines_out, const double spacing, const FillParams &params)
+ {
+@@ -2461,9 +2467,11 @@ void Fill::connect_base_support(Polylines &&infill_ordered, const std::vector<co
+ #endif // INFILL_DEBUG_OUTPUT
+ 
+     const std::vector<SupportArcCost> arches = evaluate_support_arches(infill_ordered, graph, spacing, params);
+-    static const double cost_low      = line_spacing * 1.3;
+-    static const double cost_high     = line_spacing * 2.;
+-    static const double cost_veryhigh = line_spacing * 3.;
++    double none = 0.;
++    s_support_spacing.compare_exchange_strong(none, line_spacing);
++    const double cost_low      = s_support_spacing * 1.3;
++    const double cost_high     = s_support_spacing * 2.;
++    const double cost_veryhigh = s_support_spacing * 3.;
+ 
+     {
+         std::vector<const SupportArcCost*> selected;
