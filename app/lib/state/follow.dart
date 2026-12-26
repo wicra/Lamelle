@@ -94,8 +94,8 @@ class PrintFollow extends ChangeNotifier {
 
   bool follows(SavedPrinter other) => printer?.key == other.key;
 
-  /// Follows the print that starts now, or that is on its way. False when the phone may not show it.
-  Future<bool> begin(SavedPrinter chosen, [PrinterStatus? now]) async {
+  /// The file of a print to follow is on its way: [begin] comes next. False when the phone may not show it.
+  Future<bool> prepare(SavedPrinter chosen, [PrinterStatus? now]) async {
     _leave();
     printer = chosen;
     _alarm = PrintAlarm();
@@ -105,6 +105,16 @@ class PrintFollow extends ChangeNotifier {
       await end();
       return false;
     }
+    return true;
+  }
+
+  Future<void> sending(int percent) async {
+    if (printer case final SavedPrinter p) await _studio.device.follow(p.name, 'Envoi du fichier · $percent\u00A0%', percent);
+  }
+
+  /// Follows the print that starts now, or that is on its way. False when the phone may not show it.
+  Future<bool> begin(SavedPrinter chosen, [PrinterStatus? now]) async {
+    if (!await prepare(chosen, now)) return false;
     _timer = Timer.periodic(pace, (_) => _ask());
     if (now != null) hear(chosen, now);
     await _studio.setPref(_kept, printer?.key);

@@ -998,6 +998,9 @@ class Plates(unittest.TestCase):
         scene = engine("plate.select", plate=0)
         self.assertEqual([(p["result"]["fresh"], p["result"]["time"]) for p in scene["plates"]], [(True, one["time"]), (True, two["time"])])
         self.assertEqual(engine("result")["path"], one["path"])
+        # The other one is there too, to be sent without going to it.
+        self.assertEqual(engine("result", plate=1)["path"], two["path"])
+        self.assertEqual(engine("scene")["plate"], 0)
         self.assertTrue(engine("preview.show", on=True))
         again = engine("preview.info")
         self.assertEqual(again["layers"], info["layers"])

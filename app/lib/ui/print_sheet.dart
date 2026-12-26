@@ -9,6 +9,7 @@ import '../engine/models.dart';
 import '../printer/link.dart';
 import '../state/printers.dart';
 import '../state/spools.dart';
+import '../state/sending.dart';
 import '../state/studio.dart';
 import 'gcode_bar.dart';
 import 'monitor_page.dart';
@@ -378,15 +379,15 @@ class _PrintSheetState extends State<PrintSheet> {
       _error = null;
     });
     final printer = _printers[_printer];
-    _studio.sending = true;
     final course = _course;
     try {
-      await sendToPrinter(
+      await _studio.send(
+        printer,
         _link!,
-        File(_studio.result!.path),
-        course.file,
+        [(File(_studio.result!.path), course.file)],
         start: start ? _plan.options : null,
-        progress: (part) {
+        alert: _plan.alert,
+        progress: (_, part) {
           if (mounted) setState(() => _progress = part);
         },
       );
@@ -417,8 +418,6 @@ class _PrintSheetState extends State<PrintSheet> {
           _sending = false;
         });
       }
-    } finally {
-      _studio.sending = false;
     }
   }
 

@@ -32,6 +32,7 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 | Fichier abîmé, vide, ou trop grand | Un message clair, le projet intact | 🤖 |
 | Appel, rotation, changement de thème, app en arrière-plan pendant une découpe | La découpe continue, rien n'est perdu | 🤖 📱 |
 | Android arrête l'app faute de mémoire | Le projet revient, avec un rapport à partager | 🤖 |
+| Autre app ou écran éteint pendant un envoi | L'envoi continue ; une notification dit s'il a réussi | 🤖 👤 |
 | Wi-Fi coupé pendant un envoi | Un message, rien de lancé à moitié | 🤖 |
 | Imprimante occupée | Rien n'est envoyé | 🤖 |
 | Une bobine trop courte pour l'impression | Dit avant de lancer, avec la couche où elle finira | 🤖 |
@@ -52,7 +53,7 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 | Où | Quoi | Nombre |
 |---|---|---|
 | `engine/test/test_engine.py` | Chaque fonction du moteur, et la comparaison du G-code avec ElegooSlicer | 251 |
-| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 200 |
+| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 201 |
 | `app/integration_test/` | L'app installée sur un téléphone Android simulé : parcours, impression suivie app fermée, mise à jour, grosse pièce | 4 parcours |
 
 Avant une version, deux programmes agissent au hasard pendant des heures : `engine/test/monkey.py` appelle toutes les fonctions du moteur, vérifie

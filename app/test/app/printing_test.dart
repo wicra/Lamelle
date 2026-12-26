@@ -365,7 +365,11 @@ void main() {
     await phone.until(() => find.text('3 %').evaluate().isNotEmpty);
     await phone.shoot('74-monitor');
     final layers = studio.result!.layers, device = phone.device;
-    await phone.until(() => device.followed.lastOrNull?.contains('3\u00A0%') ?? false);
+    // The phone shows the file that leaves, so that it goes on while the user looks elsewhere.
+    expect(device.followed.first, 'Centauri 2 · L’impression commence…');
+    expect(device.followed, contains(allOf(startsWith('Centauri 2 · Envoi du fichier'), endsWith(' 100\u00A0%'))));
+    expect(device.works.last, 'Impression lancée null');
+    await phone.until(() => device.followed.last.contains('3\u00A0%'));
 
     // The phone calls the user, who is elsewhere, and brings them back.
     await phone.back();
@@ -431,7 +435,8 @@ void main() {
     expect(studio.follow.printer, isNotNull);
     home.change({'sensor.current_status': 'idle', 'sensor.print_status': 'idle'});
     await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
-    expect((studio.follow.printer, studio.prefs['followed'], device.followed), (null, null, isEmpty));
+    expect((studio.follow.printer, studio.prefs['followed']), (null, null));
+    expect(device.followed, isEmpty);
     expect(studio.spools.left(printer, 1, const Tray(name: 'PLA Silk', type: 'PLA', color: '#FFFFFF')), closeTo(500, .1));
     expect(
       studio.spools.left(printer, 1, const Tray(name: 'PLA', type: 'PLA', color: '#101010')),
@@ -447,6 +452,45 @@ void main() {
     await phone.tap(find.widgetWithText(TextButton, 'Oublier'));
     await phone.until(() => home.revoked.isNotEmpty);
     expect(studio.savedPrinters, isEmpty);
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('sends every plate at once', (tester) async {
+    final home = FakeHomeAssistant();
+    await home.open();
+    addTearDown(home.close);
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await studio.savePrinters([SavedPrinter(kind: PrinterKind.homeAssistant, name: 'Atelier', host: home.url, code: 'refresh', serial: 'entry1')]);
+    await phone.wait();
+    // Two plates that would have the same name on the printer.
+    await phone.add('Cube');
+    await studio.plates.duplicate(0);
+    await phone.wait();
+    await phone.tap(find.byTooltip('Tous les plateaux'));
+    expect(find.text('Tout envoyer à l’imprimante'), findsNothing);
+    await tester.tap(find.text('Tout découper'));
+    await phone.until(() => find.text('Tout envoyer à l’imprimante').evaluate().isNotEmpty, seconds: 60);
+    await phone.wait();
+    final here = studio.scene.plate;
+    await phone.tap('Tout envoyer à l’imprimante');
+    await phone.shoot('78-send-all');
+
+    // Not while it prints.
+    home.values['sensor.current_status'] = 'printing';
+    await phone.tap('Tout envoyer');
+    await phone.until(() => find.textContaining('L’imprimante est occupée').evaluate().isNotEmpty);
+    expect(home.files, isEmpty);
+    expect(phone.device.works.last, 'L’envoi à l’imprimante a échoué null');
+    home.values['sensor.current_status'] = 'idle';
+    await tester.tap(find.text('Réessayer'));
+    await phone.until(() => find.textContaining('2 fichiers envoyés').evaluate().isNotEmpty);
+    await phone.wait();
+    expect({for (final f in home.files.values) f.name}, hasLength(2));
+    expect(home.files.values.map((f) => f.size), everyElement(greaterThan(1000)));
+    expect(home.calls.where((c) => '$c'.contains('start_print')), isEmpty);
+    expect((studio.scene.plate, studio.sending), (here, false));
+    expect(phone.device.works.last, '2 fichiers envoyés à l’imprimante null');
     await phone.stop();
   }, skip: noEngine != false);
 

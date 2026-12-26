@@ -1,5 +1,5 @@
-"""The app follows a print to its end, on the connected emulator, for a user who put it away and whose phone sleeps. The printer is a
-stand-in on this computer. After release.py. Usage: follow.py
+"""The app sends a print and follows it to its end, on the connected emulator, for a user who leaves as soon as the file is on its way,
+puts the app away, and whose phone sleeps. The printer is a stand-in on this computer. After release.py. Usage: follow.py
 """
 
 import json
@@ -11,11 +11,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from phone import APP, adb, process, screen, start, tap, touch, wait
 
 FOLDER = f"/data/data/{APP}/files"
-print_state = {"state": "printing", "progress": 0.42}
+print_state = {"state": "standby", "progress": 0}
 asked = []
+sent = []
+arriving = threading.Event()
 
 
 class Klipper(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path.startswith("/server/files/upload"):
+            # Slowly: Android puts to sleep an app that nobody sees, after a few seconds.
+            arriving.set()
+            left = int(self.headers["Content-Length"])
+            size, piece = left, left // 40 + 1
+            while left > 0:
+                left -= len(self.rfile.read(min(piece, left)))
+                time.sleep(1)
+            sent.append(size)
+        elif self.path.startswith("/printer/print/start"):
+            print_state.update(state="printing", progress=0.42)
+        self.answer({"result": "ok"})
+
     def do_GET(self):
         asked.append(time.time())
         status = {
@@ -24,7 +40,10 @@ class Klipper(BaseHTTPRequestHandler):
             "extruder": {"temperature": 210.0, "target": 210.0},
             "heater_bed": {"temperature": 60.0, "target": 60.0},
         }
-        content = json.dumps({"result": {"status": status}}).encode()
+        self.answer({"result": {"status": status}})
+
+    def answer(self, reply):
+        content = json.dumps(reply).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
@@ -41,7 +60,8 @@ def told(text, seconds=150):
         if text in adb("shell", "dumpsys", "notification", "--noredact").replace("\u00a0", " "):
             return print("The phone says:", text, flush=True)
         time.sleep(3)
-    raise SystemExit(f"The phone never said « {text} ». The printer was asked {len(asked)} times, the last one {time.time() - asked[-1]:.0f} s ago.")
+    last = f"{time.time() - asked[-1]:.0f} s ago" if asked else "never"
+    raise SystemExit(f"The phone never said « {text} ». Files received: {sent}. The printer was asked {len(asked)} times, last: {last}.")
 
 
 def main():
@@ -56,14 +76,27 @@ def main():
     changed = "s/Elegoo Centauri 2 0.4 nozzle/Elegoo Neptune 4 Pro 0.4 nozzle/"
     adb("shell", f"cd {FOLDER} && cp -p app.json kept.json && sed '{changed}' kept.json > app.json && restorecon app.json")
     start()
-    tap("42\u00a0%", then="Suivre", seconds=150)
-    tap("Suivre", then="Me prévenir quand", exact=True)
-    tap("Me prévenir quand", then="Ne plus me prévenir")
-    told("42 % · fin")
+    wait("Objets", seconds=120)
+    tap("Découper", then="durée", seconds=240)
+    tap("Imprimer", then="Me prévenir", exact=True)
+    wait("Le plateau de l’imprimante est vide")
+    for _ in range(4):
+        touch(wait("Le plateau de l’imprimante est vide"))
+        time.sleep(2)
+        touch(wait("Envoyer et imprimer"))
+        if arriving.wait(15):
+            break
+    else:
+        raise SystemExit("Nothing was sent.")
     before = process()
 
-    # Put away, as people do, on a phone that then sleeps as deep as it can.
+    # The user leaves while the file is on its way.
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    told("Envoi du fichier", seconds=20)
+    told("42 % · fin")
+    print("Sent while nobody looked:", sent, "bytes", flush=True)
+
+    # Put away, as people do, on a phone that then sleeps as deep as it can.
     task = re.search(rf"taskId=(\d+): {re.escape(APP)}", adb("shell", "am", "stack", "list"))
     if not task:
         raise SystemExit("The app has no task.")

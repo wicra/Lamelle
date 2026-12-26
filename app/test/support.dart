@@ -43,6 +43,12 @@ class TestDevice extends DesktopDevice {
 
   /// What the phone shows of a print, what it called the user for, and whether it may.
   final followed = <String>[], alerts = <String>[];
+
+  /// What it shows of a long work, and of its end.
+  final works = <String>[];
+
+  @override
+  Future<void> working(String title, int? percent) async => works.add('$title $percent');
   bool silent = false;
   final touched = StreamController<void>();
 

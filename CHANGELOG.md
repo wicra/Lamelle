@@ -6,6 +6,10 @@
 - Le téléphone sonne quand une impression se termine, se met en pause ou s'arrête sans vous, même si l'app est fermée et l'écran éteint. Une notification montre où elle en est et vers quelle heure elle finit.
 - « Me prévenir » est coché d'avance au moment de lancer. Pour une impression lancée ailleurs, touchez la cloche en haut de la page de l'imprimante.
 
+**L'envoi continue sans vous**
+- Un fichier en route vers l'imprimante continue quand vous passez à une autre app ou que l'écran s'éteint. Une notification montre où il en est, et dit si l'envoi a échoué.
+- « Tout envoyer » met tous les plateaux d'un projet dans la mémoire de l'imprimante. Vous lancez chacun quand vous voulez.
+
 **Ce qu'il reste sur vos bobines**
 - Notez une fois le poids de filament d'une bobine : l'app retire ensuite ce que prend chaque impression, et rend ce qui n'a pas servi quand vous l'arrêtez.
 - Avant de lancer, elle dit si la bobine suffit. Sinon, elle donne la couche et l'heure où il faudra la changer.

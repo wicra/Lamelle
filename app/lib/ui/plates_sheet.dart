@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../state/printers.dart';
 import '../state/studio.dart';
+import 'send_all.dart';
 import 'widgets.dart';
 
 Future<void> openPlates(BuildContext context) {
@@ -229,6 +231,20 @@ class _PlatesSheetState extends State<PlatesSheet> with _Pictures {
               onPressed: studio.busy ? null : studio.sliceAll,
               icon: const Icon(Icons.layers),
               label: Text(waiting == filled.length ? 'Tout découper' : 'Découper le reste'),
+            ),
+          )
+        else if (filled.length > 1 && studio.linkedPrinter != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: FilledButton.icon(
+              onPressed: studio.busy
+                  ? null
+                  : () {
+                      Navigator.pop(context);
+                      openSheet<void>(context, const SendAllSheet());
+                    },
+              icon: const Icon(Icons.upload),
+              label: const Text('Tout envoyer à l’imprimante'),
             ),
           ),
       ],

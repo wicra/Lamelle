@@ -451,7 +451,7 @@ void Engine::register_slicing()
         m_mixed = a.value("mixed", m_mixed);
         return slice();
     };
-    m_methods["result"]     = [this](const json &) { return result_state(m_plate); };
+    m_methods["result"]     = [this](const json &a) { return result_state(plate_of(a)); };
     m_methods["gcode.save"] = [this](const json &a) {
         fs::copy_file(result_shown()->gcode_path, a.at("path").get<std::string>(), fs::copy_option::overwrite_if_exists);
         return json(true);
