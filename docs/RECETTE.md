@@ -55,8 +55,8 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 
 | Où | Quoi | Nombre |
 |---|---|---|
-| `engine/test/test_engine.py` | Chaque fonction du moteur, et la comparaison du G-code avec ElegooSlicer | 278 |
-| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 234 |
+| `engine/test/test_engine.py` | Chaque fonction du moteur, et la comparaison du G-code avec ElegooSlicer | 283 |
+| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 295 |
 | `app/integration_test/` | L'app installée sur un téléphone Android simulé : parcours, impression suivie app fermée, mise à jour, grosse pièce | 4 parcours |
 
 Avant une version, deux programmes agissent au hasard pendant des heures : `engine/test/monkey.py` appelle toutes les fonctions du moteur, vérifie
@@ -64,7 +64,7 @@ qu'un refus ne change rien et que chaque action s'annule ; `app/test/app/monkey_
 
 Un tour complet (`app/test/app/tour_test.dart`) ouvre chaque page sur cinq écrans : petit téléphone, grandes lettres,
 les deux ensemble, téléphone couché en grandes lettres, tablette.
-Il touche chaque champ avec le clavier ouvert et signale ce qui est coupé, trop petit, sans nom ou caché.
+Il touche chaque champ avec le clavier ouvert et signale ce qui est coupé, trop petit, caché, ou sans nom pour un lecteur d'écran.
 
 Le G-code a aussi été comparé, commande par commande, à celui d'ElegooSlicer sur 978 pièces de vrais projets (version 0.15.0) :
 
