@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/engine/models.dart';
+import 'package:slicer_mobile/state/follow.dart';
 import 'package:slicer_mobile/state/preview_model.dart';
 import 'package:slicer_mobile/state/printers.dart';
 import 'package:slicer_mobile/state/remedies.dart';
@@ -338,6 +339,34 @@ void main() {
     await phone.tap(chips.last);
     expect(tester.widgetList<ChoiceChip>(chips).map((c) => c.selected), [false, true]);
     await phone.shoot('166-second-filament');
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('a printer that no longer answers while it is followed', (tester) async {
+    final printer = FakeKlipper()
+      ..state = 'printing'
+      ..progress = .5
+      ..file = 'a.gcode';
+    await printer.open();
+    final phone = await Phone.ready(tester, folder);
+    final follow = PrintFollow(phone.studio, pace: const Duration(milliseconds: 250), silence: const Duration(seconds: 3));
+    addTearDown(follow.dispose);
+    final device = phone.device;
+    await follow.begin(SavedPrinter(kind: PrinterKind.klipper, name: 'Neptune', host: printer.host));
+    await phone.until(() => device.followed.lastOrNull?.contains('50\u00A0%') ?? false);
+    expect(device.alerts, isEmpty);
+
+    // Lost for a moment: the notification says it, and keeps what was known.
+    await printer.close();
+    await phone.until(() => device.followed.last.contains('Ne répond pas en ce moment. Dernière nouvelle : 50\u00A0%'));
+    expect(follow.printer, isNotNull);
+    expect(device.alerts, isEmpty);
+
+    // For too long: the user is told, once.
+    await phone.until(() => follow.printer == null);
+    expect(device.alerts.single, startsWith('L’imprimante ne répond plus\nNeptune : '));
+    await phone.wait(600);
+    expect(device.alerts, hasLength(1));
     await phone.stop();
   }, skip: noEngine != false);
 }

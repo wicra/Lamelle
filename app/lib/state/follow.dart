@@ -70,12 +70,15 @@ class PrintAlarm {
 /// Follows a print until its end, app hidden or phone locked, behind a notification: the phone calls the user when the print waits,
 /// stops or ends. The screens that already talk to the printer tell what they hear: it accepts few connections.
 class PrintFollow extends ChangeNotifier {
-  PrintFollow(this._studio, {this.pace = const Duration(seconds: 45)});
+  PrintFollow(this._studio, {this.pace = const Duration(seconds: 45), this.silence = const Duration(hours: 1)});
 
   final Studio _studio;
 
   /// How often the printer is asked, when no screen does.
   final Duration pace;
+
+  /// How long a printer may say nothing before the phone gives up.
+  final Duration silence;
 
   /// The one followed; null for none.
   SavedPrinter? printer;
@@ -90,7 +93,7 @@ class PrintFollow extends ChangeNotifier {
   ({String text, int? percent})? _shown;
   bool _asking = false, _disposed = false;
 
-  static const _patience = Duration(minutes: 20), _silence = Duration(hours: 1);
+  static const _patience = Duration(minutes: 20);
 
   bool follows(SavedPrinter other) => printer?.key == other.key;
 
@@ -177,9 +180,9 @@ class PrintFollow extends ChangeNotifier {
   Future<void> _ask() async {
     final asked = printer;
     if (asked == null || _asking) return;
-    final silence = DateTime.now().difference(_heard);
+    final since = DateTime.now().difference(_heard);
     // A screen talks to it: one connection is enough.
-    if (silence < pace * .8) return _hangUp();
+    if (since < pace * .8) return _hangUp();
     _asking = true;
     try {
       final news = await (_link ??= asked.connect()).status();
@@ -188,10 +191,10 @@ class PrintFollow extends ChangeNotifier {
       if (e is! PrinterException) debugPrint('Print not followed: $e');
       _hangUp();
       if (!follows(asked) || _disposed) return;
-      if (silence > _silence) {
+      if (since > silence) {
         _call((title: 'L’imprimante ne répond plus', text: 'Son impression n’est plus suivie.'));
         await end();
-      } else if (silence > pace * 3) {
+      } else if (since > pace * 3) {
         await _studio.device.follow(printer!.name, 'Ne répond pas en ce moment. Dernière nouvelle : ${_shown?.text}', _shown?.percent);
       } else {
         await _studio.device.follow(printer!.name, _shown?.text ?? '', _shown?.percent);
