@@ -19,6 +19,7 @@ moteur d'ElegooSlicer, et produit donc le même G-code que le logiciel sur ordin
 
 ## Ce qu'elle fait
 
+- **Découvrir** : la première fois, un geste montré sur la pièce et des exemples qui se lancent d'un doigt. Aucune question, rien à passer.
 - **Préparer** : STL, STEP, 3MF, OBJ, AMF, DRC, SVG, et vos photos et logos. Couper, peindre, écrire, mesurer, assembler, sur plusieurs
   plateaux.
 - **Choisir pour vous** : « Optimiser » essaie plusieurs postures par de vraies découpes, et montre laquelle demande le moins de temps
