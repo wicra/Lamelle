@@ -1,0 +1,42 @@
+# Builds the engine for the iPhone on a Mac of GitHub. By hand only, for now: gh workflow run ios.yml
+name: iOS
+on:
+  workflow_dispatch:
+env:
+  WORK: /Users/runner/engine-work
+jobs:
+  engine:
+    runs-on: macos-15
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: { sdk: [iphonesimulator] }
+    env:
+      CCACHE_DIR: /Users/runner/ccache
+      CCACHE_MAXSIZE: 1G
+      TOOLCHAIN: >-
+        -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=${{ matrix.sdk }} -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+        -DCMAKE_MACOSX_BUNDLE=OFF -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools # the scripts expect those of Linux
+        run: |
+          brew install --quiet ninja ccache coreutils gnu-sed
+          echo "$(brew --prefix)/opt/coreutils/libexec/gnubin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix)/opt/gnu-sed/libexec/gnubin" >> "$GITHUB_PATH"
+          xcodebuild -version
+      - id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.WORK }}/prefix
+          key: ios-deps-${{ matrix.sdk }}-${{ hashFiles('engine/scripts/*-deps.sh') }}
+      - name: Third-party libraries
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          engine/scripts/fetch-deps.sh "$WORK/src"
+          engine/scripts/build-deps.sh "$WORK/src" "$WORK/build" "$WORK/prefix" $TOOLCHAIN
+      - if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.WORK }}/prefix
+          key: ios-deps-${{ matrix.sdk }}-${{ hashFiles('engine/scripts/*-deps.sh') }}
