@@ -49,22 +49,23 @@ class AboutPage extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            ListenableBuilder(
-              listenable: studio.updates,
-              builder: (context, _) => ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                leading: Icon(Icons.system_update, color: context.colors.primary),
-                title: const Text('Mises à jour'),
-                subtitle: Text(switch (studio.updates) {
-                  Updates(newer: final release?, :final ready) => 'Version ${release.version} ${ready ? 'prête à installer' : 'disponible'}',
-                  Updates(locked: true) => 'Un jeton GitHub est nécessaire',
-                  Updates(checked: != null) => 'L’app est à jour',
-                  _ => 'Vérifier, et choisir comment',
-                }),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => openPage<void>(context, const UpdatesPage()),
+            if (studio.device.updates)
+              ListenableBuilder(
+                listenable: studio.updates,
+                builder: (context, _) => ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: Icon(Icons.system_update, color: context.colors.primary),
+                  title: const Text('Mises à jour'),
+                  subtitle: Text(switch (studio.updates) {
+                    Updates(newer: final release?, :final ready) => 'Version ${release.version} ${ready ? 'prête à installer' : 'disponible'}',
+                    Updates(locked: true) => 'Un jeton GitHub est nécessaire',
+                    Updates(checked: != null) => 'L’app est à jour',
+                    _ => 'Vérifier, et choisir comment',
+                  }),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => openPage<void>(context, const UpdatesPage()),
+                ),
               ),
-            ),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 4),
               leading: Icon(Icons.healing, color: context.colors.primary),

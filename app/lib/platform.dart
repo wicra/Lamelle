@@ -39,6 +39,9 @@ abstract interface class Device {
 
   // ---- A print that is followed, see `PrintFollow`
 
+  /// Whether the app goes on while nobody sees it. The iPhone stops it: nothing is followed from there.
+  bool get goesOn;
+
   /// Shows how far it is, and keeps the app awake behind this until [unfollow]. False when the phone may not show it.
   Future<bool> follow(String title, String text, int? percent);
   Future<void> unfollow();
@@ -56,6 +59,9 @@ abstract interface class Device {
   Future<Map<String, dynamic>> troubles();
 
   // ---- The next version of the app, see `Updates`
+
+  /// Whether the app installs its own versions. Not on the iPhone.
+  bool get updates;
 
   /// Whether the connection of the moment may cost money.
   Future<bool> metered();
@@ -125,6 +131,9 @@ class PhoneDevice implements Device {
   Future<void> working(String title, int? percent) => _channel.invokeMethod('working', {'title': title, 'percent': percent});
 
   @override
+  bool get goesOn => Platform.isAndroid;
+
+  @override
   Future<bool> follow(String title, String text, int? percent) async =>
       await _channel.invokeMethod<bool>('follow', {'title': title, 'text': text, 'percent': percent}) ?? false;
 
@@ -149,6 +158,9 @@ class PhoneDevice implements Device {
 
   @override
   Future<Map<String, dynamic>> troubles() async => await _channel.invokeMapMethod<String, dynamic>('troubles') ?? const {};
+
+  @override
+  bool get updates => Platform.isAndroid;
 
   @override
   Future<bool> metered() async => await _channel.invokeMethod<bool>('metered') ?? true;
@@ -218,6 +230,9 @@ class DesktopDevice implements Device {
   Future<void> working(String title, int? percent) async {}
 
   @override
+  bool get goesOn => true;
+
+  @override
   Future<bool> follow(String title, String text, int? percent) async => true;
 
   @override
@@ -240,6 +255,9 @@ class DesktopDevice implements Device {
     'memory': 0,
     'stops': const <Object>[],
   };
+
+  @override
+  bool get updates => true;
 
   @override
   Future<bool> metered() async => false;

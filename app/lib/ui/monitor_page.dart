@@ -68,7 +68,7 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
             listenable: Listenable.merge([_session, _alarm]),
             builder: (context, _) {
               final on = _alarm.follows(widget.printer);
-              if (!on && !(_session.status?.active ?? false)) return const SizedBox.shrink();
+              if (!on && !(context.readStudio.device.goesOn && (_session.status?.active ?? false))) return const SizedBox.shrink();
               return IconButton(
                 tooltip: on ? 'Ne plus me prévenir' : 'Me prévenir quand elle se termine ou s’arrête',
                 isSelected: on,

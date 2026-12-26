@@ -476,6 +476,14 @@ void main() {
     await phone.tap(find.byTooltip('Ne plus sélectionner'));
     await phone.tap('Découper');
 
+    // Nothing is promised where the phone stops the app.
+    device.iPhone = true;
+    await phone.tap('Imprimer');
+    await phone.until(() => find.text('Le plateau de l’imprimante est vide').evaluate().isNotEmpty);
+    expect(find.text('Me prévenir'), findsNothing);
+    await phone.back();
+    device.iPhone = false;
+
     // The only spool has no name.
     final needed = studio.result!.grams.round();
     await phone.tap('Imprimer');

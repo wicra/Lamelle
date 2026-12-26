@@ -97,7 +97,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: engine-resources, path: packed/resources.zip, if-no-files-found: error, retention-days: 3 }
 
-  # Without the engine first: whether what is written for the iPhone compiles does not depend on it.
+  # Whether what is written for the iPhone compiles does not depend on the engine.
   app:
     needs: resources
     runs-on: macos-15
@@ -115,3 +115,24 @@ jobs:
           mkdir -p ios/engine/iphonesimulator/slicer_engine.framework
           flutter build ios --simulator --debug --verbose > build.log 2>&1 || { grep -aE 'error:|warning: .*Runner|FAILED|Error' build.log | sort -u | head -60; tail -20 build.log; exit 1; }
           ls -la build/ios/iphonesimulator/Runner.app build/ios/iphonesimulator/Runner.app/Frameworks
+
+  # The whole app on a simulated iPhone.
+  phone:
+    needs: [engine, resources]
+    runs-on: macos-15
+    timeout-minutes: 50
+    defaults:
+      run: { working-directory: app }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: engine-resources, path: app/assets/engine }
+      - uses: actions/download-artifact@v4
+        with: { name: engine-iphonesimulator, path: engine-iphonesimulator }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: 3.50.4, cache: true }
+      - run: |
+          flutter pub get
+          python3 -m pip install --quiet --break-system-packages pillow
+          mkdir -p ios/engine/iphonesimulator && tar -C ios/engine/iphonesimulator -xf engine-iphonesimulator/slicer_engine.tar
+      - run: integration_test/iphone.sh

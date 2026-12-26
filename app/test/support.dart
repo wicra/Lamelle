@@ -70,6 +70,15 @@ class TestDevice extends DesktopDevice {
   @override
   Stream<void> get recalled => touched.stream;
 
+  /// Like an iPhone, which stops the apps nobody sees and installs their versions another way.
+  bool iPhone = false;
+
+  @override
+  bool get goesOn => !iPhone;
+
+  @override
+  bool get updates => !iPhone;
+
   final browsed = <Uri>[];
 
   @override

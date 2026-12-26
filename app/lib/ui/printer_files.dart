@@ -267,7 +267,7 @@ class _FileSheetState extends State<_FileSheet> {
     [for (final f in widget.file.filaments) (slot: f.slot, type: f.type, color: parseColor(f.color))],
     what: 'fichier est fait',
     film: _studio.prefs['film'] == true,
-    alert: _studio.prefs['alert'] != false,
+    alert: _studio.wantsAlert,
   )..read(widget.session.changer);
 
   @override

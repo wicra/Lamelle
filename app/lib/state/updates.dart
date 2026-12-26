@@ -104,7 +104,7 @@ class Updates extends ChangeNotifier {
 
   /// Once the plate is on the screen.
   Future<void> begin() async {
-    if (_begun || version.isEmpty) return;
+    if (_begun || version.isEmpty || !_studio.device.updates) return;
     _begun = true;
     final before = _memory['version'] as String?, installing = _memory['installing'];
     await _remember({'version': version, 'installing': null});
