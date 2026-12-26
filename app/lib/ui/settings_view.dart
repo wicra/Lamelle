@@ -25,7 +25,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   int _page = 0;
   String _search = '';
-  bool _onlyModified = false;
+  bool _onlyModified = false, _searching = false;
   String? _preset;
 
   @override
@@ -95,78 +95,92 @@ class _SettingsViewState extends State<SettingsView> {
           : page < quick
           ? const <OptionPage>[]
           : [pages[page - quick]];
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ?widget.header,
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    onChanged: (value) => setState(() => _search = value.trim()),
-                    decoration: const InputDecoration(hintText: 'Chercher', prefixIcon: Icon(Icons.search, size: 20)),
+      return LayoutBuilder(
+        builder: (context, box) {
+          // A phone on its side, with its keyboard: what is typed needs all that is left.
+          final tight = box.maxHeight < 210;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.header case final header?) Offstage(offstage: tight, child: header),
+              Offstage(
+                offstage: tight && !_searching,
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onFocusChange: (on) => setState(() => _searching = on),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            onChanged: (value) => setState(() => _search = value.trim()),
+                            decoration: const InputDecoration(hintText: 'Chercher', prefixIcon: Icon(Icons.search, size: 20)),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Seulement ce qui est modifié',
+                          isSelected: _onlyModified,
+                          onPressed: () => setState(() => _onlyModified = !_onlyModified),
+                          icon: const Icon(Icons.edit_note),
+                          selectedIcon: Icon(Icons.edit_note, color: context.colors.primary),
+                        ),
+                        PopupMenuButton<int>(
+                          tooltip: 'Niveau de détail',
+                          icon: const Icon(Icons.tune),
+                          initialValue: studio.level,
+                          onSelected: (level) => studio.setPref('level', level),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 0, child: Text('Simple')),
+                            PopupMenuItem(value: 1, child: Text('Avancé')),
+                            PopupMenuItem(value: 2, child: Text('Expert')),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Seulement ce qui est modifié',
-                  isSelected: _onlyModified,
-                  onPressed: () => setState(() => _onlyModified = !_onlyModified),
-                  icon: const Icon(Icons.edit_note),
-                  selectedIcon: Icon(Icons.edit_note, color: context.colors.primary),
+              ),
+              if (!everywhere && !tight && tabs.length > 1)
+                SizedBox(
+                  height: 46,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    children: [
+                      for (final (i, title) in tabs.indexed)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: ChoiceChip(label: Text(title), selected: i == page, showCheckmark: false, onSelected: (_) => setState(() => _page = i)),
+                        ),
+                    ],
+                  ),
                 ),
-                PopupMenuButton<int>(
-                  tooltip: 'Niveau de détail',
-                  icon: const Icon(Icons.tune),
-                  initialValue: studio.level,
-                  onSelected: (level) => studio.setPref('level', level),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 0, child: Text('Simple')),
-                    PopupMenuItem(value: 1, child: Text('Avancé')),
-                    PopupMenuItem(value: 2, child: Text('Expert')),
+              Expanded(
+                child: ListView(
+                  key: ValueKey((page, everywhere)),
+                  padding: const EdgeInsets.only(bottom: 24),
+                  children: [
+                    if (!everywhere && page < quick) QuickSettings(model: model, ask: _ask),
+                    if (everywhere && shown.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(_onlyModified ? 'Rien n’a été modifié.' : 'Aucun réglage ne correspond.', textAlign: TextAlign.center),
+                      ),
+                    for (final p in shown)
+                      for (final group in p.groups)
+                        if (group.lines.any(_shown)) ...[
+                          if (group.title.isNotEmpty) SectionTitle(everywhere && group.title != p.title ? '${p.title} › ${group.title}' : group.title),
+                          for (final line in group.lines)
+                            if (_shown(line)) _LineView(key: ValueKey(line.keys.first), model: model, line: line, ask: _ask),
+                        ],
                   ],
                 ),
-              ],
-            ),
-          ),
-          if (!everywhere && tabs.length > 1)
-            SizedBox(
-              height: 46,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  for (final (i, title) in tabs.indexed)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: ChoiceChip(label: Text(title), selected: i == page, showCheckmark: false, onSelected: (_) => setState(() => _page = i)),
-                    ),
-                ],
               ),
-            ),
-          Expanded(
-            child: ListView(
-              key: ValueKey((page, everywhere)),
-              padding: const EdgeInsets.only(bottom: 24),
-              children: [
-                if (!everywhere && page < quick) QuickSettings(model: model, ask: _ask),
-                if (everywhere && shown.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(_onlyModified ? 'Rien n’a été modifié.' : 'Aucun réglage ne correspond.', textAlign: TextAlign.center),
-                  ),
-                for (final p in shown)
-                  for (final group in p.groups)
-                    if (group.lines.any(_shown)) ...[
-                      if (group.title.isNotEmpty) SectionTitle(everywhere && group.title != p.title ? '${p.title} › ${group.title}' : group.title),
-                      for (final line in group.lines)
-                        if (_shown(line)) _LineView(key: ValueKey(line.keys.first), model: model, line: line, ask: _ask),
-                    ],
-              ],
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       );
     },
   );
