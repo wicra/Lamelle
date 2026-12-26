@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slicer_mobile/state/studio.dart';
 import 'package:slicer_mobile/ui/advisor_sheet.dart';
@@ -53,6 +54,7 @@ void main() {
     expect((studio.painting, studio.presets.filaments.length), (PaintKind.color, 2));
     await phone.shoot('205-colors');
     await studio.endPainting();
+    await phone.idle();
     await start(Scene.pose);
     expect(find.byType(AdvisorSheet), findsOneWidget);
     await phone.back();
