@@ -213,7 +213,7 @@ class _Preheat extends StatelessWidget {
           children: [
             for (final MapEntry(key: type, value: (:nozzle, :bed)) in usualHeat.entries)
               ChoiceChip(
-                label: Text(type),
+                label: Text(type, semanticsLabel: '$type : buse à $nozzle °C, plateau à $bed °C'),
                 tooltip: 'Buse à $nozzle °C, plateau à $bed °C',
                 showCheckmark: false,
                 selected: s.nozzleTarget == nozzle && s.bedTarget == bed,

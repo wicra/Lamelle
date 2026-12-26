@@ -49,6 +49,7 @@ class PlateSwitch extends StatelessWidget {
                       Flexible(
                         child: Text(
                           name.isEmpty ? 'Plateau' : name,
+                          semanticsLabel: 'Tous les plateaux : ${name.isEmpty ? 'plateau' : name}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w600),

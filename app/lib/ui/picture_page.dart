@@ -396,7 +396,13 @@ class _InkMenu extends StatelessWidget {
               child: ink.slot == 0 ? off : FilamentDot(color: filaments[ink.slot - 1].color, label: '${ink.slot}'),
             ),
             const SizedBox(width: 12),
-            Expanded(child: Text(ink.slot == 0 ? 'Pas imprimée' : name(ink.slot), overflow: TextOverflow.ellipsis)),
+            Expanded(
+              child: Text(
+                ink.slot == 0 ? 'Pas imprimée' : name(ink.slot),
+                semanticsLabel: 'Filament de la couleur ${index + 1} : ${ink.slot == 0 ? 'pas imprimée' : name(ink.slot)}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
             const Icon(Icons.arrow_drop_down),
           ],
         ),

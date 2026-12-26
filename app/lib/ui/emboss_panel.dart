@@ -132,6 +132,7 @@ class _EmbossPanelState extends State<EmbossPanel> with WidgetsBindingObserver {
       style: _style ? IconButton.styleFrom(backgroundColor: context.colors.primaryContainer) : null,
       icon: Text(
         'Aa',
+        semanticsLabel: 'Police et style',
         style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: _style ? context.colors.onPrimaryContainer : context.colors.onSurfaceVariant),
       ),
       onPressed: () {
@@ -349,7 +350,12 @@ class _DrapeMenu extends StatelessWidget {
     ],
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
-      child: Row(children: [Text(draft.drape.label), const Icon(Icons.arrow_drop_down)]),
+      child: Row(
+        children: [
+          Text(draft.drape.label, semanticsLabel: 'Comment il se pose : ${draft.drape.label}'),
+          const Icon(Icons.arrow_drop_down),
+        ],
+      ),
     ),
   );
 }
