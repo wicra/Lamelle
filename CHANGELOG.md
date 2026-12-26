@@ -26,9 +26,12 @@
   - des boutons et des titres étaient coupés ou illisibles sur un petit écran, dont « Copier » ;
   - un réglage laissé à l'imprimante affichait « nil » ; il affiche « Auto » ;
   - des interrupteurs et des boutons sans nom pour les lecteurs d'écran en ont un ;
-  - un petit message restait affiché par-dessus la page suivante.
+  - un petit message restait affiché par-dessus la page suivante ;
+  - la fenêtre des couleurs et celle de la purge dépassaient de l'écran, téléphone couché.
+- « Optimiser » s'arrêtait net quand rien n'était à imprimer sur le plateau ; l'app le dit.
 - Vue 3D : de très près, des carrés clairs pouvaient apparaître sur le plateau.
 - Une pièce peinte puis passée en pouces ou en mètres pouvait remplir la mémoire du téléphone.
+- « Fusionner » pouvait fermer l'app si des parties peintes étaient à des kilomètres l'une de l'autre, après une faute de frappe par exemple.
 
 **Plus solide**
 - Une coupure du réseau pendant un envoi ne l'arrête plus : il reprend tout seul, et l'ordre d'imprimer n'est jamais donné deux fois. Vérifié en coupant le réseau à des moments tirés au hasard, pour les trois façons de se connecter.
