@@ -27,7 +27,10 @@
   - un réglage laissé à l'imprimante affichait « nil » ; il affiche « Auto » ;
   - des interrupteurs et des boutons sans nom pour les lecteurs d'écran en ont un ;
   - les petits messages passent au-dessus de tout : certains restaient cachés derrière les réglages ou le clavier ;
-  - la fenêtre des couleurs et celle de la purge dépassaient de l'écran, téléphone couché.
+  - la fenêtre des couleurs, celle de la purge, les plateaux et le choix d'un filament dépassaient d'un petit écran ;
+  - téléphone couché, les réglages ont plus de place : la recherche est à côté des onglets ;
+  - le nom d'un champ est dans le champ, et non plus à cheval sur son bord.
+- « Remplir le plateau » poussait les autres pièces hors du plateau. Elles restent maintenant où elles sont, et l'app remplit autour.
 - « Retour », touché pendant que l'app travaillait, pouvait fermer deux pages au lieu d'une.
 - « Optimiser » s'arrêtait net quand rien n'était à imprimer sur le plateau ; l'app le dit.
 - Vue 3D : de très près, des carrés clairs pouvaient apparaître sur le plateau.

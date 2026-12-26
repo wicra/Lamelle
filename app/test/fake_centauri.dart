@@ -95,14 +95,14 @@ class FakeCentauri {
 
   /// The port 0 is any free one.
   Future<void> open({int mqttPort = 0, int webPort = 0, int searchPort = 0, int videoPort = 0}) async {
-    mqtt = await ServerSocket.bind('127.0.0.1', mqttPort)
+    mqtt = await ServerSocket.bind(InternetAddress.anyIPv4, mqttPort)
       ..listen(_client);
     var connections = 0;
     web = await ServerSocket.bind('127.0.0.1', webPort)
       ..listen((socket) => _upload(socket, connections++));
     eye = await HttpServer.bind('127.0.0.1', videoPort)
       ..listen((request) => showPictures(request.response));
-    udp = await RawDatagramSocket.bind('127.0.0.1', searchPort);
+    udp = await RawDatagramSocket.bind(InternetAddress.anyIPv4, searchPort); // it is looked for on the whole network
     udp.listen((_) {
       final packet = udp.receive();
       if (packet == null) return;
