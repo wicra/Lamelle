@@ -127,7 +127,7 @@ class _GestureHintState extends State<GestureHint> with SingleTickerProviderStat
                   Positioned(
                     left: 24,
                     right: 24,
-                    top: (at.dy + 112).clamp(90, box.maxHeight - 90), // under the handles
+                    top: (at.dy + 112).clamp(90, math.max(90, box.maxHeight - 90)), // under the handles
                     child: Center(
                       child: Panel(
                         radius: 14,

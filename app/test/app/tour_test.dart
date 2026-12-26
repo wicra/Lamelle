@@ -8,6 +8,7 @@ import 'package:slicer_mobile/state/studio.dart';
 import 'package:slicer_mobile/ui/about.dart';
 import 'package:slicer_mobile/ui/add_sheet.dart';
 import 'package:slicer_mobile/ui/advisor_sheet.dart';
+import 'package:slicer_mobile/ui/discover.dart';
 import 'package:slicer_mobile/ui/filaments_view.dart';
 import 'package:slicer_mobile/ui/home.dart';
 import 'package:slicer_mobile/ui/look_sheet.dart';
@@ -55,6 +56,7 @@ void main() {
   }
 
   onEveryScreen('menu', () => folder, (phone, visit) async {
+    await page(phone, visit, 'discover', const DiscoverPage());
     await page(phone, visit, 'about', const AboutPage());
     await sheet(phone, visit, 'report', const ReportSheet(), height: .85);
     await sheet(phone, visit, 'look', const LookSheet());

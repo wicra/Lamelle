@@ -1,5 +1,15 @@
 # Nouveautés
 
+## 0.16.0
+
+**Découvrir**
+- Sur le plateau vide, des cartes animées montrent ce que l'app sait faire : une photo en relief, un prénom sur une pièce, couper ce qui est trop grand, peindre en plusieurs couleurs… Touchez-en une : elle se lance pour de vrai, sur votre pièce ou sur un exemple.
+- Toutes sont dans le menu, à « Découvrir ».
+- La première fois, un doigt montre sur le plateau comment déplacer une pièce et tourner autour. Il s'efface dès que vous touchez l'écran et ne revient pas. Aucune question, rien à passer.
+
+**Tablette**
+- Les pages se tiennent au milieu de l'écran au lieu de s'étirer d'un bord à l'autre.
+
 ## 0.15.0
 
 **Jeter moins de filament entre deux couleurs**
