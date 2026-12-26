@@ -49,6 +49,19 @@ index bf33860..975e456 100644
      
      const Interval& get_view_range() const { return m_view_range.get(); }
      void set_view_range(const Interval& range) { set_view_range(range[0], range[1]); }
+diff --git a/src/OpenGLUtils.cpp b/src/OpenGLUtils.cpp
+--- a/src/OpenGLUtils.cpp
++++ b/src/OpenGLUtils.cpp
+@@ -69,7 +69,8 @@ bool OpenGLWrapper::load_opengl(const std::string& context_version)
+ 
+ #ifdef ENABLE_OPENGL_ES
+     s_valid_context = major > 3 || (major == 3 && minor >= 0);
+-    const int glad_res = gladLoaderLoadGLES2();
++    // Who made the context may have loaded them already, from where glad would not look: the iPhone has no EGL.
++    const int glad_res = glGetString != nullptr ? 1 : gladLoaderLoadGLES2();
+ #else
+     s_valid_context = major > 3 || (major == 3 && minor >= 2);
+     const int glad_res = gladLoaderLoadGL();
 diff --git a/src/SegmentTemplate.cpp b/src/SegmentTemplate.cpp
 index 4e692d5..0336885 100644
 --- a/src/SegmentTemplate.cpp
