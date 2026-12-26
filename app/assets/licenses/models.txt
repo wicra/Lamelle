@@ -7,3 +7,5 @@ FDM Test (KSR FDM Test v4): Autodesk and Kickstarter
 Voron Design Cube v7: Voron Design (vorondesign.com)
 Cali Cat: Dezign
 Stanford Bunny: Stanford University Computer Graphics Laboratory
+
+And one that comes with Lamelle, as an example of pieces in several colours: the logo of the Décider team.

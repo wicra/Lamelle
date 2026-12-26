@@ -2048,6 +2048,38 @@ class Slicing(unittest.TestCase):
             with self.assertRaises(EngineError):
                 engine("model.add", ready=name)
 
+    def test_logo_in_four_pieces(self):
+        """The example of the guide of the app: what it says must stay true."""
+        engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": c} for c in ("#1B1E25", "#35D07A", "#F5F5F2", "#FF5A2B")])
+        scene = engine("model.add", ready="decider", name="Décider", settings=False)["scene"]
+        self.assertEqual([o["name"] for o in scene["objects"]], ["Contour", "Lettre d", "Lettres écide", "Lettre r"])
+        self.assertEqual([o["extruder"] for o in scene["objects"]], [1, 2, 3, 4])
+        self.assertTrue(all(o["instances"][0]["state"] == "inside" for o in scene["objects"]))
+        picture("ready-decider")
+        # Together, the letters are on the plate, 1.6 mm up, and do not go over each other.
+        shown = engine("assembly.show", apart=1)
+        engine("assembly.show")
+        self.assertTrue(shown["known"])
+        outline, *letters = shown["pieces"]
+        for before, after in zip(letters, letters[1:]):
+            self.assertLess(before["max"][0], after["min"][0])
+        for letter in letters:
+            self.assertAlmostEqual(letter["min"][2], outline["min"][2] + 1.6, delta=0.01)
+            self.assertGreater(letter["min"][0], outline["min"][0])
+            self.assertLess(letter["max"][0], outline["max"][0])
+
+        def cost(result):
+            return result["filamentChanges"], sum(f["flushed"] + f["tower"] for f in result["filaments"]), result["time"] / 60
+        changes, wasted, minutes = cost(engine("slice"))
+        self.assertEqual(changes, 59)
+        self.assertAlmostEqual(wasted, 32, delta=1)
+        self.assertAlmostEqual(minutes, 119, delta=3)
+        engine("advice.apply", oneByOne=True)
+        changes, wasted, minutes = cost(engine("slice"))
+        self.assertEqual(changes, 3)
+        self.assertAlmostEqual(wasted, 2, delta=.5)
+        self.assertAlmostEqual(minutes, 19, delta=2)
+
     def test_filaments_of_different_temperatures(self):
         engine("filaments.set", slots=[{"preset": "Elegoo PLA @EC2", "color": "#112233"}, {"preset": "Elegoo PETG @EC2", "color": "#FFEEDD"}])
         engine("shape.add", shape="cube", size=10)

@@ -4,6 +4,8 @@
 
 **Découvrir**
 - Sur le plateau vide, des cartes animées montrent ce que l'app sait faire : une photo en relief, un prénom sur une pièce, couper ce qui est trop grand, peindre en plusieurs couleurs… Touchez-en une : elle se lance pour de vrai, sur votre pièce ou sur un exemple.
+- « Un logo en couleurs » : un guide en six étapes, sur un vrai logo en quatre pièces, celui de l'équipe Décider. Toucher une lettre, changer sa couleur, découper, jeter moins, assembler. Faites-le vous-même ou laissez son bouton le faire ; fermez-le quand vous voulez. Vos bobines servent si vous en avez quatre.
+  - Ce qu'il montre, calculé pour la Centauri 2 : les quatre couleurs ensemble, 59 changements, 32 g jetés et 1 h 59 pour 3 g de logo ; une pièce après l'autre, 3 changements, 2 g jetés et 19 min.
 - Toutes sont dans le menu, à « Découvrir ».
 - La première fois, un doigt montre sur le plateau comment déplacer une pièce et tourner autour. Il s'efface dès que vous touchez l'écran et ne revient pas. Aucune question, rien à passer.
 

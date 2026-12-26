@@ -46,6 +46,7 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/cut.cpp` | Cutting an object: any direction, tenons, pins, clips, dovetail. |
 | `src/ranges.cpp`, `src/ears.cpp` | Settings between two heights of an object. Brim ears. |
 | `src/paint.cpp` | Painting supports, seam, colours and fuzzy skin with the finger. |
+| `models/` | Models of ours that come with the app, beside those of ElegooSlicer: `model.add` with `ready`. |
 | `src/emboss.cpp`, `fonts/` | Texts and drawings on an object, raised, carved or level: outlines, projection on the surface, place under the finger. |
 | `src/gcode_file.cpp` | A G-code made elsewhere, on a plate of its own: who made it and for what, its layers, its time. It translates the comments of the other slicers for the reader of the desktop. |
 | `src/calibration.cpp` | Test prints that tune a filament or the printer. |

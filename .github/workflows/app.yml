@@ -42,7 +42,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: packed/resources.zip
-          key: engine-resources-${{ hashFiles('engine/scripts/**', 'engine/fonts/**', 'engine/i18n/**') }}
+          key: engine-resources-${{ hashFiles('engine/scripts/**', 'engine/fonts/**', 'engine/i18n/**', 'engine/models/**') }}
       - if: steps.built.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq gettext zip

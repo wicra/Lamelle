@@ -4,13 +4,17 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../state/guide.dart';
 import '../state/studio.dart';
 import 'plate_view.dart';
 import 'widgets.dart';
 
 enum _Hint {
   drag('Glissez la pièce pour la déplacer.'),
-  look('Deux doigts pour approcher et tourner autour.');
+  look('Deux doigts pour approcher et tourner autour.'),
+
+  /// What the guide speaks of: its card has the words.
+  touch('');
 
   const _Hint(this.words);
 
@@ -21,7 +25,7 @@ enum _Hint {
 class GestureHint extends StatefulWidget {
   const GestureHint({super.key});
 
-  static Iterable<String> get all => _Hint.values.map((h) => h.name);
+  static Iterable<String> get all => [_Hint.drag.name, _Hint.look.name];
 
   @override
   State<GestureHint> createState() => _GestureHintState();
@@ -35,6 +39,7 @@ class _GestureHintState extends State<GestureHint> with SingleTickerProviderStat
 
   _Hint? _wanted(Studio studio) {
     if (studio.stage != Stage.prepare || studio.slicing || studio.busy || studio.painting != null || studio.scene.isEmpty) return null;
+    if (studio.guide case final guide?) return guide.step.spot == Spot.piece ? _Hint.touch : null;
     final knows = studio.discovery.knows;
     if (studio.selection.length == 1 && studio.part == null && studio.tool == Tool.none && !knows(_Hint.drag.name)) return _Hint.drag;
     if (studio.selection.isEmpty && knows(_Hint.drag.name) && !knows(_Hint.look.name)) return _Hint.look;
@@ -74,7 +79,7 @@ class _GestureHintState extends State<GestureHint> with SingleTickerProviderStat
     final shown = _shown;
     if (shown == null) return;
     _hide();
-    unawaited(context.readStudio.discovery.learn(shown.name));
+    if (shown != _Hint.touch) unawaited(context.readStudio.discovery.learn(shown.name));
   }
 
   void _hide() {
@@ -94,7 +99,7 @@ class _GestureHintState extends State<GestureHint> with SingleTickerProviderStat
 
   /// The middle of what is selected, on the screen.
   Offset? _middle(Studio studio, Size size) {
-    final instance = studio.selectedInstances.firstOrNull;
+    final instance = _shown == _Hint.touch ? studio.guide?.pointed : studio.selectedInstances.firstOrNull;
     if (instance == null) return size.center(Offset.zero);
     final [x, y, z] = [for (var i = 0; i < 3; i++) (instance.min[i] + instance.max[i]) / 2];
     final at = studio.view.project(x, y, z);
@@ -124,22 +129,23 @@ class _GestureHintState extends State<GestureHint> with SingleTickerProviderStat
               child: Stack(
                 children: [
                   if (!still) Positioned.fill(child: CustomPaint(painter: _Fingers(shown, at, (_time.value * 2) % 1, context.colors.primary))),
-                  Positioned(
-                    left: 24,
-                    right: 24,
-                    top: (at.dy + 112).clamp(90, math.max(90, box.maxHeight - 90)), // under the handles
-                    child: Center(
-                      child: Panel(
-                        radius: 14,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                        child: Text(
-                          shown.words,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                  if (shown.words.isNotEmpty)
+                    Positioned(
+                      left: 24,
+                      right: 24,
+                      top: (at.dy + 112).clamp(90, math.max(90, box.maxHeight - 90)), // under the handles
+                      child: Center(
+                        child: Panel(
+                          radius: 14,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                          child: Text(
+                            shown.words,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ),
                     ),
-                  ),
                 ],
               ),
             );
@@ -165,6 +171,10 @@ class _Fingers extends CustomPainter {
     switch (hint) {
       case _Hint.drag:
         _finger(canvas, at, at + Offset(74 * gone, -18 * gone), seen, down);
+      case _Hint.touch:
+        // Beside it: a letter is smaller than a finger.
+        final beside = at + const Offset(12, 16);
+        _finger(canvas, beside, beside, seen, down);
       case _Hint.look:
         final apart = 24 + 44 * gone;
         for (final side in [-1.0, 1.0]) {

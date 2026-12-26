@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 /// Small moving pictures of what the app does, laid with the strands of its logo.
-enum Scene { hands, relief, text, pose, cut, colors, curves, follow, faults, looks }
+enum Scene { hands, pieces, relief, text, pose, cut, colors, curves, follow, faults, looks }
 
 /// Plays twice, then rests: a picture that never stops tires the eyes and the battery.
 class SceneView extends StatefulWidget {
@@ -99,6 +99,8 @@ class ScenePainter extends CustomPainter {
     switch (scene) {
       case Scene.hands:
         _hands();
+      case Scene.pieces:
+        _pieces();
       case Scene.relief:
         _relief();
       case Scene.text:
@@ -216,6 +218,81 @@ class ScenePainter extends CustomPainter {
     final angle = turned + .5;
     final hold = at + Offset(math.cos(angle), math.sin(angle)) * 21;
     _finger(_iso(hold.dx, hold.dy, 0), seen: _stay(.38, .44, .82, .88), down: _stay(.42, .47, .8, .84));
+  }
+
+  /// The logo of the Décider team, in the words of SVG: each letter as the line that is thickened, on a height of 100.
+  static final _letters = [
+    (
+      9.6,
+      _svg(
+        'M44.08 -53.6 L39.88 -66.31 A5.99 0 32.31 -70.12 A5.99 0 28.49 -62.55 L33.41 -47.63 A5.2 1 28.48 -40.8 L10.79 -40.8 A5.99 0 4.8 -34.81 '
+        'A5.99 0 10.79 -28.8 L35.21 -28.8 A5.99 1 41.2 -22.81 A5.99 1 35.21 -16.8 L14.79 -16.8 A5.99 0 8.8 -10.81 A5.99 0 14.79 -4.8 L35.2 -4.8 '
+        'A18 0 53.2 -22.8 A16 0 52.39 -28.44 L44.08 -53.6',
+      ),
+    ),
+    (
+      10.4,
+      _svg(
+        'M65.6 -22.8 L100.8 -22.8 A17.6 0 67.81 -31.33 A17.6 0 92.53 -7.87 M82.2 -54.2 L89.2 -62.6 M144.06 -35.03 A17.6 0 113.8 -22.8 '
+        'A17.6 0 144.06 -10.57 M157.96 -40.4 L157.96 -5.2 M157.96 -56.1 L157.96 -55.9 M206.16 -22.8 A17.6 1 170.96 -22.8 A17.6 1 206.16 -22.8 '
+        'M206.16 -63.1 L206.16 -5.2 M219.16 -22.8 L254.36 -22.8 A17.6 0 221.37 -31.33 A17.6 0 246.09 -7.87',
+      ),
+    ),
+    (
+      9.2,
+      _svg(
+        'M278.78 -24.5 L278.78 2.59 A5.8 1 272.98 8.39 A5.8 1 267.17 2.59 L267.17 -22.17 A18.82 1 285.99 -40.99 L302.15 -40.99 '
+        'A5.8 1 307.95 -35.18 A5.8 1 302.15 -29.38 L299.47 -29.38 A5.8 0 293.67 -23.57 A5.8 0 299.47 -17.76 L304.95 -17.76',
+      ),
+    ),
+  ];
+
+  /// "M x y", "L x y", and "A radius clockwise x y" for the arcs.
+  static Path _svg(String words) {
+    final path = Path(), all = words.split(' ');
+    double number(int i) => double.parse(all[i]);
+    for (var i = 0; i < all.length;) {
+      final figure = all[i][0], first = double.parse(all[i].substring(1));
+      switch (figure) {
+        case 'M':
+          path.moveTo(first, number(i + 1));
+        case 'L':
+          path.lineTo(first, number(i + 1));
+        case _:
+          path.arcToPoint(Offset(number(i + 2), number(i + 3)), radius: Radius.circular(first), clockwise: all[i + 1] == '1');
+      }
+      i += figure == 'A' ? 4 : 2;
+    }
+    return path;
+  }
+
+  /// Each letter takes its colour, then they slide on their plate.
+  void _pieces() {
+    const size = .4, colors = [Color(0xFF35D07A), Color(0xFFF5F5F2), Color(0xFFFF5A2B)];
+    final apart = 1 - _stay(.42, .56, .9, .99), back = _stay(.4, .52, .92, .99);
+    _on
+      ..save()
+      ..translate(80 - 156 * size, 60)
+      ..scale(size);
+    Offset away(int i) => Offset((i - 1) * 22 * apart, -14 * apart);
+    // What holds them comes from below.
+    if (back > 0) {
+      for (final (width, path) in _letters) {
+        _on.drawPath(path.shift(Offset(0, 46 * (1 - back) + 3)), _line(const Color(0xFF5B6472).withValues(alpha: back), width + 13));
+      }
+    }
+    for (final (i, (width, path)) in _letters.indexed) {
+      final from = .06 + i * .11, worn = _stay(from, from + .07, .92, .99), at = path.shift(away(i)), color = Color.lerp(_grey, colors[i], worn)!;
+      _on
+        ..drawPath(at.shift(const Offset(0, 4.5)), _line(Color.lerp(color, Colors.black, .42)!, width))
+        ..drawPath(at, _line(color, width));
+    }
+    _on.restore();
+    const spots = [Offset(29, 47), Offset(80, 47), Offset(133, 47)];
+    for (final (i, spot) in spots.indexed) {
+      final from = .02 + i * .11;
+      _finger(spot, seen: _stay(from, from + .04, from + .08, from + .12), down: _stay(from + .02, from + .05, from + .07, from + .1));
+    }
   }
 
   /// How high the picture stands at this place, from 0 to 1.

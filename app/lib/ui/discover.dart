@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../state/guide.dart';
 import '../state/printers.dart';
 import '../state/studio.dart';
 import 'advisor_sheet.dart';
@@ -17,6 +18,7 @@ import 'widgets.dart';
 /// What the app can do, in a few words each.
 const ideas = {
   Scene.hands: ('Tout au doigt', 'Glissez, tournez : la pièce suit.'),
+  Scene.pieces: ('Un logo en couleurs', 'Suivez le guide : une pièce, une couleur.'),
   Scene.relief: ('Une photo en relief', 'Un logo, un dessin, un visage, à imprimer.'),
   Scene.text: ('Votre texte dessus', 'Un prénom, une étiquette, sur n’importe quelle pièce.'),
   Scene.pose: ('La meilleure pose', 'Moins de supports, moins de filament, trouvés pour vous.'),
@@ -62,6 +64,8 @@ Future<void> tryIdea(BuildContext context, Scene idea) async {
     case Scene.hands:
       await studio.discovery.forget(GestureHint.all);
       if (await object(boat)) await studio.setTool(Tool.none);
+    case Scene.pieces:
+      await ColorGuide.start(studio);
     case Scene.relief:
       await studio.pickPicture();
     case Scene.text:

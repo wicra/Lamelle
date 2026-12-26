@@ -16,6 +16,7 @@ import 'ears.dart';
 import 'discovery.dart';
 import 'emboss.dart';
 import 'follow.dart';
+import 'guide.dart';
 import 'handles.dart';
 import 'heights.dart';
 import 'intake.dart';
@@ -207,6 +208,15 @@ class Studio extends ChangeNotifier {
   late final Troubles troubles = Troubles(this);
   late final Handles handles = Handles(this);
   late final Discovery discovery = Discovery(this);
+
+  /// What is being shown step by step, if anything.
+  Guide? guide;
+
+  @override
+  void notifyListeners() {
+    guide?.look();
+    super.notifyListeners();
+  }
 
   /// A file is on its way to a printer.
   bool sending = false;
