@@ -31,6 +31,8 @@
   - téléphone couché, les réglages ont plus de place : la recherche est à côté des onglets ;
   - le nom d'un champ est dans le champ, et non plus à cheval sur son bord.
 - « Remplir le plateau » poussait les autres pièces hors du plateau. Elles restent maintenant où elles sont, et l'app remplit autour.
+- Imprimantes Klipper : quitter l'app un instant puis y revenir laissait la page de l'imprimante figée.
+- Avec « Objet par objet » choisi pour un seul plateau, l'app proposait une pause à une couche, qui n'aurait rien fait.
 - « Retour », touché pendant que l'app travaillait, pouvait fermer deux pages au lieu d'une.
 - « Optimiser » s'arrêtait net quand rien n'était à imprimer sur le plateau ; l'app le dit.
 - Vue 3D : de très près, des carrés clairs pouvaient apparaître sur le plateau.

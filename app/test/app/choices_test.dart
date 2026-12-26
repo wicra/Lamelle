@@ -10,10 +10,12 @@ import 'package:slicer_mobile/state/printers.dart';
 import 'package:slicer_mobile/state/remedies.dart';
 import 'package:slicer_mobile/ui/advisor_sheet.dart';
 import 'package:slicer_mobile/ui/layer_sheet.dart';
+import 'package:slicer_mobile/ui/monitor_page.dart';
 import 'package:slicer_mobile/ui/parts_bar.dart';
 import 'package:slicer_mobile/ui/preview_view.dart';
 import 'package:slicer_mobile/ui/printers_view.dart';
 import 'package:slicer_mobile/ui/purge_page.dart';
+import 'package:slicer_mobile/ui/widgets.dart';
 
 import '../fake_centauri.dart';
 import '../fake_home_assistant.dart';
@@ -367,6 +369,54 @@ void main() {
     expect(device.alerts.single, startsWith('L’imprimante ne répond plus\nNeptune : '));
     await phone.wait(600);
     expect(device.alerts, hasLength(1));
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('the app is left on the page of the printer, then found again', (tester) async {
+    final klipper = FakeKlipper()
+      ..state = 'printing'
+      ..progress = .5;
+    await klipper.open();
+    addTearDown(klipper.close);
+    final home = FakeHomeAssistant();
+    await home.open();
+    addTearDown(home.close);
+    final near = await FakeCentauri.atHome();
+    if (near == null) return;
+    final phone = await Phone.ready(tester, folder);
+
+    Future<void> leaveAndComeBack(SavedPrinter printer, void Function() news, String told) async {
+      openPage<void>(tester.element(find.byTooltip('Menu')), MonitorPage(printer: printer)).ignore();
+      await phone.until(() => find.textContaining('50').evaluate().isNotEmpty, seconds: 20);
+      for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      news();
+      for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await phone.until(() => find.textContaining(told).evaluate().isNotEmpty, seconds: 20);
+      await phone.back();
+    }
+
+    await leaveAndComeBack(SavedPrinter(kind: PrinterKind.klipper, name: 'Neptune', host: klipper.host), () => klipper.progress = .75, '75');
+    home.values.addAll({'sensor.current_status': 'printing', 'sensor.print_status': 'printing', 'sensor.percent_complete': '50'});
+    await leaveAndComeBack(
+      SavedPrinter(kind: PrinterKind.homeAssistant, name: 'De loin', host: home.url, code: 'long', serial: 'entry1', longLived: true),
+      () => home.change({'sensor.percent_complete': '75'}),
+      '75',
+    );
+    // This one gets tired of too many connections: none is kept meanwhile.
+    near
+      ..status = 2
+      ..detail = 2075
+      ..progress = 50;
+    await leaveAndComeBack(
+      const SavedPrinter(kind: PrinterKind.centauri2, name: 'Atelier', host: '127.0.0.1', code: 'secret', serial: 'SN1'),
+      () => near.progress = 75,
+      '75',
+    );
     await phone.stop();
   }, skip: noEngine != false);
 }

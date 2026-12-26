@@ -16,7 +16,10 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
   final int port;
   @override
   final Duration timeout;
-  late final _http = HttpClient()..connectionTimeout = timeout;
+
+  /// Closed when the app is left; opened again when it is back.
+  HttpClient? _open;
+  HttpClient get _http => _open ??= HttpClient()..connectionTimeout = timeout;
 
   Uri _uri(String path, [Map<String, String>? query]) => Uri(scheme: 'http', host: host, port: port, path: path, queryParameters: query);
 
@@ -272,7 +275,10 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
   }
 
   @override
-  Future<void> close() async => _http.close();
+  Future<void> close() async {
+    _open?.close();
+    _open = null;
+  }
 }
 
 /// No answer in time.
