@@ -5,6 +5,9 @@ import 'dart:io';
 class FakeKlipper {
   late final HttpServer _server;
 
+  /// Why it refuses the orders, if so.
+  String? refuses;
+
   /// Whether it hears without answering.
   bool silent = false;
   String state = 'standby';
@@ -33,6 +36,16 @@ class FakeKlipper {
         size = await request.fold<int>(0, (all, piece) => all + piece.length);
       } on HttpException {
         return; // cut in the middle
+      }
+      if (refuses != null && request.method == 'POST') {
+        request.response
+          ..statusCode = 400
+          ..write(
+            jsonEncode({
+              'error': {'message': refuses},
+            }),
+          );
+        return request.response.close();
       }
       if (path.endsWith('/upload')) received.add(size);
       if (path == '/printer/print/start') {

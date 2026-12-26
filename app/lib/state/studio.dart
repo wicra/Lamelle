@@ -272,8 +272,13 @@ class Studio extends ChangeNotifier {
       }
       if (refused) {
         await projects.create(recursive: true);
-        await File(_autosave).rename('${projects.path}/Plateau récupéré.3mf');
-        welcome = 'Le dernier plateau n’a pas pu être rouvert. Il est gardé dans vos projets, sous le nom « Plateau récupéré ».';
+        // Beside the one of another time.
+        var name = 'Plateau récupéré';
+        for (var i = 2; File('${projects.path}/$name.3mf').existsSync(); i++) {
+          name = 'Plateau récupéré $i';
+        }
+        await File(_autosave).rename('${projects.path}/$name.3mf');
+        welcome = 'Le dernier plateau n’a pas pu être rouvert. Il est gardé dans vos projets, sous le nom « $name ».';
       }
     }
     final files = [for (final f in prefs['gcodes'] as List? ?? const []) f as Json];
