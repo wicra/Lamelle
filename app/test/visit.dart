@@ -49,11 +49,48 @@ class Visit {
     await phone.shoot('190-$name-$screen');
     for (final guideline in [androidTapTargetGuideline, labeledTapTargetGuideline]) {
       final verdict = await guideline.evaluate(phone.tester);
-      if (!verdict.passed) faults.add('== $screen\n${verdict.reason}');
+      if (verdict.passed) continue;
+      final left = await _besideTheEdge(guideline, verdict.reason!);
+      if (left.isNotEmpty) faults.add('== $screen\n${left.join('\n')}');
     }
     _cut(screen);
     await _fields(screen);
   }
+
+  /// A button half out of what scrolls is no fault: those are left out that are fine a little higher or lower.
+  Future<List<String>> _besideTheEdge(AccessibilityGuideline guideline, String reason) async {
+    // By their name, or else by what they are.
+    String name(String one) =>
+        RegExp('(?:label|tooltip): "([^"]*)').firstMatch(one)?.group(1) ?? RegExp(r'flags:\s*\[[^\]]*\]').firstMatch(one)?.group(0) ?? '';
+    Map<String, String> each(String text) => {
+      for (final one in text.split(RegExp('(?=SemanticsNode#)')))
+        if (one.startsWith('Semantics')) name(one): one,
+    };
+    var found = each(reason);
+    final state = _scrolled();
+    if (state == null) return [...found.values];
+    final at = state.position.pixels;
+    for (final by in const [30.0, -30.0]) {
+      final to = (at + by).clamp(0.0, state.position.maxScrollExtent);
+      if (to == at) continue;
+      state.position.jumpTo(to);
+      await phone.wait(100);
+      final again = each((await guideline.evaluate(phone.tester)).reason ?? '');
+      found = {
+        for (final MapEntry(:key, :value) in found.entries)
+          if (again.containsKey(key)) key: value,
+      };
+    }
+    state.position.jumpTo(at);
+    await phone.wait(100);
+    return [...found.values];
+  }
+
+  /// What scrolls on this screen. Not the field of a number, which scrolls too, nor a grid that leaves it to its page.
+  ScrollableState? _scrolled() => phone.tester
+      .stateList<ScrollableState>(find.byType(Scrollable).hitTestable())
+      .where((s) => s.position.axis == Axis.vertical && s.position.viewportDimension > 90 && s.widget.physics is! NeverScrollableScrollPhysics)
+      .lastOrNull;
 
   /// Words that end with « … »: only what the user named may, and what says it whole elsewhere.
   void _cut(String screen) {
@@ -93,11 +130,7 @@ class Visit {
   /// To the end of the page, a screen at a time.
   Future<void> pages(String screen) async {
     await phone.wait(400);
-    // Not the field of a number, which scrolls too, nor a grid that leaves it to its page.
-    final state = phone.tester
-        .stateList<ScrollableState>(find.byType(Scrollable).hitTestable())
-        .where((s) => s.position.axis == Axis.vertical && s.position.viewportDimension > 90 && s.widget.physics is! NeverScrollableScrollPhysics)
-        .lastOrNull;
+    final state = _scrolled();
     if (state == null) return check(screen);
     for (var part = 0; ; part++) {
       final at = state.position.pixels;

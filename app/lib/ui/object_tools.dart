@@ -193,23 +193,27 @@ class _CopyPanelState extends State<_CopyPanel> {
   @override
   Widget build(BuildContext context) {
     final studio = context.studio;
+    final fill = TextButton(
+      onPressed: () => studio.edit('fill', studio.targetObjects),
+      child: const Text('Remplir le plateau', textAlign: TextAlign.center),
+    );
+    // The two words do not fit side by side on a small phone.
+    final narrow = MediaQuery.sizeOf(context).width < 390;
+    final count = Row(
+      children: [
+        IconButton.filledTonal(tooltip: 'Moins', onPressed: _copies > 1 ? () => setState(() => _copies--) : null, icon: const Icon(Icons.remove)),
+        SizedBox(width: 44, child: FitText('$_copies', style: context.texts.titleMedium)),
+        IconButton.filledTonal(tooltip: 'Plus', onPressed: _copies < 50 ? () => setState(() => _copies++) : null, icon: const Icon(Icons.add)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.tonal(onPressed: () => studio.edit('duplicate', {...studio.targetObjects, 'copies': _copies}), child: const FitText('Copier')),
+        ),
+        if (!narrow) SizedBox(width: 108, child: fill),
+      ],
+    );
     return Padding(
       padding: panelPadding,
-      child: Row(
-        children: [
-          IconButton.filledTonal(onPressed: _copies > 1 ? () => setState(() => _copies--) : null, icon: const Icon(Icons.remove)),
-          SizedBox(width: 44, child: FitText('$_copies', style: context.texts.titleMedium)),
-          IconButton.filledTonal(onPressed: _copies < 50 ? () => setState(() => _copies++) : null, icon: const Icon(Icons.add)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: FilledButton.tonal(onPressed: () => studio.edit('duplicate', {...studio.targetObjects, 'copies': _copies}), child: const FitText('Copier')),
-          ),
-          TextButton(
-            onPressed: () => studio.edit('fill', studio.targetObjects),
-            child: const Text('Remplir le\nplateau', textAlign: TextAlign.center),
-          ),
-        ],
-      ),
+      child: narrow ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [count, fill]) : count,
     );
   }
 }
