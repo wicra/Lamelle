@@ -227,7 +227,17 @@ class Phone {
     await check(box.top >= 0 && box.bottom <= free + 1, 'The keyboard hides the field: $box, free down to $free');
     tester.testTextInput.enterText(text);
     await wait(150);
-    await check(find.descendant(of: field, matching: find.text(text.replaceAll('\n', ''))).evaluate().isNotEmpty, 'Nothing is written in $field');
+    await check(
+      find
+          .descendant(
+            of: field,
+            matching: find.byWidgetPredicate((w) => w is EditableText && w.controller.text.replaceAll('\n', '') == text.replaceAll('\n', '')),
+            matchRoot: true,
+          )
+          .evaluate()
+          .isNotEmpty,
+      'Nothing is written in $field',
+    );
     if (!done) return;
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await wait();
