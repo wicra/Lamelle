@@ -683,6 +683,7 @@ class _PrepareBar extends StatelessWidget {
     // Names take room: only when they tell something.
     final count = presets.filaments.length;
     final named = count == 1 || count <= 3 && presets.filaments.map((f) => f.label).toSet().length > 1;
+    final settings = '${presets.layerHeight > 0 ? '${formatNumber(presets.layerHeight, 2)} mm · ' : ''}${profileName(presets.printLabel)}';
     return Padding(
       padding: const EdgeInsets.all(10),
       child: Column(
@@ -709,7 +710,8 @@ class _PrepareBar extends StatelessWidget {
                       tooltip: 'Réglages d’impression',
                       avatar: Icon(Icons.layers_outlined, size: 20, color: context.colors.onSurfaceVariant),
                       label: Text(
-                        '${presets.layerHeight > 0 ? '${formatNumber(presets.layerHeight, 2)} mm · ' : ''}${profileName(presets.printLabel)}${presets.printDirty ? ' •' : ''}',
+                        '$settings${presets.printDirty ? ' •' : ''}',
+                        semanticsLabel: 'Réglages d’impression : $settings${presets.printDirty ? ', modifiés' : ''}',
                       ),
                       onPressed: () => _openSettings(context),
                     ),
