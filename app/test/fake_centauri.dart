@@ -111,6 +111,26 @@ class FakeCentauri {
     });
   }
 
+  /// On the ports of a real one, which a single test can have at a time: the others wait for their turn.
+  /// Null where they cannot be opened, and the test is skipped.
+  static Future<FakeCentauri?> atHome() async {
+    final turn = await File('${Directory.systemTemp.path}/fake-centauri.lock').open(mode: FileMode.write);
+    await turn.lock(FileLock.blockingExclusive);
+    final printer = FakeCentauri();
+    try {
+      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
+    } on SocketException catch (e) {
+      await turn.close();
+      markTestSkipped('Needs the ports of a printer: $e');
+      return null;
+    }
+    addTearDown(() async {
+      await printer.close();
+      await turn.close();
+    });
+    return printer;
+  }
+
   Future<void> close() async {
     udp.close();
     await mqtt.close();

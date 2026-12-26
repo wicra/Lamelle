@@ -129,14 +129,8 @@ void main() {
     final home = FakeHomeAssistant()..two = true;
     await home.open();
     addTearDown(home.close);
-    final printer = FakeCentauri();
-    try {
-      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
-    } on SocketException catch (e) {
-      markTestSkipped('Needs the ports of a printer: $e');
-      return;
-    }
-    addTearDown(printer.close);
+    final printer = await FakeCentauri.atHome();
+    if (printer == null) return;
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
     await phone.tap(find.byTooltip('Menu'));

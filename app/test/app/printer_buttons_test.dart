@@ -18,22 +18,10 @@ void main() {
 
   const workshop = SavedPrinter(kind: PrinterKind.centauri2, name: 'Atelier', host: '127.0.0.1', code: 'secret', serial: 'SN1');
 
-  Future<FakeCentauri?> open() async {
-    final printer = FakeCentauri();
-    try {
-      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
-    } on SocketException catch (e) {
-      markTestSkipped('Needs the ports of a printer: $e');
-      return null;
-    }
-    addTearDown(printer.close);
-    return printer;
-  }
-
   Finder page() => find.byType(Scrollable).hitTestable().last;
 
   testWidgets('heat, fans, moves, spools, upkeep and emergency', (tester) async {
-    final printer = await open();
+    final printer = await FakeCentauri.atHome();
     if (printer == null) return;
     final phone = await Phone.ready(tester, folder);
     await phone.studio.savePrinters([workshop]);
@@ -118,7 +106,7 @@ void main() {
   }, skip: noEngine != false);
 
   testWidgets('its files and its history', (tester) async {
-    final printer = await open();
+    final printer = await FakeCentauri.atHome();
     if (printer == null) return;
     final phone = await Phone.ready(tester, folder);
     await phone.studio.savePrinters([workshop]);
@@ -169,7 +157,7 @@ void main() {
   }, skip: noEngine != false);
 
   testWidgets('one printer among two, and one that refuses', (tester) async {
-    final printer = await open();
+    final printer = await FakeCentauri.atHome();
     if (printer == null) return;
     final phone = await Phone.ready(tester, folder);
     await phone.studio.savePrinters([

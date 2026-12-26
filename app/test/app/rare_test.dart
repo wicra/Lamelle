@@ -18,14 +18,8 @@ void main() {
   tearDown(() => folder.deleteSync(recursive: true));
 
   testWidgets('a file that does not say what it needs, and a place without a spool', (tester) async {
-    final printer = FakeCentauri();
-    try {
-      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
-    } on SocketException catch (e) {
-      markTestSkipped('Needs the ports of a printer: $e');
-      return;
-    }
-    addTearDown(printer.close);
+    final printer = await FakeCentauri.atHome();
+    if (printer == null) return;
     final phone = await Phone.ready(tester, folder);
     await phone.studio.savePrinters([const SavedPrinter(kind: PrinterKind.centauri2, name: 'Atelier', host: '127.0.0.1', code: 'secret', serial: 'SN1')]);
     await phone.tap(Icons.more_vert);
