@@ -41,6 +41,7 @@ class MeasurePanel extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Wrap(
                   spacing: 8,
+                  runSpacing: 4,
                   children: [
                     for (final (i, feature) in features.indexed)
                       InputChip(

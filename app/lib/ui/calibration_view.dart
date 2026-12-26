@@ -204,6 +204,7 @@ class _CalibrationTestPageState extends State<CalibrationTestPage> {
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Wrap(
                         spacing: 8,
+                        runSpacing: 4,
                         children: [
                           for (final (i, f) in filaments.indexed)
                             ChoiceChip(
@@ -287,6 +288,7 @@ class _CalibrationTestPageState extends State<CalibrationTestPage> {
 
   Widget _chips<T>(List<T> all, T chosen, String Function(T) name, ValueChanged<T> choose) => Wrap(
     spacing: 8,
+    runSpacing: 4,
     children: [for (final one in all) ChoiceChip(label: Text(name(one)), showCheckmark: false, selected: one == chosen, onSelected: (_) => choose(one))],
   );
 

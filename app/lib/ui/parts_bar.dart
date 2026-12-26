@@ -244,6 +244,7 @@ class _AddPartSheetState extends State<AddPartSheet> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Wrap(
             spacing: 8,
+            runSpacing: 4,
             children: [
               for (final role in const [Role.negative, Role.part, Role.modifier, Role.blocker, Role.enforcer])
                 ChoiceChip(

@@ -515,6 +515,7 @@ class PlateSettings extends StatelessWidget {
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
+            runSpacing: 4,
             children: [
               for (final (value, label) in [('', 'Comme le projet'), ...values])
                 ChoiceChip(

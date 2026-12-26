@@ -156,6 +156,7 @@ class _HeatSheetState extends State<_HeatSheet> {
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
+          runSpacing: 4,
           children: [
             for (final type in usualHeat.keys)
               ChoiceChip(
@@ -548,6 +549,7 @@ class _SpoolSheetState extends State<_SpoolSheet> {
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
+            runSpacing: 4,
             children: [
               for (final type in _filaments.keys)
                 ChoiceChip(
@@ -567,6 +569,7 @@ class _SpoolSheetState extends State<_SpoolSheet> {
             const SizedBox(height: 4),
             Wrap(
               spacing: 8,
+              runSpacing: 4,
               children: [
                 for (final name in _filaments[_type]!)
                   ChoiceChip(label: Text(name), showCheckmark: false, selected: _name == name, onSelected: (_) => setState(() => _name = name)),

@@ -21,6 +21,12 @@
 
 **Corrigé**
 - « Texte, logo » : le clavier se refermait dès qu'on touchait le texte d'une pièce, et rien ne s'écrivait.
+- Chaque page a été ouverte sur un petit téléphone, en grandes lettres, téléphone couché et sur tablette, et chaque champ rempli avec le clavier :
+  - le téléphone couché, le clavier cachait certains champs des réglages ;
+  - des boutons et des titres étaient coupés ou illisibles sur un petit écran, dont « Copier » ;
+  - un réglage laissé à l'imprimante affichait « nil » ; il affiche « Auto » ;
+  - des interrupteurs et des boutons sans nom pour les lecteurs d'écran en ont un.
+- Vue 3D : de très près, des carrés clairs pouvaient apparaître sur le plateau.
 
 **Plus solide**
 - Une coupure du réseau pendant un envoi ne l'arrête plus : il reprend tout seul, et l'ordre d'imprimer n'est jamais donné deux fois. Vérifié en coupant le réseau à des moments tirés au hasard, pour les trois façons de se connecter.

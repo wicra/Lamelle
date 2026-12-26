@@ -50,6 +50,7 @@ class _CombineSheetState extends State<CombineSheet> {
           Text('${widget.first.name}, avec :'),
           Wrap(
             spacing: 8,
+            runSpacing: 4,
             children: [
               for (final other in widget.others)
                 ChoiceChip(label: Text(other.name), showCheckmark: false, selected: other.id == _other.id, onSelected: (_) => setState(() => _other = other)),
