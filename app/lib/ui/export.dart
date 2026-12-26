@@ -14,12 +14,14 @@ Future<void> exportMesh(BuildContext context, String name, [Map<String, dynamic>
   final studio = context.readStudio;
   final format = await openSheet<String>(
     context,
-    ListView(
-      shrinkWrap: true,
-      children: [
-        for (final (format, use) in const [('stl', 'Le format que tout le monde lit'), ('drc', 'Bien plus léger, pour ElegooSlicer, OrcaSlicer et Lamelle')])
-          ListTile(leading: const Icon(Icons.view_in_ar), title: Text(format.toUpperCase()), subtitle: Text(use), onTap: () => closePage(context, format)),
-      ],
+    Builder(
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        children: [
+          for (final (format, use) in const [('stl', 'Le format que tout le monde lit'), ('drc', 'Bien plus léger, pour ElegooSlicer, OrcaSlicer et Lamelle')])
+            ListTile(leading: const Icon(Icons.view_in_ar), title: Text(format.toUpperCase()), subtitle: Text(use), onTap: () => closePage(context, format)),
+        ],
+      ),
     ),
   );
   if (format != null) await exportFile(studio, 'export.stl', format, name, objects);

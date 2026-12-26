@@ -41,6 +41,20 @@ void main() {
     await phone.tap('PLA atelier');
     await phone.tap('Utiliser');
     expect((studio.presets.filaments.single.label, await setting('filament', 'nozzle_temperature')), ('PLA atelier', '217'));
+    // With two of them, it asks which one.
+    await studio.addFilament();
+    await studio.setFilaments([
+      for (final (i, f) in studio.presets.filaments.indexed) f.copyWith(preset: ['Elegoo PLA @EC2', 'Elegoo PETG @EC2'][i]),
+    ]);
+    await phone.wait();
+    await phone.tap('PLA atelier');
+    await phone.tap('Utiliser');
+    expect(find.text('À la place de quel filament ?'), findsOneWidget);
+    await phone.tap(find.text('Elegoo PETG'));
+    expect(find.text('À la place de quel filament ?'), findsNothing);
+    expect([for (final f in studio.presets.filaments) f.label], ['Elegoo PLA', 'PLA atelier']);
+    await studio.setFilaments([studio.presets.filaments.last]);
+    await phone.wait();
 
     // Asks before it replaces those that exist.
     await phone.tap('Importer des profils');

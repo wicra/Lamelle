@@ -695,10 +695,13 @@ Future<T?> openPage<T>(BuildContext context, Widget child) {
   );
 }
 
-/// Closes the page, the sheet or the question that shows `context`. Nothing when it is already closing, as when the back button was
-/// touched while the app was working: the one below stays.
+/// Closes the page, the sheet or the question that shows `context`: one is not meant to close what another one opened. Nothing when it is
+/// already closing, as when the back button was touched while the app was working: the one below stays.
 void closePage<T>(BuildContext context, [T? result]) {
-  if (ModalRoute.isCurrentOf(context) ?? false) Navigator.pop(context, result);
+  final route = ModalRoute.of(context);
+  if (route != null && !route.isActive) return;
+  assert(route?.isCurrent ?? true, 'This context is not that of the page on top');
+  Navigator.pop(context, result);
 }
 
 Future<bool?> confirm(BuildContext context, String text, {String yes = 'Oui', String no = 'Non', String? title}) => showDialog<bool>(

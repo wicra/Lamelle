@@ -28,20 +28,22 @@ class _PrinterChoiceState extends State<PrinterChoice> {
     if (model.variants.length > 1) {
       final picked = await openSheet<String>(
         context,
-        ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('Diamètre de la buse', style: context.texts.titleMedium),
-            ),
-            for (final v in model.variants)
-              ListTile(
-                title: Text('${v.nozzle.replaceFirst('.', ',')} mm'),
-                subtitle: v == usual ? const Text('La plus courante') : null,
-                onTap: () => closePage(context, v.preset),
+        Builder(
+          builder: (context) => ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('Diamètre de la buse', style: context.texts.titleMedium),
               ),
-          ],
+              for (final v in model.variants)
+                ListTile(
+                  title: Text('${v.nozzle.replaceFirst('.', ',')} mm'),
+                  subtitle: v == usual ? const Text('La plus courante') : null,
+                  onTap: () => closePage(context, v.preset),
+                ),
+            ],
+          ),
         ),
       );
       if (picked == null) return;
