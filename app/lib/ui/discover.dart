@@ -145,6 +145,19 @@ class IdeaCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final (name, words) = ideas[idea]!;
     final tried = context.studio.discovery.knows(idea.name);
+    Widget title(double size, FontWeight weight) => Row(
+      children: [
+        Expanded(
+          child: FitText(
+            name,
+            alignment: Alignment.centerLeft,
+            style: TextStyle(fontSize: size, fontWeight: weight),
+          ),
+        ),
+        // Not green: some of the pictures say « good » that way.
+        if (tried) Icon(Icons.check, size: size + 1, color: context.colors.onSurfaceVariant),
+      ],
+    );
     return Semantics(
       button: true,
       label: tried ? '$name. $words Déjà essayé' : '$name. $words',
@@ -159,24 +172,9 @@ class IdeaCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    SceneView(idea),
-                    if (tried) const Positioned(top: 7, right: 7, child: Icon(Icons.check_circle, size: 16, color: Color(0xFF3FBF7F))),
-                  ],
-                ),
-              ),
+              Expanded(child: SceneView(idea)),
               if (small)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
-                  child: FitText(
-                    name,
-                    alignment: Alignment.centerLeft,
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                  ),
-                )
+                Padding(padding: const EdgeInsets.fromLTRB(10, 6, 10, 8), child: title(12.5, FontWeight.w600))
               else
                 SizedBox(
                   height: MediaQuery.textScalerOf(context).scale(76) + 24,
@@ -185,11 +183,7 @@ class IdeaCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        FitText(
-                          name,
-                          alignment: Alignment.centerLeft,
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                        ),
+                        title(15, FontWeight.w700),
                         const SizedBox(height: 3),
                         Text(words, style: TextStyle(fontSize: 12.5, height: 1.25, color: context.colors.onSurfaceVariant)),
                       ],
