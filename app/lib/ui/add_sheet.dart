@@ -33,6 +33,15 @@ class AddSheet extends StatelessWidget {
           },
         ),
         ListTile(
+          leading: const Icon(Icons.image_outlined),
+          title: const Text('Une image'),
+          subtitle: const Text('Logo en couleurs, photo en relief, lithophanie'),
+          onTap: () {
+            Navigator.pop(context);
+            studio.pickPicture();
+          },
+        ),
+        ListTile(
           leading: const Icon(Icons.title),
           title: const Text('Un texte ou un logo'),
           subtitle: const Text('En volume, à imprimer seul'),

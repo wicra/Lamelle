@@ -72,7 +72,7 @@
                 <data android:mimeType="text/x.gcode" />
                 <data android:mimeType="text/x-gcode" />
                 <data android:mimeType="application/x-gcode" />
-                <data android:mimeType="image/svg+xml" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
         <service android:name=".WorkService" android:exported="false" android:foregroundServiceType="dataSync" />

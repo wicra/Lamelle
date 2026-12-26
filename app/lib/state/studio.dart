@@ -119,6 +119,7 @@ class Studio extends ChangeNotifier {
   /// What the engine says, or only has a code for.
   static String words(String text) => _words[text] ?? text;
   static const _words = {
+    'picture-empty': 'Rien à imprimer : donnez un filament à une couleur au moins.',
     'too-large': 'Le modèle dépasse du plateau : posez-le autrement, réduisez-le ou coupez-le.',
     'no-corner': 'Cet objet n’a pas d’angle vif. Touchez son bord là où il faut le tenir.',
     'ears-lost': 'Les oreilles de bordure qui ne touchent plus le plateau ont été enlevées.',
@@ -637,6 +638,23 @@ class Studio extends ChangeNotifier {
     await engine.call('view.frame');
     unawaited(_lookAt([for (final o in here.take(20)) o.id], decided: decided));
   });
+
+  /// Lets the user choose a picture, to make a piece of it.
+  Future<void> pickPicture() async {
+    final files = await run(device.pickPictures);
+    if (files != null && files.isNotEmpty) await intake.open(files);
+  }
+
+  /// See [PictureModel], which says what to make of it.
+  Future<void> addPicture(String name, Json request) async {
+    final blank = !scene.hasProject, before = {for (final o in scene.objects) o.id};
+    final reply = await engine.call('picture.add', request) as Json;
+    if (blank) projectName = name;
+    await adoptScene(reply);
+    await show(Stage.prepare);
+    await select({for (final o in scene.objects.where((o) => !before.contains(o.id))) o.instances.first.id});
+    await engine.call('view.frame');
+  }
 
   /// Adds a file. What a CAD program made takes a while to become triangles: one sees how far it is, and may give up, which answers null.
   Future<Json?> _read(PickedFile file, Json how) async {

@@ -36,6 +36,9 @@ class TestDevice extends DesktopDevice {
   Future<List<PickedFile>> pickModels() async => picked;
 
   @override
+  Future<List<PickedFile>> pickPictures() async => picked;
+
+  @override
   Future<bool> saveCopy(String path, String name) async {
     shared.add((name, await File(path).readAsBytes()));
     return true;

@@ -2435,11 +2435,22 @@ class Pictures(unittest.TestCase):
         to = f"{work}/look.rgba"
         pixels = self.pixels(400, 200, self.logo)
         look = engine("picture.look", kind="colors", size=80, inks=[dict(i, shown="#00FF00") if i["slot"] == 3 else i for i in self.INKS], to=to, **pixels)
-        data = pathlib.Path(to).read_bytes()
-        at = lambda x, y: tuple(data[4 * (y * 400 + x):][:4])
-        self.assertEqual((at(5, 5)[3], at(140, 100), at(200, 100)), (0, self.BLUE, (0, 255, 0, 255)))
+        def at(x, y):
+            """In mm from the middle of the disc."""
+            data = pathlib.Path(to).read_bytes()
+            self.assertEqual(len(data), look["width"] * look["height"] * 4)
+            column, row = (int((v / s + 0.5) * n) for v, s, n in ((x, look["size"][0], look["width"]), (y, look["size"][1], look["height"])))
+            return tuple(data[4 * (row * look["width"] + column):][:4])
+        self.assertEqual((at(-14, -14)[3], at(-12, 0), at(0, 0)), (0, self.BLUE, (0, 255, 0, 255)))
         self.assertAlmostEqual(look["size"][0], 32, delta=0.1)
         self.assertLess(look["thin"], 0.01)
+        # With what is under, which goes around.
+        look = engine("picture.look", kind="colors", size=80, inks=self.INKS, base=1, margin=3, baseShape="plate", under={"color": "#FFEEDD", "slot": 1}, to=to, **pixels)
+        self.assertEqual((at(-14, -14), at(-17.5, 0), at(-12, 0)), ((255, 238, 221, 255), (255, 238, 221, 255), self.BLUE))
+        self.assertAlmostEqual(look["size"][0], 38, delta=0.1)
+        look = engine("picture.look", kind="relief", size=80, low=1, high=2, frame=4, inks=[{"color": "#102030"}], to=to, **pixels)
+        self.assertEqual([round(v, 1) for v in look["size"]], [88, 48, 2])
+        self.assertEqual(at(-42, 0), (16, 32, 48, 255))
         # As small as a coin, nothing of it can be drawn.
         def lines(x, y):
             return self.BLUE if x // 3 % 4 == 0 else self.WHITE

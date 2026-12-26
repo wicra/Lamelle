@@ -745,38 +745,75 @@ double slope_light(const Field &heights, int x, int y, double pixel)
     return std::clamp(1. + 0.35 * (dx + dy) / std::sqrt(1. + 0.3 * (dx * dx + dy * dy)), 0.35, 1.6);
 }
 
-Bitmap look_of(const Request &wanted, const Labels *labels)
+// Calls put(x, y) for each pixel whose middle is in the shape. The corner is that of the top left, in mm.
+template<class Put> void fill(const ExPolygons &shapes, const Vec2d &corner, double pixel, const Bitmap &on, Put put)
 {
-    Bitmap out(wanted.picture.width, wanted.picture.height);
-    if (labels != nullptr) {
-        const std::vector<int> levels = wanted.levels();
-        Field                  heights(out.width, out.height, 0.f);
-        for (size_t i = 0; i < out.data.size(); ++i) {
-            const uint8_t label = labels->data[i];
-            if (label >= wanted.inks.size() || wanted.inks[label].slot <= 0) continue;
-            const Ink &ink  = wanted.inks[label];
-            out.data[i]     = ink.shown;
-            heights.data[i] = float(wanted.thick * (wanted.stacked ? 1. + double(std::find(levels.begin(), levels.end(), ink.slot) - levels.begin()) : 1.));
+    std::vector<std::vector<double>> sides(size_t(on.height));
+    auto cross = [&](const Polygon &loop) {
+        for (size_t i = 0; i < loop.points.size(); ++i) {
+            const Vec2d  a = unscaled(loop.points[i]), b = unscaled(loop.points[(i + 1) % loop.points.size()]);
+            const double from = (corner.y() - a.y()) / pixel - 0.5, to = (corner.y() - b.y()) / pixel - 0.5;
+            for (int y = std::max(0, int(std::ceil(std::min(from, to)))); y < std::min(double(on.height), std::max(from, to)); ++y)
+                sides[size_t(y)].push_back((a.x() + (b.x() - a.x()) * (y - from) / (to - from) - corner.x()) / pixel - 0.5);
         }
-        soften(heights, 0.8);
-        each_row(out.height, [&](int y) {
-            for (int x = 0; x < out.width; ++x)
-                if (Pixel &p = out.at(x, y); p.opaque > 0) p = lit(p, slope_light(heights, x, y, wanted.pixel));
-        });
-        return out;
+    };
+    for (const ExPolygon &shape : shapes) {
+        cross(shape.contour);
+        for (const Polygon &hole : shape.holes) cross(hole);
     }
-    Field       heights = wanted.light();
-    const Pixel shown   = wanted.inks.empty() ? Pixel{230, 230, 230, 255} : wanted.inks.front().shown;
-    if (wanted.kind == "light") { // seen with a lamp behind it
+    each_row(on.height, [&](int y) {
+        std::vector<double> &row = sides[size_t(y)];
+        std::sort(row.begin(), row.end());
+        for (size_t i = 0; i + 1 < row.size(); i += 2)
+            for (int x = std::max(0, int(std::ceil(row[i]))); x < std::min(double(on.width), row[i + 1]); ++x) put(x, y);
+    });
+}
+
+// From above, with a light on the left. It is drawn from the pieces themselves: what is not printed is not there.
+Bitmap look_of(const Request &wanted, const std::vector<Sheet> &sheets)
+{
+    const BoundingBox box   = get_extents(sheets.front().shape);
+    const Vec2d       size  = unscaled(box.size()), corner(unscaled(box.min.x()), unscaled(box.max.y()));
+    const double      pixel = std::max(size.x(), size.y()) / 1000.;
+    Bitmap            out(std::max(1, int(std::ceil(size.x() / pixel))), std::max(1, int(std::ceil(size.y() / pixel))));
+    Field             heights(out.width, out.height, 0.f);
+    for (const Sheet &sheet : sheets) {
+        Pixel color = wanted.under.shown;
+        if (&sheet != &sheets.front() || wanted.base <= 0.)
+            for (const Ink &i : wanted.inks)
+                if (i.slot == sheet.slot) {
+                    color = i.shown;
+                    break;
+                }
+        color.opaque = 255;
+        fill(sheet.shape, corner, pixel, out, [&](int x, int y) {
+            out.at(x, y)     = color;
+            heights.at(x, y) = float(sheet.high);
+        });
+    }
+    soften(heights, 1.5);
+    each_row(out.height, [&](int y) {
+        for (int x = 0; x < out.width; ++x)
+            if (Pixel &p = out.at(x, y); p.opaque > 0) p = lit(p, slope_light(heights, x, y, pixel));
+    });
+    return out;
+}
+
+Bitmap look_of(const Request &wanted, const Surface &surface)
+{
+    const Field &heights = surface.heights;
+    Bitmap       out(heights.width, heights.height);
+    if (wanted.kind == "light") { // with a lamp behind it
+        const double range = std::max(0.01, wanted.high - wanted.low);
         for (size_t i = 0; i < out.data.size(); ++i) {
-            const double through = 1. - 0.92 * heights.data[i];
+            const double through = 1. - 0.92 * (heights.data[i] - wanted.low) / range;
             out.data[i] = {uint8_t(255. * std::min(1., through * 1.02)), uint8_t(247. * through), uint8_t(226. * std::pow(through, 1.15)), 255};
         }
         return out;
     }
-    for (float &v : heights.data) v = float(wanted.low + (wanted.high - wanted.low) * v);
+    const Pixel shown = wanted.inks.empty() ? Pixel{230, 230, 230, 255} : wanted.inks.front().shown;
     each_row(out.height, [&](int y) {
-        for (int x = 0; x < out.width; ++x) out.at(x, y) = lit(shown, slope_light(heights, x, y, wanted.pixel));
+        for (int x = 0; x < out.width; ++x) out.at(x, y) = lit(shown, slope_light(heights, x, y, surface.step));
     });
     return out;
 }
@@ -836,28 +873,29 @@ void Engine::register_picture()
             if (labs.size() > 1 && edge[c] * 10 > around * 6) result["back"] = c;
         return result;
     };
-    // The same request as picture.add, and to: a file that gets the pixels of what it will look like. thin: the share of what is drawn that
+    // The same request as picture.add, and to: a file that gets the pixels of what it will look like, seen from above. thin: the share of what is drawn that
     // is too thin for the nozzle.
     m_methods["picture.look"] = [this](const json &a) {
         const Request wanted(a);
-        json          result = {{"width", wanted.picture.width}, {"height", wanted.picture.height}};
-        double        thin   = 0.;
+        json          size;
+        double        thin = 0.;
+        Bitmap        look;
         if (wanted.colors()) {
-            const Labels labels = wanted.labels();
-            write_picture(look_of(wanted, &labels), a.at("to"));
-            const std::vector<Sheet> slabs = slabs_of(wanted, labels);
-            thin                          = lost_lines(slabs, m_presets->printers.get_edited_preset().config.option<ConfigOptionFloats>("nozzle_diameter")->values.front());
-            const BoundingBox box         = get_extents(slabs.front().shape);
-            result["size"]                = {unscaled(box.size().x()), unscaled(box.size().y()), slabs.back().high};
+            const std::vector<Sheet> sheets = slabs_of(wanted, wanted.labels());
+            look                            = look_of(wanted, sheets);
+            thin                            = lost_lines(sheets, m_presets->printers.get_edited_preset().config.option<ConfigOptionFloats>("nozzle_diameter")->values.front());
+            const BoundingBox box           = get_extents(sheets.front().shape);
+            size                            = {unscaled(box.size().x()), unscaled(box.size().y()), sheets.back().high};
         } else {
-            write_picture(look_of(wanted, nullptr), a.at("to"));
-            const double x = wanted.size + 2. * wanted.frame, y = wanted.pixel * wanted.picture.height + 2. * wanted.frame;
-            result["size"] = wanted.stand ? json{x, wanted.high, y} : json{x, y, wanted.high};
+            const Surface surface = surface_of(wanted);
+            look                  = look_of(wanted, surface);
+            const double x = (look.width - 1) * surface.step, y = (look.height - 1) * surface.step;
+            size = wanted.stand ? json{x, wanted.high, y} : json{x, y, wanted.high};
         }
-        result["thin"] = thin;
-        return result;
+        write_picture(look, a.at("to"));
+        return json{{"width", look.width}, {"height", look.height}, {"size", size}, {"thin", thin}};
     };
-    // Only what is drawn, for picture-less tools: a drawing in the file "to".
+    // The same colours as the shape of a drawing, in the file "to": what engraves drawings takes it from there.
     m_methods["picture.svg"] = [](const json &a) {
         json asked = a;
         asked["kind"] = "colors";

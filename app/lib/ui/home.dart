@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../platform.dart';
 import '../state/intake.dart';
 import '../state/preview_model.dart';
 import '../state/printers.dart';
@@ -27,6 +28,7 @@ import 'monitor_page.dart';
 import 'object_tools.dart';
 import 'objects_sheet.dart';
 import 'paint_bar.dart';
+import 'picture_page.dart';
 import 'plate_view.dart';
 import 'plates_sheet.dart';
 import 'preview_view.dart';
@@ -131,6 +133,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
   @override
   Future<List<ArchiveFile>?> whichModels(String file, List<ArchiveFile> models) async =>
       mounted ? openSheet<List<ArchiveFile>>(context, ModelsChoice(name: file, models: models), height: .8) : null;
+
+  @override
+  Future<void> openPicture(PickedFile picture) async {
+    if (mounted) await openPage<void>(context, PicturePage(file: picture));
+  }
 
   @override
   Future<bool> replaceProfiles(List<String> names) async {

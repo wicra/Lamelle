@@ -74,7 +74,7 @@ class MainActivity : FlutterActivity() {
             "pick" -> {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*")
+                    .setType(call.argument<String>("type") ?: "*/*")
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 ask(PICK, intent, result)
             }

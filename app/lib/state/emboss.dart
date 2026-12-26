@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import 'picture.dart';
 import 'studio.dart';
 
 /// How a text or a drawing lies on its object.
@@ -507,11 +508,13 @@ class EmbossModel extends ChangeNotifier {
     final files = await studio.device.pickModels();
     if (files.isEmpty) return;
     final file = files.first;
-    if (!RegExp(r'\.svg$', caseSensitive: false).hasMatch(file.name)) {
-      return studio.notify('${file.name} : choisissez un dessin SVG.', error: true);
+    final picture = pictureFile.hasMatch(file.name);
+    if (!picture && !RegExp(r'\.svg$', caseSensitive: false).hasMatch(file.name)) {
+      return studio.notify('${file.name} : choisissez une image, ou un dessin SVG.', error: true);
     }
+    final drawing = picture ? await PictureModel.drawing(studio, file) : file;
     final size = draft.drawn ? draft.size : (_widest / 2).clamp(8.0, 40.0).roundToDouble();
-    change('drawing', draft.copyWith(drawn: true, text: '', name: file.name, svg: () => file.path, size: size));
+    change('drawing', draft.copyWith(drawn: true, text: '', name: file.name, svg: () => drawing.path, size: size));
   });
 
   /// Letters in place of the drawing.

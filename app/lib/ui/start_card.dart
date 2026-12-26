@@ -64,6 +64,15 @@ class StartCard extends StatelessWidget {
             Expanded(
               child: FilledButton.tonalIcon(
                 style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10)),
+                onPressed: studio.busy ? null : studio.pickPicture,
+                icon: const Icon(Icons.image_outlined, size: 20),
+                label: const FitText('Image'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10)),
                 onPressed: () => openPage<void>(context, const ProjectsPage()),
                 icon: const Icon(Icons.folder_open, size: 20),
                 label: const FitText('Projets'),

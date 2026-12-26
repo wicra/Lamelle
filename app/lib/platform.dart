@@ -21,6 +21,9 @@ abstract interface class Device {
   Stream<PickedFile> get opened;
   Future<List<PickedFile>> pickModels();
 
+  /// The same among the pictures only.
+  Future<List<PickedFile>> pickPictures();
+
   /// Lets the user choose where a copy goes. False when they changed their mind.
   Future<bool> saveCopy(String path, String name);
   Future<void> share(String path, String name);
@@ -92,7 +95,14 @@ class AndroidDevice implements Device {
   }
 
   @override
-  Future<List<PickedFile>> pickModels() async => [for (final file in await _channel.invokeListMethod<dynamic>('pick') ?? const []) _file(file)];
+  Future<List<PickedFile>> pickModels() => _pick('*/*');
+
+  @override
+  Future<List<PickedFile>> pickPictures() => _pick('image/*');
+
+  Future<List<PickedFile>> _pick(String type) async => [
+    for (final file in await _channel.invokeListMethod<dynamic>('pick', {'type': type}) ?? const []) _file(file),
+  ];
 
   @override
   Future<bool> saveCopy(String path, String name) async => await _channel.invokeMethod<bool>('save', {'path': path, 'name': name}) ?? false;
@@ -178,6 +188,9 @@ class DesktopDevice implements Device {
         if (path.isNotEmpty) (path: path, name: path.split('/').last),
     ];
   }
+
+  @override
+  Future<List<PickedFile>> pickPictures() => pickModels();
 
   @override
   Future<bool> saveCopy(String path, String name) async {

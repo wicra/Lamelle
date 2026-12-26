@@ -139,7 +139,7 @@ class _EmbossPanelState extends State<EmbossPanel> with WidgetsBindingObserver {
     ),
     typing && !draft.empty
         ? IconButton(tooltip: 'Terminé', icon: const Icon(Icons.check), onPressed: _focus.unfocus)
-        : IconButton(tooltip: 'Un logo SVG', icon: const Icon(Icons.draw_outlined), onPressed: _pick),
+        : IconButton(tooltip: 'Un logo ou une image', icon: const Icon(Icons.draw_outlined), onPressed: _pick),
   ];
 
   void _pick() {
