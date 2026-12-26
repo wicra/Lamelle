@@ -39,6 +39,7 @@ import 'printers_view.dart';
 import 'profiles_view.dart';
 import 'projects_view.dart';
 import 'remedies_page.dart';
+import 'report_sheet.dart';
 import 'start_card.dart';
 import 'updates_view.dart';
 import 'widgets.dart';
@@ -250,7 +251,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     _studio.notify(
       '${stop.kind.text} la dernière fois. Un rapport aide à corriger : il décrit le téléphone, jamais vos fichiers.',
       error: true,
-      action: (label: 'Partager', onTap: _studio.troubles.share),
+      action: (label: 'Signaler', onTap: () => openSheet<void>(context, const ReportSheet(), height: .85)),
     );
   }
 

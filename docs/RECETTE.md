@@ -33,7 +33,7 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 | Une pièce de 200 000 triangles pendant qu'on touche l'écran sans arrêt | L'écran répond toujours, Android ne parle jamais d'app bloquée | 🤖 📱 👤 |
 | Fichier abîmé, vide, ou trop grand | Un message clair, le projet intact | 🤖 |
 | Appel, rotation, changement de thème, app en arrière-plan pendant une découpe | La découpe continue, rien n'est perdu | 🤖 📱 |
-| Android arrête l'app faute de mémoire | Le projet revient, avec un rapport à partager | 🤖 |
+| Android arrête l'app faute de mémoire | Le projet revient, avec un ticket déjà rempli à envoyer | 🤖 |
 | Autre app ou écran éteint pendant un envoi | L'envoi continue ; une notification dit s'il a réussi | 🤖 👤 |
 | Wi-Fi coupé pendant un envoi | Un message, rien de lancé à moitié | 🤖 |
 | Imprimante occupée | Rien n'est envoyé | 🤖 |
@@ -70,4 +70,4 @@ Les tests ne parlent jamais à une vraie imprimante.
 3. Éteindre l'écran pendant une découpe, revenir par la notification.
 4. Envoyer une petite pièce à l'imprimante en Wi-Fi, puis une autre par Home Assistant, Wi-Fi coupé.
 5. Pendant une impression, fermer l'app et éteindre l'écran. Mettre en pause depuis l'imprimante : le téléphone sonne en moins d'une minute.
-6. En cas de lenteur ou d'arrêt : « À propos », « Lenteur, blocage, arrêt ? », et partager le rapport.
+6. En cas de lenteur ou d'arrêt : « À propos », « Signaler un problème », et envoyer le ticket.

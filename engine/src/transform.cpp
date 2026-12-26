@@ -111,6 +111,7 @@ void Engine::reshape(const json &args, const std::function<Matrix3d(const Matrix
 
 void Engine::register_transform()
 {
+    // {delta, lift: stays in the air, or in the plate, where that puts it}
     m_methods["move"] = edit("Move", [this](const json &a) {
         const Vec3d delta = to_vec3(a.at("delta"));
         if (a.contains("volume")) {
@@ -122,6 +123,9 @@ void Engine::register_transform()
         }
         for (ModelInstance *instance : instances_of(a)) {
             instance->set_offset(instance->get_offset() + delta);
+            instance->get_object()->invalidate_bounding_box();
+            // Else it falls back on the plate at once.
+            if (a.value("lift", false)) instance->auto_drop = std::abs(instance->get_object()->instance_bounding_box(*instance).min.z()) < 1e-4;
             settle(*instance);
         }
     });

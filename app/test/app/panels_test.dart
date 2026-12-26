@@ -27,12 +27,8 @@ void main() {
     await phone.until(() => find.byType(TextField).evaluate().isNotEmpty);
     await phone.tester.enterText(find.widgetWithText(TextField, 'Votre texte'), 'Zoé');
     await phone.idle();
-    final view = phone.tester.view;
-    view.viewInsets = FakeViewPadding(bottom: view.physicalSize.height * .45); // the keyboard
-    addTearDown(view.resetViewInsets);
     await visit.check('typing');
     await phone.tap(find.byTooltip('Terminé'));
-    view.resetViewInsets();
     await phone.wait();
     await visit.pages('panel');
   });

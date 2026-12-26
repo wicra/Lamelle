@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/state/cut.dart';
 import 'package:slicer_mobile/state/studio.dart';
+import 'package:slicer_mobile/ui/widgets.dart';
 
 import '../support.dart';
 
@@ -30,7 +31,17 @@ void main() {
     await phone.tap(Icons.undo);
     expect(center(), [128, 128, 10]);
 
+    // The arrows are on the object: the numbers are there for who wants them.
     await phone.tap('Déplacer');
+    expect(find.byType(NumberField), findsNothing);
+    expect(find.text('Poser sur le plateau'), findsNothing);
+    await phone.shoot('09-arrows');
+    await phone.tap('Position exacte');
+    await phone.type('Hauteur', '5');
+    expect(center()[2], closeTo(15, .01));
+    await phone.shoot('10-lifted');
+    await phone.tap('Poser sur le plateau');
+    expect(center()[2], closeTo(10, .01));
     await phone.type('X', '60');
     expect(center()[0], closeTo(60, .01));
     await phone.shoot('10-move');

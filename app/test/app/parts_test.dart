@@ -36,6 +36,7 @@ void main() {
     await phone.shoot('171-hole');
 
     // From the corner of the object, as on a drawing.
+    await phone.tap('Position exacte');
     await phone.type('X', '4,5');
     await phone.type('Y', '6');
     final box = object().around(studio.part!);

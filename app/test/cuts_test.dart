@@ -107,11 +107,17 @@ void main() {
     required ({int started, int whole}) Function() state,
     required void Function() rest,
     required int seeds,
-
-    /// How long a sending takes here, in milliseconds.
-    required int window,
   }) async {
-    var cuts = 0, failed = 0;
+    // How long a sending takes on this computer, so that the cuts fall in it. The first ones are slower.
+    var window = 0;
+    for (var i = 0; i < 3; i++) {
+      final link = connect(), clock = Stopwatch()..start();
+      rest();
+      await sendToPrinter(link, file, 'a.gcode', start: const PrintOptions(), progress: (_) {});
+      window = max(30, clock.elapsedMilliseconds);
+      await link.close();
+    }
+    var cuts = 0;
     for (var seed = 0; seed < seeds; seed++) {
       final random = Random(seed);
       final link = connect();
@@ -144,15 +150,14 @@ void main() {
       if (error == null) expect(started, 1, reason: what);
       if (started == 1) expect(now.whole, greaterThan(before.whole), reason: 'printed what never arrived. $what');
       if (during) cuts++;
-      if (during && error != null) failed++;
+      // Nobody has to notice a short cut in the middle of a file. When it falls on the order to print, the app may not know, and says so.
+      if (during && length.inMilliseconds < 350) expect(error == null || error.message.contains('au moment du lancement'), isTrue, reason: what);
       // The same link works again as soon as the network does.
       rest();
       await insist(link.status, timeout: link.timeout);
       await link.close();
     }
-    // Nobody has to notice a short cut in the middle of a file. One in five is longer than what the app waits for.
-    expect(cuts, greaterThan(seeds / 4), reason: 'most of them come too early or too late');
-    expect(failed / cuts, lessThan(.35), reason: '$failed of $cuts files did not arrive');
+    expect(cuts, greaterThan(seeds / 4), reason: 'most of them come too early or too late, in $window ms');
   }
 
   const seeds = int.fromEnvironment('SEEDS', defaultValue: 18);
@@ -190,7 +195,6 @@ void main() {
       state: () => (started: printer.commands.where((c) => c['method'] == 1020).length, whole: whole()),
       rest: () => printer.status = 1,
       seeds: seeds,
-      window: 400,
     );
     await orders.close();
     await files.close();
@@ -209,7 +213,6 @@ void main() {
           (started: printer.calls.where((c) => c == '/printer/print/start').length, whole: printer.received.where((size) => size > file.lengthSync()).length),
       rest: () => printer.state = 'standby',
       seeds: seeds,
-      window: 140,
     );
     await router.close();
     await printer.close();
@@ -234,7 +237,6 @@ void main() {
           (started: fake.calls.where((c) => c['service'] == 'start_print').length, whole: fake.files.values.where((f) => f.size == file.lengthSync()).length),
       rest: () {},
       seeds: seeds,
-      window: 140,
     );
     await router.close();
     await fake.close();

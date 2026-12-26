@@ -1,0 +1,10 @@
+name: Une idée
+description: Ce qui manque à l'app, ou pourrait être plus simple
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idee
+    attributes:
+      label: Qu'aimeriez-vous pouvoir faire ?
+      description: Dites aussi comment vous faites aujourd'hui, sur le téléphone ou sur un ordinateur.
+    validations: { required: true }

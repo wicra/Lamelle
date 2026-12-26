@@ -123,12 +123,22 @@ void main() {
       'seen': seen,
       'memory': 900,
       'text': 'Input dispatching timed out',
-      'trace': 'main: waiting',
+      'trace': '"main" prio=5 waiting\n  native: #00 pc 0012 /data/app/x/libslicer_engine.so (Slic3r::Print::process(int, bool)+12)\n  at android.os.MessageQueue.next(MessageQueue.java:1)',
     };
     // The phone tells the last one first. That one is only the user who left the app.
     final phone = await Phone.ready(tester, folder, stops: [stop(30, 10), stop(20, 6), stop(10, 3, seen: false)]);
     await phone.until(() => find.textContaining('L’app ne répondait plus la dernière fois').evaluate().isNotEmpty);
     await phone.shoot('121-stopped');
+    await phone.tap('Signaler');
+    await phone.until(() => find.textContaining('Téléphone :').evaluate().isNotEmpty);
+    await phone.type('Que faisiez-vous ?', 'Je tournais une grande pièce');
+    await phone.shoot('122-ticket');
+    await phone.tap('Écrire le ticket');
+    final page = phone.device.browsed.single, told = page.queryParameters;
+    expect('$page', startsWith('https://github.com/wicra/Lamelle/issues/new?template=probleme.yml'));
+    expect((told['title'], told['fait']), ('L’app ne répondait plus : Slic3r::Print::process', 'Je tournais une grande pièce'));
+    expect(told['rapport'], contains('L’app ne répondait plus, 900 Mo\nSlic3r::Print::process\nandroid.os.MessageQueue.next'));
+    expect(told['rapport'], isNot(contains('waiting')), reason: 'anyone can read it: only names of functions');
     await phone.add('Cube');
     expect(await phone.studio.troubles.look(), null, reason: 'said once');
     phone.studio.projectName = 'Cadeau secret';
@@ -136,7 +146,7 @@ void main() {
     final (name, bytes) = phone.device.shared.last;
     final report = utf8.decode(bytes);
     expect(name, 'rapport-lamelle.txt');
-    for (final part in ['Téléphone :', 'Dessin :', 'Mémoire :', 'L’app ne répondait plus, 900 Mo', 'main: waiting']) {
+    for (final part in ['Téléphone :', 'Dessin :', 'Mémoire :', 'L’app ne répondait plus, 900 Mo', '"main" prio=5 waiting']) {
       expect(report, contains(part));
     }
     for (final private in ['secret', 'Cube', folder.path]) {

@@ -48,11 +48,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
             )
           : GridView.builder(
               padding: const EdgeInsets.all(16),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 230,
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                mainAxisExtent: 196,
+                mainAxisExtent: 128 + MediaQuery.textScalerOf(context).scale(84),
               ),
               itemCount: _projects.length,
               itemBuilder: (context, i) {
@@ -80,7 +80,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                                   children: [
                                     Text(
                                       p.name,
-                                      maxLines: 1,
+                                      maxLines: 2, // the end tells apart the versions of one thing
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(fontWeight: FontWeight.w600),
                                     ),

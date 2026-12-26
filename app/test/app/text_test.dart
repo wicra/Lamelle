@@ -44,7 +44,6 @@ void main() {
     await open(phone);
     // The keyboard comes at once, and leaves the plate its room.
     expect(tester.testTextInput.isVisible, isTrue);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 600);
     await phone.wait();
     expect(find.text('Relief'), findsNothing);
     await write(phone, 'Zoé');
@@ -54,7 +53,6 @@ void main() {
     await phone.shoot('98-text-typing');
     await phone.tap(find.byTooltip('Terminé'));
     expect(tester.testTextInput.isVisible, isFalse);
-    tester.view.resetViewInsets();
     await phone.wait(600);
     await phone.shoot('99-text');
 

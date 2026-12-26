@@ -91,7 +91,9 @@ class _EmbossPanelState extends State<EmbossPanel> with WidgetsBindingObserver {
                 if (written) IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: _model.remove),
               ],
             ),
+          // The same field when what is around it goes: made anew, it would lose the keyboard that has just come.
           Padding(
+            key: const ValueKey('words'),
             padding: EdgeInsets.fromLTRB(16, typing ? 10 : 0, 6, 4),
             child: Row(children: draft.drawn ? _drawing(draft) : _writing(draft, typing: typing)),
           ),

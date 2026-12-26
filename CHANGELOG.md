@@ -12,6 +12,16 @@
 **Annuler une seule pièce**
 - Une pièce s'est décollée ? Touchez-la sur le plan du plateau : les autres continuent. Pour les imprimantes Klipper (Neptune 4…) ; la Centauri 2 ne le permet pas.
 
+**Déplacer et tourner, plus simple**
+- Les flèches et les poignées sont sur la pièce : les chiffres X, Y, Z ne prennent plus de place. « Position exacte » et « Angle exact » les montrent à qui les veut.
+- Une hauteur tapée est enfin gardée : la pièce reste en l'air au lieu de retomber sur le plateau.
+
+**Signaler un problème**
+- L'app remplit un ticket sur GitHub à votre place : son arrêt, le téléphone, jamais vos fichiers. Vous le relisez, puis vous l'envoyez.
+
+**Corrigé**
+- « Texte, logo » : le clavier se refermait dès qu'on touchait le texte d'une pièce, et rien ne s'écrivait.
+
 **Plus solide**
 - Une coupure du réseau pendant un envoi ne l'arrête plus : il reprend tout seul, et l'ordre d'imprimer n'est jamais donné deux fois. Vérifié en coupant le réseau à des moments tirés au hasard, pour les trois façons de se connecter.
 - Certains supports dépendaient de ce qui avait été découpé avant, comme sur le PC tant qu'on ne le ferme pas. Chaque découpe repart maintenant de zéro.

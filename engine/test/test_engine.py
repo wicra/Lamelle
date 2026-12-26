@@ -429,6 +429,17 @@ class Plate(unittest.TestCase):
         a, b = (o["instances"][0] for o in scene["objects"])
         self.assertTrue(any(a["max"][i] < b["min"][i] or b["max"][i] < a["min"][i] for i in (0, 1)))
 
+    def test_a_height_that_was_asked_for_is_kept(self):
+        ids = [self.add()["instances"][0]["id"]]
+        low = lambda scene: scene["objects"][0]["instances"][0]["min"][2]
+        self.assertAlmostEqual(low(engine("move", instances=ids, delta=[0, 0, 5])), 0, places=4)
+        self.assertAlmostEqual(low(engine("move", instances=ids, delta=[0, 0, 5], lift=True)), 5, places=4)
+        self.assertAlmostEqual(low(engine("move", instances=ids, delta=[3, 0, 0])), 5, places=4)
+        self.assertAlmostEqual(low(engine("rotate", instances=ids, axis=[0, 0, 1], angle=30)), 5, places=4)
+        # Back on the plate, it stays there as before.
+        self.assertAlmostEqual(low(engine("move", instances=ids, delta=[0, 0, -5], lift=True)), 0, places=4)
+        self.assertAlmostEqual(low(engine("move", instances=ids, delta=[0, 0, 5])), 0, places=4)
+
     def test_transformations(self):
         instance = self.add(TSHAPE)["instances"][0]
         size = [instance["max"][i] - instance["min"][i] for i in range(3)]

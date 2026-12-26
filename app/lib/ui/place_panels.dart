@@ -1,11 +1,41 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/models.dart';
+import '../state/studio.dart';
 import 'widgets.dart';
 
 const panelPadding = EdgeInsets.fromLTRB(16, 6, 16, 6);
 
-/// Where the selection is. A part is placed from the corner of its object, as holes are on a drawing.
+/// What a tool does at once, without the finger on its handles. The numbers come when they are asked for, and then stay.
+class _Quick extends StatelessWidget {
+  const _Quick({required this.exact, required this.actions});
+
+  /// What the numbers are.
+  final String exact;
+  final List<Widget> actions;
+
+  static bool shown(Studio studio) => studio.prefs['exact'] == true;
+
+  @override
+  Widget build(BuildContext context) {
+    final studio = context.studio, shown = _Quick.shown(studio);
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      children: [
+        ...actions,
+        TextButton.icon(
+          icon: Icon(shown ? Icons.expand_less : Icons.pin_outlined, size: 18),
+          label: Text(shown ? 'Masquer' : exact),
+          onPressed: () => studio.setPref('exact', !shown),
+        ),
+      ],
+    );
+  }
+}
+
+Widget _action(IconData icon, String label, VoidCallback onPressed) => TextButton.icon(icon: Icon(icon, size: 18), label: Text(label), onPressed: onPressed);
+
+/// Where the selection is, when the arrows on it are not enough. A part is placed from the corner of its object, as holes are on a drawing.
 class MovePanel extends StatelessWidget {
   const MovePanel({super.key});
 
@@ -15,50 +45,56 @@ class MovePanel extends StatelessWidget {
     final held = studio.held, part = studio.part;
     final frame = part == null ? null : studio.scene.objectWith(part.id)!.around(part);
     final position = [for (var i = 0; i < 3; i++) (i == 2 ? held.min[i] : held.center[i]) - (frame?.min[i] ?? 0)];
-    void move(List<double> delta) => studio.edit('move', {...studio.target, 'delta': delta});
-    Widget button(IconData icon, String label, VoidCallback onPressed) => TextButton.icon(icon: Icon(icon, size: 18), label: Text(label), onPressed: onPressed);
+    // A height that was asked for is kept: the object no longer falls back on the plate.
+    void move(List<double> delta, {bool lift = false}) => studio.edit('move', {...studio.target, 'delta': delta, if (lift) 'lift': true});
     return Padding(
       padding: panelPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              for (final (i, name) in const ['X', 'Y', 'Hauteur'].indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: NumberField(
-                    label: name,
-                    unit: narrowUnit(context, 'mm'),
-                    value: fieldNumber(position[i]),
-                    onChanged: (v) => move([for (var k = 0; k < 3; k++) k == i ? double.parse(v) - position[k] : 0]),
+          if (_Quick.shown(studio)) ...[
+            Row(
+              children: [
+                for (final (i, name) in const ['X', 'Y', 'Hauteur'].indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: NumberField(
+                      label: name,
+                      unit: narrowUnit(context, 'mm'),
+                      value: fieldNumber(position[i]),
+                      onChanged: (v) => move([for (var k = 0; k < 3; k++) k == i ? double.parse(v) - position[k] : 0], lift: i == 2 && part == null),
+                    ),
                   ),
-                ),
-              ],
-            ],
-          ),
-          if (frame == null)
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                button(Icons.filter_center_focus, 'Au centre', () {
-                  final size = studio.presets.size;
-                  move([size[0] / 2 - position[0], size[1] / 2 - position[1], 0]);
-                }),
-                button(Icons.vertical_align_bottom, 'Poser sur le plateau', () => studio.edit('drop', {...studio.target, 'auto': true})),
-              ],
-            )
-          else ...[
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                button(Icons.filter_center_focus, 'Au milieu', () => move([for (var i = 0; i < 3; i++) (frame.min[i] + frame.max[i]) / 2 - held.center[i]])),
-                button(Icons.vertical_align_top, 'Dessus', () => move([0, 0, frame.max[2] - held.min[2]])),
-                button(Icons.vertical_align_bottom, 'En bas', () => move([0, 0, frame.min[2] - held.min[2]])),
+                ],
               ],
             ),
-            Text('Depuis le coin avant gauche de l’objet.', style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant)),
+            if (frame != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Depuis le coin avant gauche de l’objet.', style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant)),
+              ),
           ],
+          _Quick(
+            exact: 'Position exacte',
+            actions: frame == null
+                ? [
+                    _action(Icons.filter_center_focus, 'Au centre', () {
+                      final size = studio.presets.size;
+                      move([size[0] / 2 - position[0], size[1] / 2 - position[1], 0]);
+                    }),
+                    if (held.min[2].abs() > .001)
+                      _action(Icons.vertical_align_bottom, 'Poser sur le plateau', () => studio.edit('drop', {...studio.target, 'auto': true})),
+                  ]
+                : [
+                    _action(
+                      Icons.filter_center_focus,
+                      'Au milieu',
+                      () => move([for (var i = 0; i < 3; i++) (frame.min[i] + frame.max[i]) / 2 - held.center[i]]),
+                    ),
+                    _action(Icons.vertical_align_top, 'Dessus', () => move([0, 0, frame.max[2] - held.min[2]])),
+                    _action(Icons.vertical_align_bottom, 'En bas', () => move([0, 0, frame.min[2] - held.min[2]])),
+                  ],
+          ),
         ],
       ),
     );
@@ -87,37 +123,39 @@ class _RotatePanelState extends State<RotatePanel> {
       padding: panelPadding,
       child: Column(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: SegmentedButton<int>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 0, label: Text('X')),
-                    ButtonSegment(value: 1, label: Text('Y')),
-                    ButtonSegment(value: 2, label: Text('Z')),
-                  ],
-                  selected: {_axis},
-                  onSelectionChanged: (value) => setState(() => _axis = value.first),
+          if (_Quick.shown(studio)) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: SegmentedButton<int>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 0, label: Text('X')),
+                      ButtonSegment(value: 1, label: Text('Y')),
+                      ButtonSegment(value: 2, label: Text('Z')),
+                    ],
+                    selected: {_axis},
+                    onSelectionChanged: (value) => setState(() => _axis = value.first),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              NumberField(width: 104, label: 'Angle', unit: '°', value: '0', onChanged: (v) => turn(double.parse(v))),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              for (final angle in const [-90, -45, -15, 15, 45, 90])
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => turn(angle.toDouble()),
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12), child: Text('${angle > 0 ? '+' : '−'}${angle.abs()}°')),
-                ),
-              TextButton(onPressed: () => studio.edit('reset', studio.target), child: const Text('Origine')),
-            ],
-          ),
+                const SizedBox(width: 10),
+                NumberField(width: 104, label: 'Angle', unit: '°', value: '0', onChanged: (v) => turn(double.parse(v))),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                for (final angle in const [-90, -45, -15, 15, 45, 90])
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => turn(angle.toDouble()),
+                    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12), child: Text('${angle > 0 ? '+' : '−'}${angle.abs()}°')),
+                  ),
+              ],
+            ),
+          ],
+          _Quick(exact: 'Angle exact', actions: [_action(Icons.restart_alt, 'Origine', () => studio.edit('reset', studio.target))]),
         ],
       ),
     );

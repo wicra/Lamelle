@@ -53,8 +53,8 @@ L'app annonce ensuite elle-même les nouvelles versions. Elles s'installent par-
 
 ## Un problème, une idée
 
-[Ouvrez un ticket](https://github.com/wicra/Lamelle/issues). Dans l'app, « À propos » › « Lenteur, blocage, arrêt ? » prépare un rapport à
-joindre : il décrit le téléphone, jamais vos fichiers.
+Dans l'app, « À propos » › « Signaler un problème » ouvre un ticket déjà rempli : il décrit le téléphone, jamais vos fichiers. Vous pouvez aussi
+[choisir un formulaire](https://github.com/wicra/Lamelle/issues/new/choose). Pour aller plus loin : [participer](CONTRIBUTING.md).
 
 ## Licence
 

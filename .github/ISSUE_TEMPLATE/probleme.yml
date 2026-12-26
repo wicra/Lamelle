@@ -1,0 +1,21 @@
+# The app opens this page with everything written in it: the ids are in app/lib/state/troubles.dart.
+name: Un problème
+description: L'app est lente, se bloque, s'arrête, ou ne fait pas ce qu'elle devrait
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tout le monde peut lire ce ticket : n'y mettez ni adresse, ni mot de passe, ni clé.
+  - type: textarea
+    id: fait
+    attributes:
+      label: Que faisiez-vous ?
+      description: Et qu'attendiez-vous ? Vous pouvez glisser ici une capture d'écran, ou le modèle si vous acceptez de le montrer.
+    validations: { required: true }
+  - type: textarea
+    id: rapport
+    attributes:
+      label: Rapport de l'app
+      description: L'app le remplit. Si c'est vide, il est copié - collez-le ici. Vous le retrouverez dans « À propos », « Signaler un problème ».
+      render: text

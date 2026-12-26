@@ -46,6 +46,35 @@ class Visit {
       final verdict = await guideline.evaluate(phone.tester);
       if (!verdict.passed) faults.add('== $screen\n${verdict.reason}');
     }
+    await _fields(screen);
+  }
+
+  /// Touches the first and the last field on the screen, as someone who is about to type: the keyboard comes, stays, and leaves the field in sight.
+  Future<void> _fields(String screen) async {
+    final tester = phone.tester;
+    if (tester.testTextInput.isVisible) return;
+    final texts = find.descendant(of: find.byWidgetPredicate((w) => w is TextField && w.enabled != false), matching: find.byType(EditableText));
+    final fields = tester.stateList<EditableTextState>(texts.hitTestable()).toList();
+    for (final field in {?fields.firstOrNull, ?fields.lastOrNull}) {
+      if (!field.mounted) continue;
+      final at = find.byElementPredicate((e) => e == field.context);
+      if (at.hitTestable().evaluate().isEmpty) continue;
+      final name = field.context.findAncestorWidgetOfExactType<TextField>()?.decoration;
+      final what = '== $screen, field ${name?.labelText ?? name?.hintText ?? field.textEditingValue.text}';
+      await tester.tap(at);
+      await phone.wait(500);
+      final free = (tester.view.physicalSize.height - tester.view.viewInsets.bottom) / tester.view.devicePixelRatio;
+      if (!field.mounted) {
+        faults.add('$what: made anew when it is touched, nothing can be typed');
+      } else if (!tester.testTextInput.isVisible || !field.widget.focusNode.hasFocus) {
+        faults.add('$what: the keyboard does not stay');
+      } else if (at.hitTestable().evaluate().isEmpty || tester.getRect(at).bottom > free + 1 || tester.getRect(at).top < 0) {
+        faults.add('$what: out of sight behind the keyboard, ${tester.getRect(at)} for $free');
+        await phone.shoot('191-${this.name}-$screen-hidden');
+      }
+      FocusManager.instance.primaryFocus?.unfocus();
+      await phone.wait(400);
+    }
   }
 
   /// To the end of the page, a screen at a time.

@@ -286,7 +286,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\n# Made by engine/, see app/README.md.\nto=\"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH\"\nmkdir -p \"$to\"\nrsync -a --delete \"$SRCROOT/engine/$PLATFORM_NAME/slicer_engine.framework\" \"$to/\"\nif [ -n \"$EXPANDED_CODE_SIGN_IDENTITY\" ] && [ \"$CODE_SIGNING_ALLOWED\" != NO ]; then\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" \"$to/slicer_engine.framework\"\nfi\n";
+			shellScript = "set -e\n# Made by engine/, see app/README.md.\nto=\"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH\"\nmkdir -p \"$to\"\nrsync -a --delete \"$SRCROOT/engine/$PLATFORM_NAME/slicer_engine.framework\" \"$to/\"\n# Without the engine, the app only compiles.\n[ -f \"$to/slicer_engine.framework/slicer_engine\" ] || exit 0\nif [ -n \"$EXPANDED_CODE_SIGN_IDENTITY\" ] && [ \"$CODE_SIGNING_ALLOWED\" != NO ]; then\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" \"$to/slicer_engine.framework\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../state/updates.dart';
 import 'logo.dart';
+import 'report_sheet.dart';
 import 'updates_view.dart';
 import 'widgets.dart';
 
@@ -69,9 +70,10 @@ class AboutPage extends StatelessWidget {
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 4),
               leading: Icon(Icons.healing, color: context.colors.primary),
-              title: const Text('Lenteur, blocage, arrêt ?'),
-              subtitle: const Text('Partager un rapport : le téléphone, sa vitesse et les derniers arrêts de l’app, jamais vos fichiers'),
-              onTap: studio.troubles.share,
+              title: const Text('Signaler un problème'),
+              subtitle: const Text('Lenteur, blocage, erreur : un ticket déjà rempli, qui décrit le téléphone, jamais vos fichiers'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openSheet<void>(context, const ReportSheet(), height: .85),
             ),
             const SizedBox(height: 12),
             const Text('Découpe vos modèles directement sur le téléphone, sans serveur ni compte.'),

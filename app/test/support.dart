@@ -188,12 +188,46 @@ class Phone {
     await roboto.load();
   }
 
+  /// The keyboard covers the bottom of the screen for as long as the app wants it, as on a phone.
+  void _keyboard() {
+    final view = tester.view, size = view.physicalSize;
+    final wanted = tester.testTextInput.isVisible ? size.height * (size.width > size.height ? .52 : .4) : 0.0, now = view.viewInsets.bottom;
+    if (wanted == now) return;
+    // It slides in.
+    final step = size.height / 8;
+    view.viewInsets = FakeViewPadding(bottom: (wanted - now).abs() <= step ? wanted : now + (wanted > now ? step : -step));
+  }
+
   Future<void> wait([int milliseconds = 350]) async {
     final end = DateTime.now().add(Duration(milliseconds: milliseconds));
     // As many pictures on a slow machine as on a fast one.
     for (var shown = 0; shown < milliseconds / 30 || DateTime.now().isBefore(end); shown++) {
+      _keyboard();
       await tester.pump(const Duration(milliseconds: 30));
     }
+  }
+
+  /// Touches a field, then types as the keyboard does: only where the app still listens, and in sight.
+  Future<void> write(Finder field, String text, {bool done = true}) async {
+    Future<void> check(bool right, String what) async {
+      if (right) return;
+      await shoot('failure');
+      fail(what);
+    }
+
+    await tester.tap(field);
+    await wait(500);
+    await check(tester.testTextInput.isVisible, 'The keyboard went away from $field');
+    await check(field.evaluate().isNotEmpty, 'The field went away: $field');
+    final box = tester.getRect(field), free = (tester.view.physicalSize.height - tester.view.viewInsets.bottom) / tester.view.devicePixelRatio;
+    await check(box.top >= 0 && box.bottom <= free + 1, 'The keyboard hides the field: $box, free down to $free');
+    tester.testTextInput.enterText(text);
+    await wait(150);
+    await check(find.descendant(of: field, matching: find.text(text)).evaluate().isNotEmpty, 'Nothing is written in $field');
+    if (!done) return;
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await wait();
+    await idle();
   }
 
   Future<void> until(bool Function() ready, {int seconds = 20}) async {
@@ -292,12 +326,7 @@ class Phone {
       await shoot('failure');
       fail('No field: $label');
     }
-    await tester.tap(field.first);
-    await wait(150);
-    await tester.enterText(field.first, text);
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await wait();
-    await idle();
+    await write(field.first, text);
   }
 
   /// Position on the screen of a point of the plate, in mm.
