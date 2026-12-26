@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// Three strands of filament, laid side by side in one go, write the l of Lamelle. The same drawing as `docs/logo.svg` and the icon of Android.
@@ -113,6 +114,7 @@ class LivingLogo extends StatefulWidget {
   const LivingLogo({super.key, this.size = 56, this.value}) : opening = false;
 
   /// Takes over from what Android draws while it opens the app (`ic_logo_laid.xml`): the same place, the same size, once the letter is whole.
+  /// The iPhone draws nothing before: there it begins with the first strand.
   const LivingLogo.opening({super.key}) : size = 192, value = null, opening = true;
 
   final bool opening;
@@ -125,7 +127,11 @@ class LivingLogo extends StatefulWidget {
 
 class _LivingLogoState extends State<LivingLogo> with TickerProviderStateMixin {
   /// A turn when there is no value; else how far the strands are, which follows the value smoothly.
-  late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600), value: widget.opening ? .5 : 0);
+  late final _turn = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2600),
+    value: widget.opening && defaultTargetPlatform != TargetPlatform.iOS ? .5 : 0,
+  );
   late final _laid = AnimationController(vsync: this, value: widget.value ?? 0);
   bool _still = false;
 
