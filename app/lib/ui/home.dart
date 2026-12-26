@@ -46,6 +46,9 @@ import 'start_card.dart';
 import 'updates_view.dart';
 import 'widgets.dart';
 
+/// What a small message is placed for.
+typedef _Place = ({Size screen, double keyboard, double panel, bool alone});
+
 /// The plate, with everything else around it.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -92,26 +95,60 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
         }),
       );
       unawaited(_studio.approach());
-      // What came with it, like an advice, must not be under what is being told.
-      if (_told case final told? when _panelSize.height > told.above) {
-        final left = told.until.difference(DateTime.now());
-        if (left > const Duration(milliseconds: 300)) _tell(told.notice, left: left);
+      // What came with it, like an advice, must not be under what is being told. Once told, it does not come down for a lower panel.
+      if (_told case final told?) {
+        final was = told.place, now = _place;
+        if (now.panel > was.panel || (now.screen, now.keyboard, now.alone) != (was.screen, was.keyboard, was.alone)) _tellAgain();
       }
     });
   }
 
-  /// What is on the screen now, over a panel of this height.
-  ({Notice notice, DateTime until, double above})? _told;
+  /// What is on the screen now, this far from the bottom, and what it was placed for.
+  ({Notice notice, DateTime until, double margin, _Place place})? _told;
 
-  /// Above the buttons, which the user may want at once. left: it was already there, lower.
+  /// Nothing is over the plate: no page, sheet or question.
+  bool _alone = true;
+
+  _Place get _place {
+    // From the phone itself: the widgets are not told yet that it was turned, or that the keyboard came.
+    final screen = MediaQueryData.fromView(View.of(context));
+    return (screen: screen.size, keyboard: math.max(0, screen.viewInsets.bottom - screen.viewPadding.bottom), panel: _panelSize.height, alone: _alone);
+  }
+
+  /// Above the buttons, which the user may want at once, if there is enough place for that.
+  static double _marginFor(_Place p) {
+    final above = p.keyboard + (p.alone ? 22 + p.panel : (p.keyboard > 0 ? 16 : 88));
+    return isLow(p.screen) || above > p.screen.height * .7 ? p.keyboard + 16 : above;
+  }
+
+  /// It was placed for something else: another panel, another page, the keyboard, or the phone standing up.
+  void _tellAgain() {
+    final told = _told;
+    if (!mounted || told == null || told.margin == _marginFor(_place)) return;
+    final left = told.until.difference(DateTime.now());
+    // Said about the plate, and now there is something over it.
+    if (left < const Duration(milliseconds: 300) || told.place.alone && !_alone) return ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    _tell(told.notice, left: left);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final alone = ModalRoute.isCurrentOf(context) ?? true;
+    if (alone == _alone) return;
+    _alone = alone;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tellAgain());
+  }
+
+  /// Over everything there is, see main.dart. left: it was already there, lower or higher.
   void _tell(Notice notice, {Duration? left}) {
-    final screen = MediaQuery.sizeOf(context), low = isLowScreen(context);
-    final side = math.max(16.0, (screen.width - 560) / 2);
-    final above = MediaQuery.paddingOf(context).bottom + 22 + _panelSize.height;
+    final place = _place, margin = _marginFor(place), width = place.screen.width, side = math.max(16.0, (width - 560) / 2);
+    // On a phone on its side, the buttons are beside it.
+    final right = isLow(place.screen) && _alone ? math.min(width * .5, _panelSize.width + 28) : side;
     final duration = left ?? Duration(milliseconds: (2500 + notice.text.length * 45).clamp(3000, 9000));
     final messenger = ScaffoldMessenger.of(context);
     left == null ? messenger.hideCurrentSnackBar() : messenger.removeCurrentSnackBar();
-    final told = _told = (notice: notice, until: DateTime.now().add(duration), above: _panelSize.height);
+    final told = _told = (notice: notice, until: DateTime.now().add(duration), margin: margin, place: place);
     final shown = messenger.showSnackBar(
       SnackBar(
         content: Text(notice.text),
@@ -120,7 +157,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
         actionOverflowThreshold: .5,
         action: notice.action == null ? null : SnackBarAction(label: notice.action!.label, onPressed: notice.action!.onTap),
         showCloseIcon: true,
-        margin: EdgeInsets.fromLTRB(side, 0, side, low || above > screen.height * .7 ? 16 : above),
+        margin: EdgeInsets.fromLTRB(math.min(side, right), 0, right, margin),
       ),
       snackBarAnimationStyle: left == null ? null : AnimationStyle.noAnimation,
     );
@@ -190,6 +227,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
   /// The keyboard is moving, or the phone was turned: the view waits for the end of it.
   @override
   void didChangeMetrics() {
+    // At once if it is now out of the screen, else when the keyboard has stopped moving.
+    if (_told case final told? when told.margin > _place.screen.height * .7) _tellAgain();
     if (!_panelSize.isEmpty) _fit();
   }
 

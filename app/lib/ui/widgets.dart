@@ -25,10 +25,9 @@ extension StudioContext on BuildContext {
 }
 
 /// A phone on its side: the tools go beside the plate.
-bool isLowScreen(BuildContext context) {
-  final size = MediaQuery.sizeOf(context);
-  return size.height < 520 && size.width > size.height;
-}
+bool isLowScreen(BuildContext context) => isLow(MediaQuery.sizeOf(context));
+
+bool isLow(Size screen) => screen.height < 520 && screen.width > screen.height;
 
 /// A panel floating over the plate.
 class Panel extends StatelessWidget {
@@ -620,6 +619,8 @@ class SectionTitle extends StatelessWidget {
 /// A sheet that leaves the plate visible above it.
 Future<T?> openSheet<T>(BuildContext context, Widget child, {double height = .62}) {
   final studio = context.readStudio;
+  // It was said about what the sheet now hides.
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -661,7 +662,7 @@ class _Sheet extends StatelessWidget {
           label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
           container: true,
           button: true,
-          onTap: () => Navigator.pop(context),
+          onTap: () => closePage(context),
           child: SizedBox(
             height: 48,
             width: 64,
@@ -723,6 +724,12 @@ class _Column extends StatelessWidget {
   }
 }
 
+/// Closes the page, the sheet or the question that shows `context`. Nothing when it is already closing, as when the back button was
+/// touched while the app was working: the one below stays.
+void closePage<T>(BuildContext context, [T? result]) {
+  if (ModalRoute.isCurrentOf(context) ?? false) Navigator.pop(context, result);
+}
+
 Future<bool?> confirm(BuildContext context, String text, {String yes = 'Oui', String no = 'Non', String? title}) => showDialog<bool>(
   context: context,
   builder: (context) => AlertDialog(
@@ -730,8 +737,8 @@ Future<bool?> confirm(BuildContext context, String text, {String yes = 'Oui', St
     scrollable: true,
     content: Text(text),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context, false), child: Text(no)),
-      TextButton(onPressed: () => Navigator.pop(context, true), child: Text(yes)),
+      TextButton(onPressed: () => closePage(context, false), child: Text(no)),
+      TextButton(onPressed: () => closePage(context, true), child: Text(yes)),
     ],
   ),
 );
@@ -749,11 +756,11 @@ Future<String?> askText(BuildContext context, String title, {String initial = ''
         minLines: lines,
         maxLines: lines == 1 ? 1 : 14,
         style: lines == 1 ? null : const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
-        onSubmitted: lines == 1 ? (value) => Navigator.pop(context, value) : null,
+        onSubmitted: lines == 1 ? (value) => closePage(context, value) : null,
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-        TextButton(onPressed: () => Navigator.pop(context, text.text), child: Text(action)),
+        TextButton(onPressed: () => closePage(context), child: const Text('Annuler')),
+        TextButton(onPressed: () => closePage(context, text.text), child: Text(action)),
       ],
     ),
   );

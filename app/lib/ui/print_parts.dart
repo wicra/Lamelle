@@ -64,7 +64,7 @@ class PartsSheet extends StatelessWidget {
         yes: 'Arrêter',
         no: 'Continuer',
       );
-      if ((sure ?? false) && await session.stop(session.link.stop) && context.mounted) Navigator.pop(context);
+      if ((sure ?? false) && await session.stop(session.link.stop) && context.mounted) closePage(context);
       return;
     }
     final sure = await confirm(

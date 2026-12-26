@@ -28,14 +28,14 @@ class ObjectsSheet extends StatelessWidget {
                   if (count > 1)
                     TextButton(
                       onPressed: () {
-                        Navigator.pop(context);
+                        closePage(context);
                         studio.selectAll();
                       },
                       child: const Text('Tout sélectionner'),
                     ),
                   TextButton.icon(
                     onPressed: () {
-                      Navigator.pop(context);
+                      closePage(context);
                       studio.edit('arrange', {'rotate': false});
                     },
                     icon: const Icon(Icons.grid_view, size: 18),
@@ -156,7 +156,7 @@ class _Line extends StatelessWidget {
             tooltip: 'Supprimer',
             icon: const Icon(Icons.delete_outline),
             onPressed: () {
-              if (last) Navigator.pop(context);
+              if (last) closePage(context);
               studio.edit('delete', {
                 'instances': [instance.id],
               });
@@ -166,7 +166,7 @@ class _Line extends StatelessWidget {
         ],
       ),
       onTap: () {
-        Navigator.pop(context);
+        closePage(context);
         studio.select({instance.id});
       },
     );

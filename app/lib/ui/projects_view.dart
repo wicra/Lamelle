@@ -29,7 +29,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   Future<void> _open(SavedProject project) async {
     if (!await mayReplace(context, project) || !mounted) return;
-    Navigator.pop(context);
+    closePage(context);
     await _studio.openProject(project.path, project.name);
   }
 

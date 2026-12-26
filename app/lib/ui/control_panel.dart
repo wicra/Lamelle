@@ -134,7 +134,7 @@ class _HeatSheetState extends State<_HeatSheet> {
   int _usual(String type) => widget.nozzle ? usualHeat[type]!.nozzle : usualHeat[type]!.bed;
 
   void _ask(int degrees) {
-    Navigator.pop(context);
+    closePage(context);
     widget.session.act(() => widget.nozzle ? _heat.heat(nozzle: degrees) : _heat.heat(bed: degrees));
   }
 
@@ -478,7 +478,7 @@ class _SpoolSheetState extends State<_SpoolSheet> {
   late Color _color = trayColor(_tray) ?? parseColor(widget.control.colors.first);
 
   void _ask(Future<void> Function() action) {
-    Navigator.pop(context);
+    closePage(context);
     widget.session.act(action);
   }
 

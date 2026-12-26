@@ -67,7 +67,7 @@ class _AdvisorSheetState extends State<AdvisorSheet> {
     final studio = context.readStudio, now = _advisor.now;
     final gains = now == null || identical(trial, now) ? const <Change>[] : changes(trial, now).where((c) => c.better).toList();
     if (!await _advisor.apply(trial) || !mounted) return;
-    Navigator.pop(context);
+    closePage(context);
     studio.notify(
       identical(trial, now) ? 'Les supports sont activés.' : 'Configuration appliquée${gains.isEmpty ? '' : ' : ${gains.map((c) => c.text).join(', ')}'}.',
     );

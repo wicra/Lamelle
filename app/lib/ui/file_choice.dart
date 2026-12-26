@@ -20,7 +20,7 @@ class PlateChoice extends StatelessWidget {
       Flexible(child: _choice(context)),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: FilledButton(onPressed: () => Navigator.pop(context, -1), child: Text('Ouvrir les ${plates.length} plateaux')),
+        child: FilledButton(onPressed: () => closePage(context, -1), child: Text('Ouvrir les ${plates.length} plateaux')),
       ),
     ],
   );
@@ -51,7 +51,7 @@ class PlateChoice extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: () => Navigator.pop(context, p.index),
+                  onTap: () => closePage(context, p.index),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -154,7 +154,7 @@ class _ModelsChoiceState extends State<ModelsChoice> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
           child: FilledButton(
-            onPressed: _chosen.isEmpty ? null : () => Navigator.pop(context, [...widget.models.where(_chosen.contains)]),
+            onPressed: _chosen.isEmpty ? null : () => closePage(context, [...widget.models.where(_chosen.contains)]),
             child: Text(all ? 'Tout ajouter' : 'Ajouter (${_chosen.length})'),
           ),
         ),

@@ -39,7 +39,7 @@ class _PrinterChoiceState extends State<PrinterChoice> {
               ListTile(
                 title: Text('${v.nozzle.replaceFirst('.', ',')} mm'),
                 subtitle: v == usual ? const Text('La plus courante') : null,
-                onTap: () => Navigator.pop(context, v.preset),
+                onTap: () => closePage(context, v.preset),
               ),
           ],
         ),
@@ -178,8 +178,7 @@ class PrinterPage extends StatelessWidget {
     body: SafeArea(
       child: PrinterChoice(
         onChosen: (preset) async {
-          final navigator = Navigator.of(context);
-          if (await changePrinter(context, preset)) navigator.pop();
+          if (await changePrinter(context, preset) && context.mounted) closePage(context);
         },
       ),
     ),

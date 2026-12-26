@@ -86,7 +86,7 @@ class FilamentSheet extends StatelessWidget {
             onTap: () async {
               final instead = await _instead(context);
               if (instead == null || !context.mounted) return;
-              Navigator.pop(context);
+              closePage(context);
               await studio.edit('filament.remove', {'slot': slot, 'instead': instead});
             },
           ),
@@ -110,7 +110,7 @@ class FilamentSheet extends StatelessWidget {
               contentPadding: const EdgeInsets.symmetric(horizontal: 24),
               leading: FilamentDot(color: slots[i].color, label: '${i + 1}', size: 32),
               title: Text(slots[i].label),
-              onTap: () => Navigator.pop(context, i),
+              onTap: () => closePage(context, i),
             ),
         ],
       ),
@@ -224,7 +224,7 @@ class _FilamentPresetsState extends State<FilamentPresets> {
                     title: Text(p.label),
                     subtitle: Text(p.user ? 'À vous · ${p.type}' : '${p.vendor} · ${p.type}'),
                     trailing: p.name == widget.current ? const Icon(Icons.check) : null,
-                    onTap: () => Navigator.pop(context, p.name),
+                    onTap: () => closePage(context, p.name),
                   );
                 },
               ),
@@ -293,8 +293,8 @@ class _ColorDialogState extends State<_ColorDialog> {
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-        TextButton(onPressed: () => Navigator.pop(context, _color.toColor()), child: const Text('Choisir')),
+        TextButton(onPressed: () => closePage(context), child: const Text('Annuler')),
+        TextButton(onPressed: () => closePage(context, _color.toColor()), child: const Text('Choisir')),
       ],
     );
   }

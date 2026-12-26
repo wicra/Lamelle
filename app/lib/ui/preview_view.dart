@@ -256,7 +256,8 @@ class PreviewBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final studio = context.studio;
-    final result = studio.result!;
+    final result = studio.result;
+    if (result == null) return const SizedBox.shrink(); // gone with the plate: what replaces this bar comes at once
     final move = model.move;
     final serious = result.warnings.where((w) => w.level >= 1).length;
     final unsupported = !studio.outdated && result.warnings.any((w) => w.remedy == 'supports');

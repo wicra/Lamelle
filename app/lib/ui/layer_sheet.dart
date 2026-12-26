@@ -38,7 +38,7 @@ class _LayerSheetState extends State<LayerSheet> {
     final studio = context.readStudio;
     final done = await studio.setLayerCode(z ?? model.info!.layers[model.high], type, filament: filament, text: text);
     if (!done || type == null || !mounted) return;
-    Navigator.pop(context);
+    closePage(context);
     studio.notify(switch (type) {
       'pause' => 'L’imprimante s’arrêtera avant cette couche. Redécoupez pour l’appliquer.',
       'filament' => 'Le filament changera à cette couche. Redécoupez pour l’appliquer.',

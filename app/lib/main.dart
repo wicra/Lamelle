@@ -146,7 +146,16 @@ class _SlicerAppState extends State<SlicerApp> with WidgetsBindingObserver {
           locale: const Locale('fr'),
           supportedLocales: const [Locale('fr')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          builder: (_, child) => _Room(child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.6, child: child!)),
+          builder: (_, child) => _Room(
+            // Small messages are told by the outermost Scaffold: here, no page or sheet hides them. The name of their cross needs an Overlay.
+            child: Overlay.wrap(
+              child: Scaffold(
+                backgroundColor: Colors.transparent,
+                resizeToAvoidBottomInset: false,
+                body: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.6, child: child!),
+              ),
+            ),
+          ),
           theme: appTheme(context.studio.look),
           home: context.studio.firstRun ? const WelcomePage() : const HomePage(),
         ),

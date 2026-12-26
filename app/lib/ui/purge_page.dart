@@ -261,7 +261,7 @@ class _VolumeDialogState extends State<_VolumeDialog> {
     super.dispose();
   }
 
-  void _done() => Navigator.pop(context, double.tryParse(_text.text.replaceFirst(',', '.')));
+  void _done() => closePage(context, double.tryParse(_text.text.replaceFirst(',', '.')));
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -290,8 +290,8 @@ class _VolumeDialogState extends State<_VolumeDialog> {
       ],
     ),
     actions: [
-      if ((widget.value - widget.automatic).abs() > .5) TextButton(onPressed: () => Navigator.pop(context, widget.automatic), child: const Text('Automatique')),
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+      if ((widget.value - widget.automatic).abs() > .5) TextButton(onPressed: () => closePage(context, widget.automatic), child: const Text('Automatique')),
+      TextButton(onPressed: () => closePage(context), child: const Text('Annuler')),
       TextButton(onPressed: _done, child: const Text('Choisir')),
     ],
   );

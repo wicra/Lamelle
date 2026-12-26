@@ -173,7 +173,7 @@ class _CalibrationTestPageState extends State<CalibrationTestPage> {
     if (!made.test.ofPrinter && !(_studio.presets.filaments.elementAtOrNull(made.slot)?.dirty ?? false)) {
       if (await leaveChanges(context, 'filament') == null) return;
     }
-    if (await _studio.applyCalibration(made, values) && mounted) Navigator.pop(context);
+    if (await _studio.applyCalibration(made, values) && mounted) closePage(context);
   }
 
   @override

@@ -20,7 +20,7 @@ class AddSheet extends StatelessWidget {
           title: const Text('Un fichier du téléphone'),
           subtitle: const Text('$modelFormats, G-code'),
           onTap: () {
-            Navigator.pop(context);
+            closePage(context);
             studio.pickFiles();
           },
         ),
@@ -28,7 +28,7 @@ class AddSheet extends StatelessWidget {
           leading: const Icon(Icons.folder_open),
           title: const Text('Un projet enregistré'),
           onTap: () {
-            Navigator.pop(context);
+            closePage(context);
             openPage<void>(context, const ProjectsPage());
           },
         ),
@@ -37,7 +37,7 @@ class AddSheet extends StatelessWidget {
           title: const Text('Une image'),
           subtitle: const Text('Logo en couleurs, photo en relief, lithophanie'),
           onTap: () {
-            Navigator.pop(context);
+            closePage(context);
             studio.pickPicture();
           },
         ),
@@ -46,7 +46,7 @@ class AddSheet extends StatelessWidget {
           title: const Text('Un texte ou un logo'),
           subtitle: const Text('En volume, à imprimer seul'),
           onTap: () {
-            Navigator.pop(context);
+            closePage(context);
             studio.emboss.add();
           },
         ),
@@ -55,7 +55,7 @@ class AddSheet extends StatelessWidget {
           title: const Text('Un autre plateau'),
           subtitle: const Text('Pour ce qui sera imprimé ensuite'),
           onTap: () {
-            Navigator.pop(context);
+            closePage(context);
             studio.plates.add();
           },
         ),
@@ -94,7 +94,7 @@ List<Widget> _ready(BuildContext context) => [
       subtitle: Text(use),
       onTap: () {
         final studio = context.readStudio;
-        Navigator.pop(context);
+        closePage(context);
         studio.addReady(id, name);
       },
     ),
@@ -108,7 +108,7 @@ class _Shapes extends StatelessWidget {
   Widget build(BuildContext context) => ShapeGrid(
     onShape: (shape, name) {
       final studio = context.readStudio;
-      Navigator.pop(context);
+      closePage(context);
       studio.addShape(shape, name);
     },
   );

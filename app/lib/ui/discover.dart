@@ -120,7 +120,7 @@ class DiscoverPage extends StatelessWidget {
                     itemCount: ideas.length,
                     itemBuilder: (context, i) {
                       final idea = ideas.keys.elementAt(i);
-                      return IdeaCard(idea, onTap: () => Navigator.pop(context, idea));
+                      return IdeaCard(idea, onTap: () => closePage(context, idea));
                     },
                   ),
                 ),
