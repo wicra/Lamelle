@@ -90,10 +90,9 @@ If the repository is private, the app needs a GitHub token that may read its con
 ## Signature
 
 Android only updates an app with a file signed by the same key, whose fingerprint is in `android/app/certificate.sha256`: the workflow
-stops if it would use another one. The key is a keystore (alias `androiddebugkey`, password `android`). The workflow takes it from the
-secret `SIGNING_KEY`, in base64, or else from a cache of GitHub that `.github/workflows/keep.yml` keeps alive. Started by hand, that
-workflow hands the key over, with what to do with it. **Do it before making the repository public**, then delete the cache: the
-workflows of pull requests can read caches. If the key is ever lost, everyone has to uninstall the app before the next version.
+stops if it would use another one. The key is a keystore (alias `androiddebugkey`, password `android`) that the workflow takes, in
+base64, from the secret `SIGNING_KEY`. `.github/workflows/keep.yml` checks it. If it is ever lost, everyone has to uninstall the app
+before the next version: its owner keeps a copy out of GitHub.
 
 The applicationId is in `android/app/build.gradle.kts`.
 
