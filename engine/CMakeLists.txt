@@ -205,8 +205,9 @@ target_precompile_headers(slic3r PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${S}/pchhead
 set(SLIC3R_OPENGL_ES ON)
 patched_copy("${ELEGOO_DIR}/src/libvgcode" "${CMAKE_BINARY_DIR}/generated/libvgcode" patches/libvgcode-es.patch)
 add_subdirectory("${CMAKE_BINARY_DIR}/generated/libvgcode" "${CMAKE_BINARY_DIR}/libvgcode" EXCLUDE_FROM_ALL)
-if (NOT APPLE)
-    target_compile_definitions(libvgcode PRIVATE GLAD_GLES2_USE_SYSTEM_EGL=1)
+target_compile_definitions(libvgcode PRIVATE GLAD_GLES2_USE_SYSTEM_EGL=1)
+if (IOS)
+    target_include_directories(libvgcode PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/shims/ios")
 endif ()
 
 # Two files of the desktop interface are reused unchanged. Headers they include but that belong to wxWidgets or

@@ -64,7 +64,10 @@ jobs:
           path: ${{ env.WORK }}/prefix
           key: ios-deps-${{ matrix.sdk }}-${{ hashFiles('engine/scripts/*-deps.sh') }}
       - name: Sources
-        run: engine/scripts/fetch-engine.sh "$WORK/elegooslicer"
+        run: |
+          engine/scripts/fetch-engine.sh "$WORK/elegooslicer"
+          # The disk of a Mac takes it for the header <version> of C++.
+          rm -f "$WORK/elegooslicer/deps_src/agg/VERSION"
       - name: Engine
         run: |
           cmake -S engine -B "$WORK/engine" -G Ninja $TOOLCHAIN -DCMAKE_BUILD_TYPE=Release -DELEGOO_DIR="$WORK/elegooslicer" \
