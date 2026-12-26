@@ -7,10 +7,11 @@ import 'package:slicer_mobile/ui/widgets.dart';
 
 import 'support.dart';
 
-/// A tiny phone, one with large letters, one on its side, and a tablet.
+/// A tiny phone, one with large letters, both at once, one on its side, and a tablet.
 final _looks = {
   'small': (const Size(320, 480), 1.0, 'light'),
   'large': (const Size(360, 740), 1.6, 'dark'),
+  'least': (const Size(320, 480), 1.6, 'light'),
   'wide': (const Size(800, 360), 1.0, 'glass'),
   'tablet': (const Size(1280, 800), 1.0, 'light'),
 };
