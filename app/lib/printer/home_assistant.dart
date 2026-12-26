@@ -371,14 +371,7 @@ class HomeAssistant {
       request
         ..contentLength = head.length + size + tail.length
         ..add(head);
-      var sent = 0;
-      await request.addStream(
-        file.openRead().map((piece) {
-          sent += piece.length;
-          progress(sent / size);
-          return piece;
-        }),
-      );
+      await pour(file, request, patience: timeout * 4, progress: progress);
       request.add(tail);
       final response = await request.close().timeout(timeout * 10);
       final body = await utf8.decodeStream(response).timeout(timeout);
