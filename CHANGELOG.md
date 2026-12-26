@@ -45,7 +45,7 @@
 - « Fusionner » pouvait fermer l'app si des parties peintes étaient à des kilomètres l'une de l'autre, après une faute de frappe par exemple.
 
 **Plus fluide**
-- Au moindre changement, tout l'écran était redessiné pendant un cinquième de seconde pour rien. Ce n'est plus le cas : moins de chaleur, moins de batterie.
+- Au moindre changement, tout l'écran était redessiné pendant un cinquième de seconde pour rien. Ce n'est plus le cas.
 
 **Plus solide**
 - Une coupure du réseau pendant un envoi ne l'arrête plus : il reprend tout seul, et l'ordre d'imprimer n'est jamais donné deux fois. Vérifié en coupant le réseau à des moments tirés au hasard, pour les trois façons de se connecter.

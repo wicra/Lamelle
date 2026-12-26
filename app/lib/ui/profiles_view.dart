@@ -233,20 +233,22 @@ class _ProfilesPageState extends State<ProfilesPage> {
 
   Future<int?> _whichFilament(List<FilamentSlot> slots) => openSheet<int>(
     context,
-    ListView(
-      shrinkWrap: true,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: Text('À la place de quel filament ?', style: context.texts.titleMedium),
-        ),
-        for (final (i, f) in slots.indexed)
-          ListTile(
-            leading: FilamentDot(color: f.color, label: '${i + 1}'),
-            title: Text(f.label),
-            onTap: () => closePage(context, i),
+    Builder(
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('À la place de quel filament ?', style: context.texts.titleMedium),
           ),
-      ],
+          for (final (i, f) in slots.indexed)
+            ListTile(
+              leading: FilamentDot(color: f.color, label: '${i + 1}'),
+              title: Text(f.label),
+              onTap: () => closePage(context, i),
+            ),
+        ],
+      ),
     ),
   );
 
@@ -260,7 +262,7 @@ class _ProfilesPageState extends State<ProfilesPage> {
   }
 
   void _actions(OwnProfile p) {
-    ListTile action(IconData icon, String text, Future<void> Function(OwnProfile) run) => ListTile(
+    ListTile action(BuildContext context, IconData icon, String text, Future<void> Function(OwnProfile) run) => ListTile(
       leading: Icon(icon),
       title: Text(text),
       onTap: () {
@@ -270,27 +272,30 @@ class _ProfilesPageState extends State<ProfilesPage> {
     );
     openSheet<void>(
       context,
-      ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.only(bottom: 12),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(p.name, style: context.texts.titleLarge),
-          ),
-          if (!p.used && p.fits) action(Icons.check, 'Utiliser', _use),
-          action(Icons.edit_outlined, 'Renommer', _rename),
-          action(
-            Icons.ios_share,
-            'Partager',
-            (p) => exportFile(_studio, 'profiles.export', 'json', p.name, {
-              'profiles': [
-                {'type': p.type, 'name': p.name},
-              ],
-            }),
-          ),
-          action(Icons.delete_outline, 'Supprimer', _delete),
-        ],
+      Builder(
+        builder: (context) => ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(p.name, style: context.texts.titleLarge),
+            ),
+            if (!p.used && p.fits) action(context, Icons.check, 'Utiliser', _use),
+            action(context, Icons.edit_outlined, 'Renommer', _rename),
+            action(
+              context,
+              Icons.ios_share,
+              'Partager',
+              (p) => exportFile(_studio, 'profiles.export', 'json', p.name, {
+                'profiles': [
+                  {'type': p.type, 'name': p.name},
+                ],
+              }),
+            ),
+            action(context, Icons.delete_outline, 'Supprimer', _delete),
+          ],
+        ),
       ),
     );
   }
