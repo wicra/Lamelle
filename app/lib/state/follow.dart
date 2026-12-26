@@ -105,8 +105,9 @@ class PrintFollow extends ChangeNotifier {
       await end();
       return false;
     }
-    if (now != null) hear(chosen, now);
     _timer = Timer.periodic(pace, (_) => _ask());
+    if (now != null) hear(chosen, now);
+    await _studio.setPref(_kept, printer?.key);
     return true;
   }
 
@@ -115,8 +116,12 @@ class PrintFollow extends ChangeNotifier {
     _leave();
     printer = null;
     notifyListeners();
+    await _studio.setPref(_kept, null);
     await _studio.device.unfollow();
   }
+
+  /// In the preferences: which one was followed, for the case where the phone stops the app.
+  static const _kept = 'followed';
 
   /// See [PrintAlarm.expect].
   void expect(SavedPrinter from) {
@@ -125,6 +130,11 @@ class PrintFollow extends ChangeNotifier {
 
   /// What a screen just learnt.
   void hear(SavedPrinter from, PrinterStatus news) {
+    if (printer == null && _studio.prefs[_kept] == from.key) {
+      // The phone had stopped the app; the print may still be on its way.
+      unawaited(news.active ? begin(from, news) : _studio.setPref(_kept, null));
+      return;
+    }
     if (!follows(from)) return;
     _heard = DateTime.now();
     final told = _alarm.hear(news), late = !_alarm.begun && _heard.difference(_since) > _patience;
@@ -162,7 +172,8 @@ class PrintFollow extends ChangeNotifier {
     try {
       final news = await (_link ??= asked.connect()).status();
       if (follows(asked)) hear(asked, news);
-    } on PrinterException {
+    } catch (e) {
+      if (e is! PrinterException) debugPrint('Print not followed: $e');
       _hangUp();
       if (!follows(asked)) return;
       if (silence > _silence) {
@@ -173,9 +184,6 @@ class PrintFollow extends ChangeNotifier {
       } else {
         await _studio.device.follow(printer!.name, _shown?.text ?? '', _shown?.percent);
       }
-    } catch (e) {
-      debugPrint('Print not followed: $e');
-      _hangUp();
     } finally {
       _asking = false;
     }

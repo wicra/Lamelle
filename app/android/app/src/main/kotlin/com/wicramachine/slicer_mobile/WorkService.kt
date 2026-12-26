@@ -27,10 +27,13 @@ class WorkService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "slicer:work")
                 .apply { acquire(3 * 60 * 60 * 1000L) }
         }
+        up = true
+        if (!running) stopSelf()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        up = false
         awake?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }
@@ -41,6 +44,9 @@ class WorkService : Service() {
         private const val CHANNEL = "work"
         var running = false
             private set
+
+        /** Android stops the whole app when a service ends before it has shown its notification: until then, it ends by itself. */
+        private var up = false
 
         fun update(context: Context, title: String, percent: Int) {
             if (running) {
@@ -54,8 +60,9 @@ class WorkService : Service() {
 
         /** [message] is shown when the user is elsewhere. */
         fun finish(context: Context, message: String?) {
-            if (running) context.stopService(Intent(context, WorkService::class.java))
             running = false
+            if (up) context.stopService(Intent(context, WorkService::class.java))
+            up = false
             if (message != null) manager(context).notify(DONE, builder(context, message).setAutoCancel(true).build())
         }
 

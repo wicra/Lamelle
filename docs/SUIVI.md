@@ -9,7 +9,8 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 | 0.9.0 | 24 décembre 2026 | Première version installable : tout le parcours, du fichier à l'imprimante, en Wi-Fi ou par Home Assistant. |
 | 0.10.0 | 25 décembre 2026 | Nouvel accueil, « Comparer », plusieurs plateaux, coupe avec tenons, STEP, profils du PC, mises à jour depuis l'app. |
 | 0.11.0 | 25 décembre 2026 | Ne fige plus sur les grosses pièces. Pièces tournées au doigt. L'imprimante au complet. Nom et logo « Lamelle ». |
-| 0.12.0 | 25 décembre 2026 | Aperçu net pendant qu'on le tourne, toutes les calibrations, pièces d'essai, matières mélangées, pièces plus longues que le plateau. Des milliers d'actions au hasard, et les défauts qu'elles ont montrés corrigés. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
+| 0.12.0 | 25 décembre 2026 | Aperçu net pendant qu'on le tourne, toutes les calibrations, pièces d'essai, matières mélangées, pièces plus longues que le plateau. Des milliers d'actions au hasard, et les défauts qu'elles ont montrés corrigés. |
+| 0.13.0 | 26 décembre 2026 | Le téléphone sonne quand une impression finit ou s'arrête, app fermée comprise. Ce qu'il reste sur les bobines, et si ça suffira. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
 
 ## Ce qui reste
 

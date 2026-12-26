@@ -21,7 +21,8 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 | 9 | Regarder les couches | Couche par couche, par type de ligne, vitesse, débit… | 🤖 📱 |
 | 10 | Envoyer à l'imprimante | La bonne bobine pour chaque filament, puis « lancée » | 🤖 👤 |
 | 11 | Suivre | Couche, temps restant, caméra, pause, arrêt | 🤖 👤 |
-| 12 | Fermer et rouvrir l'app | Tout est à sa place | 🤖 📱 |
+| 12 | Fermer l'app pendant une impression | Le téléphone sonne à la pause, à l'erreur et à la fin ; toucher l'alerte ouvre la page de l'imprimante | 🤖 📱 👤 |
+| 13 | Fermer et rouvrir l'app | Tout est à sa place | 🤖 📱 |
 
 ## Ce qui ne doit jamais arriver
 
@@ -33,6 +34,7 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 | Android arrête l'app faute de mémoire | Le projet revient, avec un rapport à partager | 🤖 |
 | Wi-Fi coupé pendant un envoi | Un message, rien de lancé à moitié | 🤖 |
 | Imprimante occupée | Rien n'est envoyé | 🤖 |
+| Une bobine trop courte pour l'impression | Dit avant de lancer, avec la couche où elle finira | 🤖 |
 | Des gestes au hasard, partout, pendant des minutes | Ni erreur, ni écran cassé | 🤖 |
 
 ## Confort
@@ -50,8 +52,8 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 | Où | Quoi | Nombre |
 |---|---|---|
 | `engine/test/test_engine.py` | Chaque fonction du moteur, et la comparaison du G-code avec ElegooSlicer | 251 |
-| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 192 |
-| `app/integration_test/` | L'app installée sur un téléphone Android simulé : parcours, mise à jour, grosse pièce | 3 parcours |
+| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 200 |
+| `app/integration_test/` | L'app installée sur un téléphone Android simulé : parcours, impression suivie app fermée, mise à jour, grosse pièce | 4 parcours |
 
 Avant une version, deux programmes agissent au hasard pendant des heures : `engine/test/monkey.py` appelle toutes les fonctions du moteur, vérifie
 qu'un refus ne change rien et que chaque action s'annule ; `app/test/app/monkey_test.dart` touche l'écran n'importe où.
@@ -64,4 +66,5 @@ Les tests ne parlent jamais à une vraie imprimante.
 2. Ouvrir sa plus grosse pièce. La tourner, ouvrir « Comparer », découper, faire défiler les couches.
 3. Éteindre l'écran pendant une découpe, revenir par la notification.
 4. Envoyer une petite pièce à l'imprimante en Wi-Fi, puis une autre par Home Assistant, Wi-Fi coupé.
-5. En cas de lenteur ou d'arrêt : « À propos », « Lenteur, blocage, arrêt ? », et partager le rapport.
+5. Pendant une impression, fermer l'app et éteindre l'écran. Mettre en pause depuis l'imprimante : le téléphone sonne en moins d'une minute.
+6. En cas de lenteur ou d'arrêt : « À propos », « Lenteur, blocage, arrêt ? », et partager le rapport.

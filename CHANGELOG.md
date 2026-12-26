@@ -1,5 +1,19 @@
 # Nouveautés
 
+## 0.13.0
+
+**Vous êtes prévenu**
+- Le téléphone sonne quand une impression se termine, se met en pause ou s'arrête sans vous, même si l'app est fermée et l'écran éteint. Une notification montre où elle en est et vers quelle heure elle finit.
+- « Me prévenir » est coché d'avance au moment de lancer. Pour une impression lancée ailleurs, touchez la cloche en haut de la page de l'imprimante.
+
+**Ce qu'il reste sur vos bobines**
+- Notez une fois le poids de filament d'une bobine : l'app retire ensuite ce que prend chaque impression, et rend ce qui n'a pas servi quand vous l'arrêtez.
+- Avant de lancer, elle dit si la bobine suffit. Sinon, elle donne la couche et l'heure où il faudra la changer.
+
+**Une pause que personne n'a demandée**
+- La page de l'imprimante dit ce qui a pu se passer, ce qu'il reste à imprimer en grammes, et quoi vérifier avant de reprendre.
+- Si l'impression se remet en pause juste après « Reprendre », elle le dit aussi : inutile d'insister à distance.
+
 ## 0.12.0
 
 **Toutes les calibrations du PC**

@@ -24,7 +24,14 @@ class FollowService : Service() {
         val notification = shown ?: progress(this, "", "", null)
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         else startForeground(ID, notification)
+        up = true
+        if (!running) stopSelf()
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        up = false
+        super.onDestroy()
     }
 
     companion object {
@@ -39,6 +46,9 @@ class FollowService : Service() {
         private var told: String? = null
         var running = false
             private set
+
+        /** See [WorkService]. */
+        private var up = false
 
         /** False when the phone may not show it. Only an app on the screen may begin. The app calls it now and then, or it falls asleep. */
         fun update(context: Context, title: String, text: String, percent: Int?): Boolean {
@@ -62,8 +72,9 @@ class FollowService : Service() {
         }
 
         fun finish(context: Context) {
-            if (running) context.stopService(Intent(context, FollowService::class.java))
             running = false
+            if (up) context.stopService(Intent(context, FollowService::class.java))
+            up = false
             shown = null
             told = null
             awake?.takeIf { it.isHeld }?.release()

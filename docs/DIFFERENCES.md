@@ -62,6 +62,8 @@ diffèrent les commentaires de date et de version.
 | Envoyer en Wi-Fi, choisir la bobine de chaque filament | Centauri 2, Centauri Carbon 2, et toute imprimante Klipper avec Moonraker. | ✅ |
 | Page « Appareil » | Caméra, lumière, vitesse, chauffe, ventilateurs, déplacements, bobines, mesures, fichiers, historique et vidéos. | ✅ |
 | Imprimer de loin | Le PC passe par le cloud d'ELEGOO et un compte. Lamelle passe par **votre Home Assistant** : rien ne sort de chez vous. | ➕ |
+| Savoir qu'une impression finit ou s'arrête | Le téléphone sonne, app fermée et écran éteint compris, en Wi-Fi comme par Home Assistant. | ➕ |
+| Ce qu'il reste sur une bobine | Noté une fois, décompté à chaque impression lancée d'ici. Avant de lancer, l'app dit si ça suffit et, sinon, à quelle couche la bobine finira. | ➕ |
 | Plusieurs imprimantes | Pareil. | ✅ |
 | Serveurs OctoPrint, Duet, Repetier… | Pas prévus : les Elegoo ne les utilisent pas. | ➖ |
 

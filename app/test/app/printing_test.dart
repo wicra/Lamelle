@@ -423,7 +423,15 @@ void main() {
     await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
     expect(device.followed, isEmpty);
     expect(device.alerts, hasLength(1), reason: 'the others happened before their eyes');
-    expect(studio.follow.printer, isNull);
+    expect((studio.follow.printer, studio.prefs['followed']), (null, null));
+    // The phone stopped the app during a print that was followed: it follows it again, to its end.
+    await studio.setPref('followed', printer.key);
+    home.change({'sensor.current_status': 'printing', 'sensor.print_status': 'printing'});
+    await phone.until(() => device.followed.isNotEmpty);
+    expect(studio.follow.printer, isNotNull);
+    home.change({'sensor.current_status': 'idle', 'sensor.print_status': 'idle'});
+    await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
+    expect((studio.follow.printer, studio.prefs['followed'], device.followed), (null, null, isEmpty));
     expect(studio.spools.left(printer, 1, const Tray(name: 'PLA Silk', type: 'PLA', color: '#FFFFFF')), closeTo(500, .1));
     expect(
       studio.spools.left(printer, 1, const Tray(name: 'PLA', type: 'PLA', color: '#101010')),

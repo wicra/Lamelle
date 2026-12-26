@@ -28,7 +28,8 @@ alors les imprimantes que Home Assistant connaît.
 | Fichiers de l'imprimante : relancer, supprimer | ✅ | ✅ |
 | Images des fichiers, historique, vidéos | ✅ | ➖ |
 | Déplacer la tête, charger une bobine, mesurer le plateau | ✅ | ➖ |
-| Problème de l'imprimante et quoi faire | ✅ | ✅ |
+| Problème de l'imprimante et quoi faire | ✅ | ✅, sauf la raison d'une pause : l'intégration ne la donne pas |
+| Sonner quand l'impression finit ou s'arrête, app fermée | ✅ | ✅ |
 
 ## Sécurité
 
