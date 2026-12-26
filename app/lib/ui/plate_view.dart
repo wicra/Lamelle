@@ -108,6 +108,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
   Offset _middle = Offset.zero;
 
   bool get _editable => studio.stage == Stage.prepare && !studio.slicing;
+  bool get _assembled => studio.stage == Stage.assembly && !studio.slicing;
 
   void _down(PointerDownEvent event) {
     _fingers[event.pointer] = event.localPosition;
@@ -115,8 +116,8 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       _start = _last = event.localPosition;
       _action = _Action.waiting;
       // Another object may be behind a handle: which one the finger wants is known when it moves, or does not.
-      if (_editable && studio.handles.take(_start.dx * _scale, _start.dy * _scale)) unawaited(HapticFeedback.selectionClick());
-      _hit = _editable ? view.pick(_start.dx * _scale, _start.dy * _scale) : null;
+      if ((_editable || _assembled) && studio.handles.take(_start.dx * _scale, _start.dy * _scale)) unawaited(HapticFeedback.selectionClick());
+      _hit = _editable || _assembled ? view.pick(_start.dx * _scale, _start.dy * _scale) : null;
       _hold?.cancel();
       _hold = Timer(const Duration(milliseconds: 450), _held);
     } else {
@@ -182,19 +183,27 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       FocusManager.instance.primaryFocus?.unfocus();
     } else if (studio.painting != null) {
       _action = hit != null && view.paint(0, x, y) ? _Action.paint : _Action.orbit;
+    } else if (_assembled) {
+      _action = hit != null && _inHand(hit) && studio.assembly.grip == Grip.move ? _pull(x, y, hit) : _Action.orbit;
     } else if (hit != null && _onSurface(hit) && studio.emboss.hold(hit, x, y)) {
       _action = _Action.slide;
     } else if (hit != null && _inHand(hit) && (studio.tool == Tool.none || studio.tool == Tool.move || studio.tool == Tool.text && studio.emboss.alone)) {
-      _dragFrom = view.onPlane(x, y, hit.point[2]);
-      _dragBy = (0, 0);
-      _action = _dragFrom == null ? _Action.orbit : _Action.drag;
+      _action = _pull(x, y, hit);
     } else {
       _action = _Action.orbit;
     }
   }
 
+  _Action _pull(double x, double y, Hit hit) {
+    _dragFrom = view.onPlane(x, y, hit.point[2]);
+    _dragBy = (0, 0);
+    return _dragFrom == null ? _Action.orbit : _Action.drag;
+  }
+
   /// What the finger may move: the selected objects, or the part being worked on.
-  bool _inHand(Hit hit) => studio.selection.contains(hit.instance) && (studio.part == null || studio.part!.id == hit.volume);
+  bool _inHand(Hit hit) => _assembled
+      ? studio.assembly.chosen?.instance == hit.instance
+      : studio.selection.contains(hit.instance) && (studio.part == null || studio.part!.id == hit.volume);
 
   /// A text or a drawing, which stays on its object: with its tool, or as the part being worked on.
   bool _onSurface(Hit hit) => _inHand(hit) && (studio.tool == Tool.text || studio.part != null && (studio.tool == Tool.none || studio.tool == Tool.move));
@@ -215,7 +224,8 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
 
   void _finish() {
     if (_action == _Action.drag && _dragBy != (0.0, 0.0)) {
-      unawaited(studio.moveSelection(_dragBy.$1, _dragBy.$2));
+      final (dx, dy) = _dragBy;
+      unawaited(_assembled ? studio.assembly.move([dx, dy, 0]).then((_) => view.drag(0, 0)) : studio.moveSelection(dx, dy));
     } else if (_action == _Action.handle) {
       unawaited(studio.handles.drop());
     } else if (_action == _Action.slide) {
@@ -246,7 +256,9 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
       view.paint(2, at.dx * _scale, at.dy * _scale);
       unawaited(studio.strokeDone());
     } else if (twice) {
-      unawaited(studio.engine.call('view.frame', {'selection': _editable && hit != null}));
+      unawaited(studio.engine.call('view.frame', {'selection': (_editable || _assembled && studio.assembly.chosen != null) && hit != null}));
+    } else if (_assembled) {
+      unawaited(studio.assembly.choose(hit?.instance));
     } else if (!_editable) {
       return;
     } else if (studio.tool == Tool.flat && hit != null) {
@@ -287,7 +299,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
 
   void _held() {
     final hit = _hit;
-    if (_action != _Action.waiting || hit == null || studio.painting != null || studio.tool.one || studio.part != null) return;
+    if (_action != _Action.waiting || hit == null || _assembled || studio.painting != null || studio.tool.one || studio.part != null) return;
     if (studio.handles.held.value != null) {
       if (_inHand(hit)) return;
       studio.handles.cancel();

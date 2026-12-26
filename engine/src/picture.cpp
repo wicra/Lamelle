@@ -338,6 +338,11 @@ Labels classify(const Bitmap &picture, const std::vector<Lab> &palette, double p
     }
     const bool  brought = photo && from.bright - from.dark > 5.f && to.bright - to.dark > 5.f;
     const float fade    = std::min(1.f, to.vivid / std::max(1.f, from.vivid));
+    // Among a few filaments, what tells a photo is how bright they are, more than their tint.
+    auto gap = [tint = photo ? 0.25f : 1.f](const Lab &a, const Lab &b) {
+        const Lab d = a - b;
+        return std::sqrt(d.x() * d.x() + tint * d.tail<2>().squaredNorm());
+    };
     std::vector<uint8_t> nearest(Bins::COUNT);
     std::vector<float>   distance(Bins::COUNT);
     tbb::parallel_for(size_t(0), Bins::COUNT, [&](size_t bin) {
@@ -345,9 +350,9 @@ Labels classify(const Bitmap &picture, const std::vector<Lab> &palette, double p
         if (brought) lab = Lab(to.dark + (lab.x() - from.dark) / (from.bright - from.dark) * (to.bright - to.dark), lab.y() * fade, lab.z() * fade);
         size_t    best = 0;
         for (size_t c = 1; c < palette.size(); ++c)
-            if ((lab - palette[c]).squaredNorm() < (lab - palette[best]).squaredNorm()) best = c;
+            if (gap(lab, palette[c]) < gap(lab, palette[best])) best = c;
         nearest[bin]  = uint8_t(best);
-        distance[bin] = (lab - palette[best]).norm();
+        distance[bin] = gap(lab, palette[best]);
     });
     const Grid<uint8_t> flat = flat_parts(picture);
     Labels              labels(picture.width, picture.height, NOTHING);

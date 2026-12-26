@@ -9,6 +9,7 @@ import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../platform.dart';
 import 'advisor.dart';
+import 'assembly.dart';
 import 'calibration.dart';
 import 'cut.dart';
 import 'ears.dart';
@@ -26,7 +27,13 @@ import 'troubles.dart';
 import 'updates.dart';
 import 'watch.dart';
 
-enum Stage { prepare, preview }
+enum Stage {
+  prepare,
+  preview,
+
+  /// The pieces of all plates together, see [AssemblyModel].
+  assembly,
+}
 
 /// What the bottom of the plate shows.
 enum Tool {
@@ -177,6 +184,9 @@ class Studio extends ChangeNotifier {
 
   /// Lengths and angles, by touching what they are of.
   late final MeasureModel measure = MeasureModel(this);
+
+  /// The pieces together, once printed.
+  late final AssemblyModel assembly = AssemblyModel(this);
 
   /// Opens the files the user chooses, or that other apps give.
   late final Intake intake = Intake(this);
@@ -490,6 +500,7 @@ class Studio extends ChangeNotifier {
 
   /// Puts the objects on the screen, or the layers. A G-code has nothing but its layers: they come when they are read.
   Future<void> _showStage() async {
+    await assembly.show(stage == Stage.assembly);
     if (stage == Stage.prepare && scene.shown?.file != null) {
       unawaited(run(() => engine.call('preview.show', {'on': true})));
       return;
@@ -498,6 +509,9 @@ class Studio extends ChangeNotifier {
     if (stage == Stage.preview) preview ??= PreviewInfo(await engine.call('preview.info') as Json);
     notifyListeners();
   }
+
+  /// One of the models changed something that the screen or the handles depend on.
+  void tell() => notifyListeners();
 
   /// The open tool shows the object as it is now.
   void _follow() {
@@ -1022,7 +1036,7 @@ class Studio extends ChangeNotifier {
   Future<void> show(Stage next) async {
     if (stage == next || next == Stage.preview && result == null) return;
     stage = next;
-    if (next == Stage.preview) unawaited(_setTool(Tool.none));
+    if (next != Stage.prepare) unawaited(_setTool(Tool.none));
     await run(_showStage);
   }
 

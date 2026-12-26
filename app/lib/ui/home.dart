@@ -16,6 +16,7 @@ import '../state/updates.dart';
 import 'about.dart';
 import 'add_sheet.dart';
 import 'advisor_sheet.dart';
+import 'assembly_bar.dart';
 import 'calibration_view.dart';
 import 'export.dart';
 import 'filaments_view.dart';
@@ -292,6 +293,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
                   )
                 : studio.painting != null
                 ? PaintBar(key: ValueKey(studio.painting), kind: studio.painting!)
+                : studio.stage == Stage.assembly
+                ? const AssemblyBar()
                 : _PrepareBar(wide: wide),
           ),
         ),
@@ -311,7 +314,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Column(
                     children: [
-                      if (_several) const Padding(padding: EdgeInsets.only(bottom: 8), child: PlateSwitch()),
+                      if (_several && studio.stage != Stage.assembly) const Padding(padding: EdgeInsets.only(bottom: 8), child: PlateSwitch()),
                       const HandleLabel(),
                     ],
                   ),
@@ -371,12 +374,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     );
     return PopScope(
       // The back button first leaves what is open on the plate.
-      canPop: !preview && studio.painting == null && studio.selection.isEmpty,
+      canPop: !preview && studio.stage != Stage.assembly && studio.painting == null && studio.selection.isEmpty,
       onPopInvokedWithResult: (popped, _) {
         if (popped || studio.slicing) return;
         if (studio.painting != null) {
           studio.endPainting();
-        } else if (preview) {
+        } else if (preview || studio.stage == Stage.assembly) {
           studio.show(Stage.prepare);
         } else if (studio.tool != Tool.none) {
           studio.setTool(Tool.none);
@@ -500,6 +503,8 @@ class _Menu extends StatelessWidget {
             if (await confirm(context, text, title: 'Nouveau projet ?', yes: 'Vider', no: 'Annuler') ?? false) await studio.newProject();
           case 'plates':
             await openPlates(context);
+          case 'assembly':
+            await studio.show(Stage.assembly);
           case 'projects':
             await openPage<void>(context, const ProjectsPage());
           case 'save':
@@ -507,7 +512,7 @@ class _Menu extends StatelessWidget {
           case 'share':
             await shareProject(studio);
           case 'stl':
-            await exportFile(studio, 'export.stl', 'stl', studio.projectName.isEmpty ? 'plateau' : studio.projectName);
+            await exportMesh(context, studio.projectName.isEmpty ? 'plateau' : studio.projectName);
           case 'printers':
             await openPage<void>(context, const PrintersPage());
           case 'profiles':
@@ -529,9 +534,10 @@ class _Menu extends StatelessWidget {
         item('save', Icons.save_outlined, 'Enregistrer le projet', enabled: project),
         item('new', Icons.add_box_outlined, 'Nouveau projet', enabled: !studio.scene.isBlank || studio.plates.several),
         item('plates', Icons.filter_none, 'Plateaux'),
+        item('assembly', Icons.extension_outlined, 'Vue assemblée', enabled: studio.stage != Stage.assembly && studio.assembly.worth),
         const PopupMenuDivider(),
         item('share', Icons.ios_share, 'Partager en 3MF', enabled: project),
-        item('stl', Icons.view_in_ar, 'Partager en STL', enabled: !empty),
+        item('stl', Icons.view_in_ar, 'Partager en STL ou DRC', enabled: !empty),
         const PopupMenuDivider(),
         item('printers', Icons.print_outlined, 'Mes imprimantes'),
         item('profiles', Icons.bookmarks_outlined, 'Mes profils'),

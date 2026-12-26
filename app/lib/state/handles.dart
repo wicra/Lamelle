@@ -21,6 +21,7 @@ class Handles {
 
   /// Those that go with the selection and the tool.
   Grip get grip {
+    if (_studio.stage == Stage.assembly) return _studio.assembly.grip;
     if (_studio.stage != Stage.prepare || _studio.slicing || _studio.painting != null || _studio.selection.isEmpty) return Grip.none;
     // A text stays on the surface of its object: the finger slides it there.
     if (_studio.part?.stamp != null && _studio.tool == Tool.none) return Grip.none;
@@ -70,8 +71,10 @@ class Handles {
     if (done == null || done.nothing) return cancel();
     held.value = null;
     _studio.view.hold(HoldPhase.leave, 0, 0);
-    final target = _studio.target;
+    final target = _studio.stage == Stage.assembly ? const <String, dynamic>{} : _studio.target;
     final kept = await switch (done.grip) {
+      Grip.turn when _studio.stage == Stage.assembly => _studio.assembly.turn(done.axis, done.value),
+      Grip.move when _studio.stage == Stage.assembly => _studio.assembly.move([for (final a in done.axis) a * done.value]),
       Grip.turn => _studio.edit('rotate', {...target, 'axis': done.axis, 'angle': done.value}),
       Grip.move => _studio.edit('move', {
         ...target,

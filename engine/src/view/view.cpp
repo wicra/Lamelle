@@ -401,6 +401,15 @@ void View::set_bed(const BuildVolume &volume, const std::string &model_file, con
     touch();
 }
 
+void View::show_bed(bool on)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_state_mutex);
+        m_bed = on;
+    }
+    touch();
+}
+
 void View::set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette)
 {
     std::map<const TriangleMesh *, std::shared_ptr<RayMesh>> old_rays, rays;
@@ -563,6 +572,7 @@ Frame View::build_frame()
         return frame;
     }
 
+    frame.bed          = m_bed;
     frame.overhang_cos = m_paint_kind == PaintKind::Support && m_overhang_angle > 0.f ? float(std::cos(Geometry::deg2rad(double(m_overhang_angle)))) : 0.f;
     std::map<size_t, BoundingBoxf3> boxes;
     for (const Volume &volume : m_volumes) {

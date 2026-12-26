@@ -372,10 +372,11 @@ class _MoreActions extends StatelessWidget {
           ),
         ListTile(
           leading: const Icon(Icons.ios_share),
-          title: const Text('Exporter en STL'),
+          title: const Text('Exporter en STL ou DRC'),
           onTap: () async {
+            final home = Navigator.of(context).context;
             Navigator.pop(context);
-            await exportFile(studio, 'export.stl', 'stl', object.name, studio.targetObjects);
+            await exportMesh(home, object.name, studio.targetObjects);
           },
         ),
         const SizedBox(height: 12),

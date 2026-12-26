@@ -116,6 +116,7 @@ public:
 
     // ---- content
     void set_bed(const BuildVolume &volume, const std::string &model_file, const std::string &texture_file);
+    void show_bed(bool on);
     void set_scene(std::vector<SceneVolume> volumes, std::vector<ColorRGBA> palette);
     // part: the one worked on, inside these copies of its object. The rest is only a shadow around it.
     void set_selection(std::set<size_t> instances, size_t part = 0);
@@ -277,6 +278,7 @@ private:
     size_t                                m_hidden = 0, m_band_object = 0;
     Vec2f                                 m_band = Vec2f::Zero();
     BoundingBoxf3                         m_bed_box;
+    bool                                  m_bed = true;
     Look                                  m_look = Look::dark;
     PaintKind                             m_paint_kind = PaintKind::None;
     float                                 m_overhang_angle = 0.f;

@@ -106,6 +106,8 @@ void place_alone(ModelObject &object)
     if (object.volumes.size() != 1) return;
     const Transform3d there = object.volumes.front()->get_matrix();
     for (ModelInstance *instance : object.instances) instance->set_transformation(Geometry::Transformation(instance->get_matrix() * there));
+    for (ModelInstance *instance : object.instances)
+        if (instance->is_assemble_initialized()) instance->set_assemble_from_transform(instance->get_assemble_transformation().get_matrix() * there);
     for (BrimPoint &ear : object.brim_points) ear.set_transform(there.inverse());
     object.volumes.front()->set_transformation(Transform3d::Identity());
     object.invalidate_bounding_box();
@@ -378,12 +380,21 @@ void Engine::register_parts()
         ModelObject    *source = copy.objects[size_t(std::find(m_model.objects.begin(), m_model.objects.end(), object) - m_model.objects.begin())];
         ModelObjectPtrs pieces;
         place_alone(*source);
+        for (ModelInstance *instance : keep_assembled(*source)) instance->set_offset_to_assembly(Vec3d::Zero());
+        const std::vector<Transform3d> together = [&] {
+            std::vector<Transform3d> places;
+            for (const ModelInstance *instance : source->instances) places.push_back(instance->get_assemble_transformation().get_matrix());
+            return places;
+        }();
         const ModelVolume::Source file = source->volumes.front()->source;
         source->split(&pieces, true);
         if (pieces.size() <= 1) throw UserError(tr("The selected object couldn't be split."));
         m_model.delete_object(object);
         for (ModelObject *piece : pieces) {
             ModelObject *added = m_model.add_object(*piece);
+            // What the desktop computes here is wrong for an object that was turned.
+            for (size_t i = 0; i < added->instances.size() && i < together.size(); ++i)
+                added->instances[i]->set_assemble_from_transform(together[i] * Geometry::translation_transform(added->instances[i]->get_offset_to_assembly()));
             same_unit(*added->volumes.front(), file);
             added->sort_volumes(true);
             to_bed(*added);

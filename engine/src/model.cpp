@@ -245,8 +245,15 @@ std::vector<SceneVolume> Engine::scene_volumes(const Model &model) const
     return volumes;
 }
 
+View::Shot Engine::plate_shot() { return m_assembly ? view.prepare(scene_volumes(m_model), palette()) : view.capture(); }
+
 void Engine::sync_view()
 {
+    if (m_assembly) {
+        view.set_scene(assembly_volumes(), palette());
+        view.set_wipe_tower(false, Vec3d::Ones(), Transform3d::Identity());
+        return;
+    }
     view.set_scene(scene_volumes(m_model), palette());
 
     place_tower_inside();

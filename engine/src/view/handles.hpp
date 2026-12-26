@@ -27,7 +27,8 @@ struct Handle
 
 // Those that go with a box, for this camera. pivot: what it turns around. dp: pixels of the picture in one of the units in which
 // the app draws, which are the same size on all the phones.
-std::vector<Handle> handles_around(HandleKind kind, const BoundingBoxf3 &box, const Vec3d &pivot, const Camera &camera, double dp);
+// free: nothing holds it on the plate, it also goes up and down.
+std::vector<Handle> handles_around(HandleKind kind, const BoundingBoxf3 &box, const Vec3d &pivot, const Camera &camera, double dp, bool free = false);
 // The one under a finger, or null.
 const Handle *handle_at(const std::vector<Handle> &handles, const Camera &camera, double x, double y, double dp);
 

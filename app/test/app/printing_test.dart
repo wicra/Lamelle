@@ -581,12 +581,19 @@ void main() {
     final phone = await Phone.ready(tester, folder);
     await phone.add('Anneau');
     await phone.tap(find.byTooltip('Ne plus sélectionner'));
-    for (final (action, end) in [('Partager en 3MF', '.3mf'), ('Partager en STL', '.stl')]) {
+    for (final (action, format, end) in [
+      ('Partager en 3MF', null, '.3mf'),
+      ('Partager en STL ou DRC', 'STL', '.stl'),
+      ('Partager en STL ou DRC', 'DRC', '.drc'),
+    ]) {
       await phone.tap(Icons.more_vert);
       await phone.tap(action);
+      if (format != null) await phone.tap(format);
       expect(phone.device.shared.last.$1, endsWith(end));
       expect(phone.device.shared.last.$2.length, greaterThan(1000));
     }
+    final [_, stl, drc] = [for (final (_, content) in phone.device.shared) content.length];
+    expect(drc, lessThan(stl / 4));
     await phone.tap(Icons.more_vert);
     await phone.tap('À propos');
     await phone.shoot('66-about');

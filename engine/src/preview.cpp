@@ -124,7 +124,9 @@ void Engine::register_preview()
     // PNG of the plate: {path, width, height}
     m_methods["view.snapshot"] = [this](const json &a) {
         const int width = a.at("width"), height = a.at("height");
-        return json(write_png(shown().file ? view.layers_picture(shown().file->box, width, height) : view.thumbnail(width, height), a.at("path")));
+        if (shown().file) return json(write_png(view.layers_picture(shown().file->box, width, height), a.at("path")));
+        const View::Shot shot = plate_shot();
+        return json(write_png(view.thumbnail(width, height, &shot), a.at("path")));
     };
     // How fast the window is drawn, for who has to tell why it is not.
     m_methods["view.speed"] = [this](const json &) {

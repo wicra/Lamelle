@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/engine.dart';
+import '../state/studio.dart';
 import 'widgets.dart';
 
 /// What the finger does with a handle, where it does not hide it. Before the first time: what the handles are for.
@@ -17,7 +18,7 @@ class HandleLabel extends StatelessWidget {
         valueListenable: handles.held,
         builder: (context, held, _) {
           if (held == null) {
-            if (!handles.unknown || handles.grip == Grip.none || studio.scene.isEmpty) return const SizedBox.shrink();
+            if (!handles.unknown || handles.grip == Grip.none || studio.scene.isEmpty && studio.stage != Stage.assembly) return const SizedBox.shrink();
             return Panel(
               radius: 14,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

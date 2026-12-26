@@ -2526,6 +2526,158 @@ class Draco(unittest.TestCase):
         self.assertEqual(engine("scene")["objects"], [])
 
 
+class Assembly(unittest.TestCase):
+    """The pieces together again, whatever was done to print them."""
+
+    def setUp(self):
+        reset()
+
+    def tearDown(self):
+        engine("assembly.show")
+
+    def together(self):
+        """The box of each piece when all are put together, and that of all."""
+        boxes = [p["min"] + p["max"] for p in engine("assembly.show", apart=1)["pieces"]]
+        return boxes, [min(b[i] for b in boxes) for i in range(3)] + [max(b[i] for b in boxes) for i in range(3, 6)]
+
+    def close(self, found, wanted, delta=0.01):
+        for a, b in zip(found, wanted, strict=True):
+            self.assertAlmostEqual(a, b, delta=delta, msg=f"{found} {wanted}")
+
+    def cube(self, **turned):
+        engine("shape.add", shape="cube", size=20)
+        instance = engine("scene")["objects"][-1]["instances"][0]["id"]
+        engine("scale", instances=[instance], by=[1, 1.5, 2])
+        for axis, angle in turned.items():
+            engine("rotate", instances=[instance], axis=[int(axis == a) for a in "xyz"], angle=angle)
+        instance = engine("scene")["objects"][-1]["instances"][0]
+        return instance["id"], instance["min"] + instance["max"]
+
+    def test_as_on_the_plate_until_something_says_otherwise(self):
+        instance, box = self.cube()
+        self.assertFalse(engine("assembly.show", apart=1)["known"])
+        self.close(self.together()[0][0], box)
+        # Another plate is beside it.
+        engine("assembly.show")
+        engine("plate.add")
+        self.cube()
+        first, second = self.together()[0]
+        self.assertGreater(second[0] - first[3], 100)
+
+    def test_a_cut_object(self):
+        for turned in ({}, {"x": 30, "z": 40}):
+            for more in ({}, {"axis": 1}, {"flipUpper": True, "placeLower": True}, {"connectors": "dowel"}, {"groove": {"width": 6, "depth": 3, "gap": 0}}):
+                with self.subTest(turned=turned, more=more):
+                    engine("clear")
+                    instance, box = self.cube(**turned)
+                    more = dict(more)
+                    middle = [(box[i] + box[i + 3]) / 2 for i in range(3)]
+                    if "connectors" in more:
+                        more["connectors"] = {"type": "dowel", "style": "prism", "shape": "circle", "size": 4, "depth": 6, "points": [middle]}
+                    axis = more.pop("axis", 2)
+                    scene = engine("cut", instance=instance, axis=axis, at=middle[axis], **more)
+                    for object in scene["objects"]: # wherever they are printed
+                        engine("move", instances=[object["instances"][0]["id"]], delta=[50 * len(object["name"]) % 70, 30, 0])
+                    boxes, all = self.together()
+                    self.assertTrue(engine("assembly.show", apart=1)["known"])
+                    self.close(all, box, 0.05)
+                    if "groove" not in more:
+                        self.assertAlmostEqual(min(b[axis + 3] for b in boxes[:2]), middle[axis], delta=0.05)
+                    if "connectors" in more:
+                        self.close(boxes[2], [middle[0] - 2, middle[1] - 2, middle[2] - 6, middle[0] + 2, middle[1] + 2, middle[2] + 6], 0.3)
+
+    def test_a_split_object_and_a_project(self):
+        path = f"{work}/two.stl"
+        write_stl(path, box_triangles(0, 0, 0, 10, 10, 10) + box_triangles(20, 0, 5, 30, 10, 15))
+        engine("model.add", path=path)
+        instance = engine("scene")["objects"][0]["instances"][0]["id"]
+        engine("rotate", instances=[instance], axis=[0, 0, 1], angle=30)
+        engine("rotate", instances=[instance], axis=[0, 1, 0], angle=90)
+        before = engine("scene")["objects"][0]
+        whole = before["instances"][0]["min"] + before["instances"][0]["max"]
+        scene = engine("split.objects", object=before["id"])
+        self.assertEqual(len(scene["objects"]), 2)
+        engine("arrange")
+        boxes, all = self.together()
+        self.close(all, whole, 0.02)
+        # Said in the project, as the desktop does.
+        project = f"{work}/assembled.3mf"
+        engine("project.save", path=project)
+        with zipfile.ZipFile(project) as file:
+            self.assertEqual(file.read("Metadata/model_settings.config").decode().count("<assemble_item "), 2)
+        engine("clear")
+        engine("project.open", path=project)
+        self.close(sorted(self.together()[0])[0], sorted(boxes)[0], 0.02)
+
+    def test_moved_together_and_apart(self):
+        instance, box = self.cube()
+        engine("plate.add")
+        other, second = self.cube()
+        engine("assembly.show", apart=1)
+        undo = engine("scene")["undo"]
+        engine("assembly.move", instances=[instance], delta=[1, 2, 3])
+        engine("assembly.rotate", instances=[other], axis=[0, 0, 1], angle=90)
+        boxes, _ = self.together()
+        self.close(boxes[0], [v + d for v, d in zip(box, (1, 2, 3, 1, 2, 3))])
+        self.assertAlmostEqual(boxes[1][3] - boxes[1][0], 30, delta=0.01)
+        # What is printed does not move, and what was done can be undone.
+        now = engine("scene")["objects"][0]["instances"][0]
+        self.close(now["min"] + now["max"], second)
+        engine("undo")
+        engine("undo")
+        self.close(self.together()[0][0], box)
+        self.assertEqual(engine("scene")["undo"], undo)
+        with self.assertRaises(EngineError):
+            engine("assembly.move", instances=[999999], delta=[1, 0, 0])
+
+    def test_arrows_up_and_rests_against_another_piece(self):
+        engine("shape.add", shape="cube", size=20)
+        engine("shape.add", shape="cube", size=20)
+        first, second = (o["instances"][0] for o in engine("scene")["objects"])
+        engine("view.margins")
+        self.addCleanup(lambda: (engine.hold(3), engine.handles("")))
+        engine("assembly.show", apart=1, selected=[second["id"]])
+        engine.handles("move")
+        engine("view.frame", selection=True)
+        engine("view.look", direction="front")
+        engine.picture()
+        time.sleep(0.4)
+        engine.picture()
+        middle = [(a + b) / 2 for a, b in zip(second["min"], second["max"])]
+        x, y = engine.project(*middle)
+        grips = {engine.grip(x, y - d) for d in range(0, 700, 4)}
+        self.assertIn(6, grips)
+        start = next(d for d in range(0, 700, 4) if engine.grip(x, y - d) == 6)
+        self.assertIsNotNone(engine.hold(0, x, y - start))
+        # Up until it stands on the other one: 20 mm, where it rests.
+        _, top = engine.project(middle[0], middle[1], middle[2] + 19.6)
+        held = engine.hold(1, x, y - start + (top - y))
+        self.assertAlmostEqual(held["value"], 20, delta=0.01)
+        self.assertTrue(held["rests"])
+        engine.hold(3)
+        # On the plate, nothing goes up.
+        engine("assembly.show")
+        engine("view.select", instances=[second["id"]])
+        engine.picture()
+        self.assertNotIn(6, {engine.grip(x, y - d) for d in range(0, 700, 4)})
+
+    def test_seen_without_the_plate(self):
+        instance, _ = self.cube()
+        scene = engine("cut", instance=instance, axis=2, at=20)
+        engine("assembly.show", apart=1)
+        engine("view.frame")
+        close = picture("assembly-together")
+        engine("assembly.show", apart=2, selected=[scene["objects"][0]["instances"][0]["id"]])
+        engine("view.frame")
+        apart = picture("assembly-apart")
+        self.assertNotEqual(close, apart)
+        engine("assembly.show", apart=2, hidden=[scene["objects"][0]["instances"][0]["id"]])
+        self.assertNotEqual(picture("assembly-one"), apart)
+        engine("assembly.show")
+        engine("view.frame")
+        picture("assembly-plate")
+
+
 class Step(unittest.TestCase):
     """The drawings of the CAD software, here a plate of 30 × 20 × 4 mm with a peg of 5 mm around and 16 mm high."""
 

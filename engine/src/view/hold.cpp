@@ -40,7 +40,7 @@ std::vector<Handle> View::handles(const Camera &camera) const
         instances.insert(volume.source.instance_id);
         pivot = pivot_of(volume) + m_drag;
     }
-    return handles_around(m_handles, box, instances.size() == 1 ? pivot : box.center(), camera, m_dp);
+    return handles_around(m_handles, box, instances.size() == 1 ? pivot : box.center(), camera, m_dp, !m_bed);
 }
 
 int View::grip(double x, double y)
@@ -58,6 +58,23 @@ void View::find_rests(const Handle &handle)
     m_rests.clear();
     if (handle.kind == HandleKind::Size) {
         for (const double size : {0.5, 1., 1.5, 2., 3.}) m_rests.push_back({size, 0.02 * size, false});
+        return;
+    }
+    if (handle.kind == HandleKind::Move && !m_bed) {
+        // Against another piece, or level with it.
+        BoundingBoxf3 mine;
+        for (const Volume &volume : m_volumes)
+            if (in_hand(volume)) mine.merge(volume.box);
+        const int  axis = handle.axis.x() > 0.5 ? 0 : handle.axis.y() > 0.5 ? 1 : 2;
+        const auto near = [&](double at) {
+            if (std::none_of(m_rests.begin(), m_rests.end(), [&](const Rest &rest) { return std::abs(rest.at - at) < 0.01; })) m_rests.push_back({at, 1., true});
+        };
+        m_rests.push_back({0., 1., false});
+        for (const Volume &volume : m_volumes)
+            if (!in_hand(volume)) {
+                const double low = volume.box.min[axis], high = volume.box.max[axis];
+                for (const double at : {low - mine.max[axis], high - mine.min[axis], low - mine.min[axis], high - mine.max[axis], (low + high) / 2. - mine.center()[axis]}) near(at);
+            }
         return;
     }
     if (handle.kind == HandleKind::Move) {

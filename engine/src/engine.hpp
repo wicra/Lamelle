@@ -146,6 +146,7 @@ private:
     void                          register_measure();
     void                          register_emboss();
     void                          register_picture();
+    void                          register_assembly();
     void                          register_paint();
     void                          register_slicing();
     void                          register_gcode();
@@ -203,6 +204,22 @@ private:
     std::vector<SceneVolume> scene_volumes(const Model &model) const;
     std::vector<ColorRGBA>   palette() const;
     void           sync_view();
+    // What the thumbnails show: the plate, whatever is on the screen.
+    View::Shot     plate_shot();
+
+    // ---- the pieces together, see assembly.cpp
+    struct Assembly
+    {
+        double           apart = 1.;
+        std::set<size_t> hidden;
+    };
+    std::optional<Assembly> m_assembly; // while it is shown in place of the plate
+    // Where a copy goes when all are put together.
+    Transform3d                  assembled(const ModelInstance &instance, size_t plate) const;
+    // From now on it says so itself: something is about to change its place, or to make several pieces of it.
+    std::vector<ModelInstance *> keep_assembled(ModelObject &object) const;
+    std::vector<SceneVolume>     assembly_volumes() const;
+    void                         move_assembled(const json &ids, const std::function<Transform3d(const Transform3d &)> &move);
     Snapshot       snapshot(const std::string &name, unsigned also = ALSO_NOTHING) const;
     void           restore(const Snapshot &snapshot);
     // Records what the plate was before an edit.

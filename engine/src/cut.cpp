@@ -233,7 +233,21 @@ std::vector<ModelObject *> Engine::cut(const json &a)
 
     Model        copy;
     ModelObject *source = copy.add_object(*plane.object());
+    // The meshes of the pieces are where they were around the middle of each copy, not turned any more.
+    std::vector<Transform3d> together;
+    std::vector<Vec3d>       middles;
+    for (const ModelInstance *instance : keep_assembled(*source)) {
+        middles.push_back(instance->get_offset());
+        const Transform3d before = instance->get_matrix();
+        Transform3d       after  = Geometry::translation_transform(instance->get_offset());
+        if (int(together.size()) != plane.index) after = after * Geometry::rotation_transform(instance->get_rotation().z() * Vec3d::UnitZ());
+        together.push_back(instance->get_assemble_transformation().get_matrix() * before.inverse() * after);
+    }
     if (held) put_connectors(*source, plane, connectors);
+    std::vector<Transform3d> dowels; // where each one goes, in the same way
+    if (what.has(ModelObjectCutAttribute::CreateDowels))
+        for (const ModelVolume *volume : source->volumes)
+            if (volume->cut_info.is_connector && volume->cut_info.connector_type == CutConnectorType::Dowel) dowels.push_back(volume->get_matrix());
     Cut                         work(source, plane.index, plane.matrix(), what);
     const ModelObjectPtrs      &pieces = grooved ? work.perform_with_groove(groove_of(a["groove"]), plane.rotation, std::clamp(a["groove"].value("count", 1), 1, 20),
                                                                             float(std::max(0., a["groove"].value("spacing", 10.))), float(reach(plane))) :
@@ -244,6 +258,14 @@ std::vector<ModelObject *> Engine::cut(const json &a)
     for (const ModelObject *piece : pieces) {
         ModelObject *object = m_model.add_object(*piece);
         object->invalidate_cut();
+        const size_t index = added.size(), first = pieces.size() - std::min(pieces.size(), dowels.size()); // they come last
+        const Transform3d own = index < first ? Transform3d::Identity() : Transform3d(dowels[index - first] * object->volumes.front()->get_matrix().inverse());
+        for (size_t i = 0; i < object->instances.size() && i < together.size(); ++i) {
+            ModelInstance *instance = object->instances[i];
+            // Pieces made of a single part come with their own middle.
+            const Vec3d aside = index < first ? Vec3d(instance->get_matrix_no_offset().inverse() * (instance->get_offset() - middles[i])) : Vec3d::Zero();
+            instance->set_assemble_from_transform(together[i] * own * Geometry::translation_transform(aside));
+        }
         object->sort_volumes(true);
         to_bed(*object);
         added.push_back(object);

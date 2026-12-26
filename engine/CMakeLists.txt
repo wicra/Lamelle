@@ -206,7 +206,7 @@ else ()
 endif ()
 
 add_library(slicer_engine SHARED
-    src/advisor.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/emboss.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/gcode_file.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/picture.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/tower.cpp src/transform.cpp src/workers.cpp
+    src/advisor.cpp src/assembly.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/emboss.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/gcode_file.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/picture.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/tower.cpp src/transform.cpp src/workers.cpp
     src/gui/gui_shim.cpp src/view/renderer.cpp src/view/handles.cpp src/view/hold.cpp src/view/view.cpp
     "${_gui}/ConfigManipulation.cpp" "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp")
 target_compile_definitions(slicer_engine PRIVATE ENABLE_OPENGL_ES)

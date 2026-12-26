@@ -114,15 +114,15 @@ std::pair<std::shared_ptr<const indexed_triangle_set>, Transform3d> Handle::shap
     return {mesh, where};
 }
 
-std::vector<Handle> handles_around(HandleKind kind, const BoundingBoxf3 &box, const Vec3d &pivot, const Camera &camera, double dp)
+std::vector<Handle> handles_around(HandleKind kind, const BoundingBoxf3 &box, const Vec3d &pivot, const Camera &camera, double dp, bool free)
 {
     std::vector<Handle> handles;
     if (kind == HandleKind::None || !box.defined) return handles;
     const Vec3d  size = box.size(), middle(pivot.x(), pivot.y(), box.center().z());
     const double pixel = camera.mm_per_pixel_at(middle);
     // They stay within reach of the finger, whatever the size of the object and the distance.
-    const double free  = std::max(120. * dp, std::min(camera.width - camera.left - camera.right_side, camera.height - camera.top - camera.bottom));
-    const double least = 62. * dp * pixel, most = std::max(least, 0.40 * free * pixel);
+    const double room  = std::max(120. * dp, std::min(camera.width - camera.left - camera.right_side, camera.height - camera.top - camera.bottom));
+    const double least = 62. * dp * pixel, most = std::max(least, 0.40 * room * pixel);
     const auto   fit   = [&](double a, double b) { return std::clamp(0.5 * std::hypot(a, b) + 14. * dp * pixel, least, most); };
     // Horizontal ways, towards the eye and to its right.
     const Vec3d right = camera.right(), near = Vec3d(right.y(), -right.x(), 0.);
@@ -136,8 +136,9 @@ std::vector<Handle> handles_around(HandleKind kind, const BoundingBoxf3 &box, co
     } else if (kind == HandleKind::Move) {
         for (int i = 0; i < 2; ++i) {
             const Vec3d axis = Vec3d::Unit(i);
-            handles.push_back({4 + i, kind, axis, Vec3d(middle.x(), middle.y(), box.min.z()), std::clamp(size[i] / 2. + 44. * dp * pixel, least, most), axis * side(axis)});
+            handles.push_back({4 + i, kind, axis, free ? middle : Vec3d(middle.x(), middle.y(), box.min.z()), std::clamp(size[i] / 2. + 44. * dp * pixel, least, most), axis * side(axis)});
         }
+        if (free) handles.push_back({6, kind, Vec3d::UnitZ(), middle, std::clamp(size.z() / 2. + 44. * dp * pixel, least, most), Vec3d::UnitZ()});
     } else {
         // The corner in front, for all at once; the others along one direction.
         const Vec3d corner(near.x() + 0.3 * right.x() < 0. ? box.min.x() : box.max.x(), near.y() + 0.3 * right.y() < 0. ? box.min.y() : box.max.y(), box.max.z());

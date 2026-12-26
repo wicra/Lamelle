@@ -402,7 +402,7 @@ json Engine::slice()
         run.apply(m_model, config);
     }
 
-    const View::Shot shot = view.capture();
+    const View::Shot shot = plate_shot();
     view.clear_preview();
     m_layers.reset();
     m_results.erase(shown().id);
