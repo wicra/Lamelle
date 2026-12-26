@@ -30,6 +30,9 @@ class PrinterSession extends ChangeNotifier {
   /// It went on, and stopped again at once: what stopped it is still there.
   bool relapsed = false;
 
+  /// The user has just ended a print from here.
+  bool stopped = false;
+
   /// The layer it was asked to go on from, then whether it did.
   int? _from;
   bool _went = false;
@@ -86,6 +89,7 @@ class PrinterSession extends ChangeNotifier {
     final before = status;
     _studio.follow.expect(printer);
     if (!await act(how, first: first)) return false;
+    stopped = before?.active ?? false;
     await _studio.spools.stopped(printer, before);
     return true;
   }
@@ -96,6 +100,7 @@ class PrinterSession extends ChangeNotifier {
       if (_disposed) return;
       status = news;
       error = null;
+      if (news.active && !acting) stopped = false;
       _relapse(news);
       _studio.watch.tell(printer, news);
       _studio.follow.hear(printer, news);

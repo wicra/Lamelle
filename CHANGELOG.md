@@ -7,7 +7,10 @@
 - Deux petits cubes de deux couleurs, par exemple : 1 h 36 et 29 g jetés couche par couche, 11 min et moins d'un gramme l'un après l'autre.
 
 **Impression ratée ?**
-- Dans le menu, choisissez le dessin qui ressemble à votre pièce : décollée, fils, trous, couches décalées… L'app dit quoi essayer, dans l'ordre, et change le réglage ou ouvre le bon test d'un geste.
+- Dans le menu, choisissez le dessin qui ressemble à votre pièce : décollée, fils, trous, couches décalées… L'app dit quoi essayer, dans l'ordre, et change le réglage ou ouvre le bon test d'un geste. Elle le propose aussi quand vous arrêtez une impression.
+
+**Annuler une seule pièce**
+- Une pièce s'est décollée ? Touchez-la sur le plan du plateau : les autres continuent. Pour les imprimantes Klipper (Neptune 4…) ; la Centauri 2 ne le permet pas.
 
 **Plus solide**
 - Une coupure du réseau pendant un envoi ne l'arrête plus : il reprend tout seul, et l'ordre d'imprimer n'est jamais donné deux fois. Vérifié en coupant le réseau à des moments tirés au hasard, pour les trois façons de se connecter.

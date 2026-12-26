@@ -39,6 +39,7 @@ diffèrent les commentaires de date et de version.
 | Synchroniser les profils par un compte | Aucun compte. Les profils passent par un fichier. | ➖ |
 | Imprimantes d'autres marques | Seules les Elegoo sont fournies, pour garder l'app légère. | ➖ |
 | Filaments, purge entre couleurs, tour de purge | Jusqu'à 16. | ✅ |
+| Moins de déchets entre deux couleurs | « Jeter moins » compare quatre façons par de vraies découpes, avec les grammes et le temps. Le PC donne les réglages, à essayer un par un. | ➕ |
 | Mélanger des matières de températures éloignées | L'app prévient et demande, au moment de découper. Sur le PC, une case à trouver dans les préférences. | ➕ |
 | Calibrations : température, débit, avance de pression, rétraction, débit maximal, VFA, vibrations, angles | Toutes. On note la hauteur mesurée, l'app calcule la valeur et l'applique. | ➕ |
 | Script après la découpe | Android n'exécute pas de programme extérieur. | ➖ |
@@ -65,6 +66,8 @@ diffèrent les commentaires de date et de version.
 | Envoyer tous les plateaux d'un coup | « Tout envoyer », dans la liste des plateaux. | ✅ |
 | Savoir qu'une impression finit ou s'arrête | Le téléphone sonne, app fermée et écran éteint compris, en Wi-Fi comme par Home Assistant. | ➕ |
 | Ce qu'il reste sur une bobine | Noté une fois, décompté à chaque impression lancée d'ici. Avant de lancer, l'app dit si ça suffit et, sinon, à quelle couche la bobine finira. | ➕ |
+| Annuler une seule pièce pendant l'impression | Sur les imprimantes Klipper, en touchant la pièce sur le plan du plateau. La Centauri 2 ne le permet pas, ni du PC ni d'ici. | ✅ |
+| Une impression ratée | Choisir le dessin du défaut : l'app dit quoi essayer et le règle, ou ouvre le bon test. | ➕ |
 | Plusieurs imprimantes | Pareil. | ✅ |
 | Serveurs OctoPrint, Duet, Repetier… | Pas prévus : les Elegoo ne les utilisent pas. | ➖ |
 

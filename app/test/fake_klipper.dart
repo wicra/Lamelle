@@ -8,6 +8,11 @@ class FakeKlipper {
   double progress = 0;
   int layer = 0, layers = 100;
   String? file;
+
+  /// The objects of the print with their outlines, and those that were left out.
+  Map<String, List<List<double>>> parts = {};
+  String? current;
+  final cancelled = <String>[];
   final calls = <String>[];
 
   /// The bytes of each file it received.
@@ -34,6 +39,9 @@ class FakeKlipper {
       if (path == '/printer/print/pause') state = 'paused';
       if (path == '/printer/print/resume') state = 'printing';
       if (path == '/printer/print/cancel') state = 'cancelled';
+      if (request.uri.queryParameters['script'] case final script? when script.startsWith('EXCLUDE_OBJECT NAME=')) {
+        cancelled.add(script.split('=').last);
+      }
       request.response.write(
         jsonEncode({
           'result': {
@@ -47,6 +55,14 @@ class FakeKlipper {
               'virtual_sdcard': {'progress': progress},
               'extruder': {'temperature': 210, 'target': 215},
               'heater_bed': {'temperature': 60, 'target': 60},
+              if (parts.isNotEmpty)
+                'exclude_object': {
+                  'objects': [
+                    for (final MapEntry(:key, :value) in parts.entries) {'name': key, 'polygon': value},
+                  ],
+                  'excluded_objects': cancelled,
+                  'current_object': current,
+                },
             },
           },
         }),

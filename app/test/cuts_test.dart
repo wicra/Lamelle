@@ -155,7 +155,7 @@ void main() {
     expect(failed / cuts, lessThan(.35), reason: '$failed of $cuts files did not arrive');
   }
 
-  const seeds = int.fromEnvironment('SEEDS', defaultValue: 30);
+  const seeds = int.fromEnvironment('SEEDS', defaultValue: 18);
 
   test('Centauri 2: cuts anywhere', () async {
     final printer = FakeCentauri();

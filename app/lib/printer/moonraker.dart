@@ -9,7 +9,7 @@ import 'link.dart';
 typedef _Json = Map<String, dynamic>;
 
 /// Printers that run Klipper with Moonraker, such as the Neptune 4 family.
-class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, EmergencyControl, FileControl {
+class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, PartControl, EmergencyControl, FileControl {
   Moonraker({required this.host, this.port = 7125, this.timeout = const Duration(seconds: 8)});
 
   final String host;
@@ -87,13 +87,34 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
                 if (homed.contains(axis.name)) axis,
             }
           : null,
+      parts: _parts(part('exclude_object')),
     );
+  }
+
+  /// What the file told of its objects: nothing when it was sliced without « exclude_object », or when Klipper is set without it.
+  static List<PrintPart> _parts(_Json told) {
+    final objects = told['objects'], out = told['excluded_objects'];
+    return [
+      if (objects is List)
+        for (final object in objects.whereType<Map<dynamic, dynamic>>())
+          if (object['name'] case final String name)
+            PrintPart(
+              id: name,
+              cancelled: out is List && out.contains(name),
+              current: told['current_object'] == name,
+              outline: [
+                if (object['polygon'] case final List<dynamic> points)
+                  for (final point in points)
+                    if (point case [final num x, final num y, ...]) (x.toDouble(), y.toDouble()),
+              ],
+            ),
+    ];
   }
 
   @override
   Future<PrinterStatus> status() async {
     final reply = await _call('GET', '/printer/objects/query', {
-      for (final o in const ['print_stats', 'virtual_sdcard', 'extruder', 'heater_bed', 'fan', 'toolhead']) o: '',
+      for (final o in const ['print_stats', 'virtual_sdcard', 'extruder', 'heater_bed', 'fan', 'toolhead', 'exclude_object']) o: '',
     });
     return read(((reply['result'] as _Json?)?['status'] as _Json?) ?? const {});
   }
@@ -164,6 +185,9 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
       // It is at work.
     }
   }
+
+  @override
+  Future<void> leaveOut(PrintPart part) => _run('EXCLUDE_OBJECT NAME=${part.id}');
 
   @override
   int get maxNozzle => 300;

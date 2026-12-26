@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../printer/control.dart';
 import '../printer/link.dart';
 import '../state/follow.dart';
 import '../state/printers.dart';
@@ -8,9 +9,11 @@ import '../state/spools.dart';
 import 'camera_view.dart';
 import 'control_panel.dart';
 import 'logo.dart';
+import 'print_parts.dart';
 import 'print_sheet.dart';
 import 'printer_files.dart';
 import 'printer_widgets.dart';
+import 'remedies_page.dart';
 import 'widgets.dart';
 
 /// A printer: what it does, what can be done by hand, and what it holds.
@@ -148,6 +151,15 @@ class _Follow extends StatelessWidget {
           _Gauge(status: s),
           const SizedBox(height: 20),
           if (paused) _Paused(session: session),
+          if (session.stopped && !s.active)
+            Advice(
+              text: 'La pièce avait un défaut ? L’app dit quoi changer avant de recommencer.',
+              lines: null,
+              kind: AdviceKind.idea,
+              action: 'Trouver quoi faire',
+              margin: const EdgeInsets.only(bottom: 16),
+              onAction: () => openPage<void>(context, const FaultsPage()),
+            ),
           if (s.active) ...[
             Row(
               children: [
@@ -169,6 +181,7 @@ class _Follow extends StatelessWidget {
                 ),
               ],
             ),
+            if (link is PartControl && s.parts.length > 1) ...[const SizedBox(height: 12), PartsButton(session: session)],
             const SizedBox(height: 20),
           ],
           HeatTiles(
@@ -219,7 +232,7 @@ class _Paused extends StatelessWidget {
         'Elle s’est remise en pause aussitôt : le problème est toujours là. Avant de reprendre, vérifiez la bobine et le fil : sans filament, la buse avance à vide et laisse un trou dans la pièce.'
       else if (!s.tellsWhy && s.problems.isEmpty)
         'Si cette pause ne vient pas de vous, regardez l’écran de l’imprimante : lui seul dit pourquoi. C’est souvent une bobine vide, ou un fil coincé.',
-      if (needs.isNotEmpty) 'Il reste ${needs.join(' et ')} à imprimer.',
+      if (needs.isNotEmpty) 'Il reste ${s.parts.any((p) => p.cancelled) ? 'au plus ' : ''}${needs.join(' et ')} à imprimer.',
     ].join(' ');
     return text.isEmpty
         ? const SizedBox.shrink()

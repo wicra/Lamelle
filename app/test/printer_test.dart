@@ -11,6 +11,7 @@ import 'package:slicer_mobile/printer/link.dart';
 import 'package:slicer_mobile/printer/mjpeg.dart';
 import 'package:slicer_mobile/printer/moonraker.dart';
 import 'package:slicer_mobile/printer/mqtt.dart';
+import 'package:slicer_mobile/ui/print_parts.dart';
 
 import 'fake_centauri.dart';
 
@@ -394,6 +395,40 @@ void main() {
     expect(calls.skip(2), ['POST /printer/print/start?filename=a.gcode', 'POST /printer/print/cancel']);
     await link.close();
     await server.close(force: true);
+  });
+
+  test('Klipper: the parts of a print', () {
+    PrinterStatus read(Object? told) => Moonraker.read({
+      'print_stats': {'state': 'printing'},
+      'exclude_object': told,
+    });
+    expect(read(null).parts, isEmpty);
+    expect(read({'objects': <Object>[], 'excluded_objects': <Object>[], 'current_object': null}).parts, isEmpty);
+    expect(read({'objects': 'none', 'excluded_objects': 3}).parts, isEmpty);
+    final parts = read({
+      'objects': [
+        {
+          'name': 'A',
+          'center': [1, 2],
+          'polygon': [
+            [0, 0],
+            [2.5, 0],
+            [2, 4],
+          ],
+        },
+        {'name': 'B'},
+        {'center': <Object>[]},
+      ],
+      'excluded_objects': ['B'],
+      'current_object': 'A',
+    }).parts;
+    expect([for (final p in parts) (p.id, p.cancelled, p.current)], [('A', false, true), ('B', true, false)]);
+    expect(parts.first.outline, [(0, 0), (2.5, 0), (2, 4)]);
+    expect(parts.last.outline, isEmpty);
+
+    List<String> names(List<String> ids) => partNames([for (final id in ids) PrintPart(id: id)]);
+    expect(names(['CUBE_ID_0_COPY_0', 'CUBE_ID_0_COPY_1', 'BAGUE_À_CLÉ.STL_ID_1_COPY_0', '_id_2_copy_0']), ['Cube 1', 'Cube 2', 'Bague à clé', 'Pièce']);
+    expect(names(['Boîte_LED.3mf_id_0_copy_0', 'by_hand']), ['Boîte LED', 'By hand']);
   });
 
   test('Moonraker: by hand, and its files', () async {

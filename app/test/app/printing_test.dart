@@ -502,6 +502,51 @@ void main() {
       ..layer = 50;
     await phone.until(() => find.textContaining('à imprimer.').evaluate().isNotEmpty);
     await phone.shoot('80-one-spool-paused');
+    expect(find.text('Annuler une seule pièce'), findsNothing, reason: 'the printer told nothing of its parts');
+
+    // One of the parts came off the plate: the others go on without it.
+    List<List<double>> square(double x, double y, double size) => [
+      [x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y], //
+    ];
+    printer
+      ..state = 'printing'
+      ..parts = {
+        'CUBE_ID_0_COPY_0': square(60, 60, 20),
+        'CUBE_ID_0_COPY_1': square(100, 60, 20),
+        'PIED_GAUCHE.STL_ID_1_COPY_0': square(60, 100, 70),
+        'VIS.STL_ID_2_COPY_0': square(150, 70, 4),
+      }
+      ..current = 'CUBE_ID_0_COPY_1';
+    await phone.until(() => find.text('Annuler une seule pièce').evaluate().isNotEmpty);
+    await phone.show(find.text('Annuler une seule pièce'));
+    await phone.tap('Annuler une seule pièce');
+    expect(find.text('Cube 2'), findsOne);
+    expect(find.text('Pied gauche'), findsOne);
+    expect(find.text('S’imprime en ce moment'), findsOne);
+    await phone.shoot('81-parts');
+    // On the plan, and not sure.
+    final plan = find.byWidgetPredicate((w) => w is CustomPaint && '${w.painter.runtimeType}' == '_PlanPainter');
+    final area = tester.getRect(plan);
+    await tester.tapAt(area.center + Offset(0, -area.height * .2));
+    await phone.wait();
+    expect(find.text('Annuler « Pied gauche » ?'), findsOne);
+    await phone.tap('Continuer');
+    expect(printer.cancelled, isEmpty);
+    // In the list.
+    await phone.tap(find.text('Annuler').at(1));
+    await tester.tap(find.text('Annuler la pièce'));
+    await phone.until(() => find.text('Annulée').evaluate().isNotEmpty);
+    expect(printer.cancelled, ['CUBE_ID_0_COPY_1']);
+    await phone.shoot('82-part-cancelled');
+    printer.cancelled.addAll(['CUBE_ID_0_COPY_0', 'VIS.STL_ID_2_COPY_0']);
+    await phone.until(() => find.text('Annulée').evaluate().length == 3);
+    await phone.tap(find.text('Annuler'));
+    expect(find.textContaining('C’est la dernière pièce'), findsOne);
+    await phone.tap('Continuer');
+    await phone.back();
+    expect(find.text('3 pièces annulées sur 4'), findsOne);
+    printer.state = 'paused';
+    await phone.until(() => find.textContaining('Il reste au plus').evaluate().isNotEmpty);
     await phone.tap('Contrôle');
     await phone.wait(500);
     expect(tester.takeException(), isNull);
@@ -510,7 +555,12 @@ void main() {
     await phone.tap('Arrêter');
     await tester.tap(find.widgetWithText(TextButton, 'Arrêter'));
     await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
-    expect(printer.calls, ['/server/files/upload', '/printer/print/start', '/printer/print/cancel']);
+    expect(printer.calls, ['/server/files/upload', '/printer/print/start', '/printer/gcode/script', '/printer/print/cancel']);
+    await phone.shoot('83-stopped');
+    await phone.show(find.text('Trouver quoi faire'));
+    await phone.tap('Trouver quoi faire');
+    expect(find.text('Impression ratée'), findsOne);
+    await phone.back();
     expect((device.followed.length, device.alerts.length, studio.follow.printer), (0, 0, null));
     await phone.stop();
   }, skip: noEngine != false);

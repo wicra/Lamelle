@@ -50,6 +50,7 @@ class PrinterStatus {
     this.speed,
     this.camera = false,
     this.tellsWhy = true,
+    this.parts = const [],
   });
 
   final PrinterState state;
@@ -84,8 +85,25 @@ class PrinterStatus {
   final PrintSpeed? speed;
   final bool camera;
 
+  /// The objects of the print, for those that can leave one out. In the order of the file.
+  final List<PrintPart> parts;
+
   /// A print is on its way, even if it waits.
   bool get active => state == PrinterState.printing || state == PrinterState.paused;
+}
+
+/// One of the objects of a print.
+class PrintPart {
+  const PrintPart({required this.id, this.outline = const [], this.cancelled = false, this.current = false});
+
+  /// How the printer calls it.
+  final String id;
+
+  /// Seen from above, in millimetres on the plate; empty when not known.
+  final List<(double, double)> outline;
+
+  /// Left out for the rest of the print, or being printed now.
+  final bool cancelled, current;
 }
 
 /// What a place of the filament changer holds, as the printer tells it. All is empty when nothing is there.

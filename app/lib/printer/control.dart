@@ -58,6 +58,12 @@ abstract interface class CheckControl {
   Future<void> check(PrinterCheck what);
 }
 
+/// For the objects that [PrinterStatus.parts] tells.
+abstract interface class PartControl {
+  /// Leaves one out for the rest of the print. It cannot be undone.
+  Future<void> leaveOut(PrintPart part);
+}
+
 abstract interface class EmergencyControl {
   /// Cuts everything at once.
   Future<void> stopAtOnce();
