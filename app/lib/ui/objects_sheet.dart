@@ -22,24 +22,32 @@ class ObjectsSheet extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
-              child: Row(
+              // The buttons go below the count where there is no room beside it.
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(child: Text(count > 1 ? '$count objets' : '$count objet', style: context.texts.titleMedium)),
-                  if (count > 1)
-                    TextButton(
-                      onPressed: () {
-                        closePage(context);
-                        studio.selectAll();
-                      },
-                      child: const Text('Tout sélectionner'),
-                    ),
-                  TextButton.icon(
-                    onPressed: () {
-                      closePage(context);
-                      studio.edit('arrange', {'rotate': false});
-                    },
-                    icon: const Icon(Icons.grid_view, size: 18),
-                    label: const Text('Disposer'),
+                  Text(count > 1 ? '$count objets' : '$count objet', style: context.texts.titleMedium),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    children: [
+                      if (count > 1)
+                        TextButton(
+                          onPressed: () {
+                            closePage(context);
+                            studio.selectAll();
+                          },
+                          child: const Text('Tout sélectionner'),
+                        ),
+                      TextButton.icon(
+                        onPressed: () {
+                          closePage(context);
+                          studio.edit('arrange', {'rotate': false});
+                        },
+                        icon: const Icon(Icons.grid_view, size: 18),
+                        label: const Text('Disposer'),
+                      ),
+                    ],
                   ),
                 ],
               ),

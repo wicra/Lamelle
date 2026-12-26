@@ -45,7 +45,7 @@ void main() {
     await phone.idle();
     await visit.pages(name);
     await phone.back();
-    expect(find.byType(HomePage).hitTestable(), findsOneWidget, reason: name);
+    expect(ModalRoute.isCurrentOf(home(phone)), isTrue, reason: name);
   }
 
   Future<void> sheet(Phone phone, Visit visit, String name, Widget sheet, {double height = .8}) async {
@@ -66,6 +66,14 @@ void main() {
     await page(phone, visit, 'profiles', const ProfilesPage());
     await sheet(phone, visit, 'add', const AddSheet());
     await sheet(phone, visit, 'objects', const ObjectsSheet());
+    await phone.studio.select({});
+    await phone.idle();
+    await phone.add('Cylindre');
+    await phone.studio.edit('duplicate', {
+      'instances': [phone.studio.scene.objects.last.instances.single.id],
+      'copies': 2,
+    });
+    await sheet(phone, visit, 'objects-many', const ObjectsSheet());
   });
 
   onEveryScreen('printers', () => folder, (phone, visit) async {

@@ -7,10 +7,11 @@ import 'package:slicer_mobile/ui/widgets.dart';
 
 import 'support.dart';
 
-/// A tiny phone, one with large letters, one on its side, and a tablet.
+/// A tiny phone, one with large letters, both at once, one on its side, and a tablet.
 final _looks = {
   'small': (const Size(320, 480), 1.0, 'light'),
   'large': (const Size(360, 740), 1.6, 'dark'),
+  'least': (const Size(320, 480), 1.6, 'light'),
   'wide': (const Size(800, 360), 1.0, 'glass'),
   'tablet': (const Size(1280, 800), 1.0, 'light'),
 };
@@ -70,7 +71,7 @@ class Visit {
     final state = _scrolled();
     if (state == null) return [...found.values];
     final at = state.position.pixels;
-    for (final by in const [30.0, -30.0]) {
+    for (final by in const [30.0, -30.0, 60.0, -60.0]) {
       final to = (at + by).clamp(0.0, state.position.maxScrollExtent);
       if (to == at) continue;
       state.position.jumpTo(to);
