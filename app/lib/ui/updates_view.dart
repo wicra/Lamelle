@@ -227,40 +227,39 @@ class _KeyDialogState extends State<_KeyDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Jeton GitHub'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Le dépôt de l’app est privé : GitHub ne montre ses versions qu’avec un jeton. Créez-en un pour le seul dépôt « $appName », avec le '
-            'droit « Contents : Read-only », et collez-le ici. Il reste sur ce téléphone.',
-          ),
-          TextButton.icon(
-            style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: () => context.readStudio.device.browse(_page),
-            icon: const Icon(Icons.open_in_new, size: 18),
-            label: const Text('Créer un jeton sur GitHub'),
-          ),
-          TextField(
-            controller: _text,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              labelText: 'Jeton',
-              suffixIcon: IconButton(
-                tooltip: 'Coller',
-                icon: const Icon(Icons.content_paste),
-                onPressed: () async {
-                  final copied = await Clipboard.getData(Clipboard.kTextPlain);
-                  if (mounted && copied?.text != null) _text.text = copied!.text!.trim();
-                },
-              ),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Le dépôt de l’app est privé : GitHub ne montre ses versions qu’avec un jeton. Créez-en un pour le seul dépôt « $appName », avec le '
+          'droit « Contents : Read-only », et collez-le ici. Il reste sur ce téléphone.',
+        ),
+        TextButton.icon(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          onPressed: () => context.readStudio.device.browse(_page),
+          icon: const Icon(Icons.open_in_new, size: 18),
+          label: const Text('Créer un jeton sur GitHub'),
+        ),
+        TextField(
+          controller: _text,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: 'Jeton',
+            suffixIcon: IconButton(
+              tooltip: 'Coller',
+              icon: const Icon(Icons.content_paste),
+              onPressed: () async {
+                final copied = await Clipboard.getData(Clipboard.kTextPlain);
+                if (mounted && copied?.text != null) _text.text = copied!.text!.trim();
+              },
             ),
-            onSubmitted: (value) => Navigator.pop(context, value),
           ),
-        ],
-      ),
+          onSubmitted: (value) => Navigator.pop(context, value),
+        ),
+      ],
     ),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),

@@ -273,6 +273,7 @@ class _VolumeDialogState extends State<_VolumeDialog> {
         FilamentDot(color: widget.to.color, label: '${widget.numbers.$2}'),
       ],
     ),
+    scrollable: true,
     content: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,

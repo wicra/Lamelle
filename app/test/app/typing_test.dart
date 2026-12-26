@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/engine/models.dart';
 
 import '../support.dart';
 
@@ -38,6 +39,21 @@ void main() {
     await phone.type('Angle', '30');
     await phone.tap('Échelle');
     await phone.type('Taille', '150');
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('a colour and a purge, the phone on its side', (tester) async {
+    final phone = await Phone.ready(tester, folder, size: const Size(740, 340));
+    final studio = phone.studio;
+    await phone.add('Cube');
+    await phone.tap(Icons.close);
+    await phone.tap('PLA');
+    await phone.scrollTo(find.byTooltip('Autre couleur'));
+    await phone.tap(find.byTooltip('Autre couleur'));
+    await phone.write(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '#102030');
+    await phone.shoot('202-colour');
+    await phone.tap('Choisir');
+    expect(formatColor(studio.presets.filaments.single.color), '#102030');
     await phone.stop();
   }, skip: noEngine != false);
 }

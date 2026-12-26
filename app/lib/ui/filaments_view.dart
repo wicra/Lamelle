@@ -269,6 +269,7 @@ class _ColorDialogState extends State<_ColorDialog> {
     );
     return AlertDialog(
       title: const Text('Couleur du filament'),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

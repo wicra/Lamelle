@@ -75,9 +75,12 @@ What the patches correct:
 
 ## iPhone
 
-`.github/workflows/ios.yml` builds the libraries, the engine (`slicer_engine.framework`) and the app on a Mac of GitHub, and tries them on
-a simulated iPhone. It is started by hand. The view draws with OpenGL ES into the pictures that Flutter shows, and rests while the app is
-hidden: the system stops an app that uses the graphics chip from there.
+`.github/workflows/ios.yml` builds the libraries, the engine (`slicer_engine.framework`) and the app on a Mac of GitHub, tries them on a
+simulated iPhone, and makes `Lamelle-<version>.ipa` for a real one. It is started by hand. That file is not signed: the Apple account of the
+person who installs it does it.
+
+The view draws with OpenGL ES into the pictures that Flutter shows, and rests while the app is hidden: the system stops an app that uses the
+graphics chip from there. The simulated iPhone cannot share these pictures, so it copies them: only a real iPhone tries that part.
 
 ## Upgrade ElegooSlicer
 

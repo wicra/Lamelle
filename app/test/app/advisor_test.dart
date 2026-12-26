@@ -188,6 +188,21 @@ void main() {
     await phone.stop();
   }, skip: noEngine != false);
 
+  testWidgets('says when nothing is to be printed', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await phone.add('Cube');
+    await studio.edit('printable', {
+      'instances': [studio.scene.instances.single.id],
+      'value': false,
+    });
+    await phone.tap('Optimiser');
+    await phone.until(() => studio.advisor.problem != null);
+    expect(studio.advisor.proposals, isEmpty);
+    expect(find.text('Il n’y a rien à imprimer sur ce plateau.'), findsOneWidget);
+    await phone.stop();
+  }, skip: noEngine != false);
+
   testWidgets('the advice can be closed', (tester) async {
     final phone = await Phone.ready(tester, folder);
     phone.device.picked = [tshape];

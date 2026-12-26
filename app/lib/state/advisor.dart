@@ -361,6 +361,10 @@ class Advisor extends ChangeNotifier {
       for (final o in scene.objects)
         if (scope?.contains(o.id) ?? o.instances.any((i) => i.printable)) o,
     ];
+    if (objects.isEmpty) {
+      problem = 'Il n’y a rien à imprimer sur ce plateau.';
+      return;
+    }
     _supportsOn = objects.every((o) => (o.config['enable_support'] ?? config.text('enable_support')) == '1');
 
     // What was chosen for some heights only makes sense in this posture.

@@ -210,10 +210,12 @@ void main() {
     expect(phone.device.shared.last.$1, endsWith('.mp4'));
     expect(phone.device.shared.last.$2.length, printer.video.length);
     await phone.stop();
-    // An answer of the printer, or the start of a print, that comes once the app is closed.
-    expect(await studio.follow.begin(studio.savedPrinters.single), isFalse);
-    studio.follow.hear(studio.savedPrinters.single, const PrinterStatus(state: PrinterState.printing));
-    expect(studio.follow.printer, isNull);
+    // An answer of the printer that comes once the app is closed: the print stays the one to follow when the app opens again.
+    final followed = studio.savedPrinters.single;
+    expect(studio.follow.follows(followed), isTrue);
+    studio.follow.hear(followed, const PrinterStatus(state: PrinterState.error));
+    expect(studio.follow.follows(followed), isTrue);
+    expect(await studio.follow.begin(followed), isFalse);
   }, skip: noEngine != false);
 
   /// Anything that does not fit is an error of Flutter, hence of the test.

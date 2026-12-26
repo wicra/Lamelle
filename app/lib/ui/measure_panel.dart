@@ -186,22 +186,21 @@ class _WantedSizeState extends State<_WantedSize> {
     final wanted = _wanted, percent = wanted == null ? null : wanted / widget.now * 100;
     return AlertDialog(
       title: const Text('Mettre à la taille'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Combien cette mesure doit-elle faire ? Tout l’objet suit, dans les mêmes proportions.'),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _text,
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(suffixText: 'mm', helperText: percent == null ? ' ' : 'L’objet sera à ${formatNumber(percent)} % de sa taille.'),
-              onSubmitted: (_) => Navigator.pop(context, _wanted),
-            ),
-          ],
-        ),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Combien cette mesure doit-elle faire ? Tout l’objet suit, dans les mêmes proportions.'),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _text,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(suffixText: 'mm', helperText: percent == null ? ' ' : 'L’objet sera à ${formatNumber(percent)} % de sa taille.'),
+            onSubmitted: (_) => Navigator.pop(context, _wanted),
+          ),
+        ],
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),

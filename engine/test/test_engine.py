@@ -4176,6 +4176,26 @@ class Parts(unittest.TestCase):
                 self.assertTrue(scene["objects"][0]["volumes"][0]["supportPainted"])
                 engine("undo")
 
+    def test_painted_parts_kilometres_apart(self):
+        """So far away, numbers have no more tenths of a millimetre: their facets were cut in two without end, until the engine stopped."""
+        reset()
+        balls = [engine("shape.add", shape="sphere", name=str(i))["objects"][-1] for i in range(2)]
+        engine("view.look", direction="top")
+        time.sleep(0.35)
+        engine.picture()
+        engine("paint.begin", kind="support", instance=balls[1]["instances"][0]["id"])
+        engine("paint.tool", tool="sphere", radius=2, state=1)
+        ball = engine("scene")["objects"][1]["instances"][0]
+        x, y = engine.project(*[(a + b) / 2 for a, b in zip(ball["min"][:2], ball["max"])], ball["max"][2])
+        engine.paint(0, x, y), engine.paint(2, x, y)
+        engine("paint.end", keep=True)
+        engine("move", instances=[ball["id"]], delta=[0, 1e7, 0])
+        scene = engine("merge", objects=[c["id"] for c in balls])
+        self.assertTrue(any(v["supportPainted"] for v in scene["objects"][0]["volumes"]))
+        with self.assertRaisesRegex(EngineError, "ten-metres"):
+            engine("fuse", object=scene["objects"][0]["id"])
+        self.assertEqual(len(engine("scene")["objects"][0]["volumes"]), 2)
+
     def test_the_painting_of_a_giant_takes_little_memory(self):
         """Read in the wrong unit, a rabbit is three metres long: its painting took six gigabytes, more than a phone has."""
         reset()

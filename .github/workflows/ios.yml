@@ -1,4 +1,5 @@
-# Builds the engine and the app for the iPhone on a Mac of GitHub, and tries them on a simulated one. By hand only, for now.
+# Builds the engine and the app for the iPhone on a Mac of GitHub, tries them on a simulated one, and makes the file for a real one.
+# By hand only, for now.
 name: iOS
 on:
   workflow_dispatch:
@@ -15,7 +16,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix: { sdk: [iphonesimulator] }
+      matrix: { sdk: [iphonesimulator, iphoneos] }
     env:
       CCACHE_DIR: /Users/runner/ccache
       CCACHE_MAXSIZE: 2G
@@ -105,29 +106,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: engine-resources, path: packed/resources.zip, if-no-files-found: error, retention-days: 3 }
 
-  # Whether what is written for the iPhone compiles does not depend on the engine.
-  app:
-    needs: resources
-    runs-on: macos-15
-    timeout-minutes: 40
-    defaults:
-      run: { working-directory: app }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: engine-resources, path: app/assets/engine }
-      - uses: subosito/flutter-action@v2
-        with: { channel: stable, flutter-version: 3.50.4, cache: true }
-      - run: flutter pub get
-      - run: |
-          mkdir -p ios/engine/iphonesimulator/slicer_engine.framework
-          flutter build ios --simulator --debug --verbose > build.log 2>&1 || {
-            grep -aE 'error:|error generated|cannot find|No such|failed with|rsync|codesign' build.log | cut -c1-400 | sort -u | head -60
-            grep -a -m1 -A25 'BUILD FAILED' build.log | cut -c1-400
-            exit 1
-          }
-          ls -la build/ios/iphonesimulator/Runner.app build/ios/iphonesimulator/Runner.app/Frameworks
-
   # The whole app on a simulated iPhone.
   phone:
     needs: [engine, resources]
@@ -150,3 +128,38 @@ jobs:
           mkdir ios/engine/iphonesimulator && tar -xf ios/engine/slicer_engine.tar -C ios/engine/iphonesimulator
           ls -la ios/engine/iphonesimulator/slicer_engine.framework
       - run: integration_test/iphone.sh
+
+  # For a real iPhone. Nobody signed it: the Apple account of the person who installs it does.
+  ipa:
+    needs: [engine, resources]
+    if: ${{ !cancelled() && needs.resources.result == 'success' && (needs.engine.result == 'success' || inputs.from) }}
+    runs-on: macos-15
+    timeout-minutes: 50
+    defaults:
+      run: { working-directory: app }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: engine-resources, path: app/assets/engine }
+      - uses: actions/download-artifact@v4
+        with: { name: engine-iphoneos, path: app/ios/engine, run-id: '${{ inputs.from || github.run_id }}', github-token: '${{ github.token }}' }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: 3.50.4, cache: true }
+      - run: |
+          flutter pub get
+          mkdir ios/engine/iphoneos && tar -xf ios/engine/slicer_engine.tar -C ios/engine/iphoneos
+          flutter build ios --release --no-codesign --verbose > build.log 2>&1 || {
+            grep -aE 'error:|error generated|cannot find|No such|failed with|rsync|codesign' build.log | cut -c1-400 | sort -u | head -60
+            grep -a -m1 -A25 'BUILD FAILED' build.log | cut -c1-400
+            exit 1
+          }
+          mkdir -p ipa/Payload && cp -R build/ios/iphoneos/Runner.app ipa/Payload/
+          engine=ipa/Payload/Runner.app/Frameworks/slicer_engine.framework/slicer_engine
+          # It is for iPhones, and needs nothing that they do not have.
+          xcrun vtool -show-build "$engine"
+          xcrun vtool -show-build "$engine" | grep -c 'platform IOS$'
+          if otool -L "$engine" | tail -n +2 | grep -v 'slicer_engine\|/usr/lib/\|/System/Library/'; then exit 1; fi
+          version=$(sed -n 's/^version: \(.*\)+.*/\1/p' pubspec.yaml)
+          (cd ipa && zip -qry "Lamelle-$version.ipa" Payload && rm -r Payload && ls -la)
+      - uses: actions/upload-artifact@v4
+        with: { name: ipa, path: app/ipa, if-no-files-found: error, retention-days: 14 }

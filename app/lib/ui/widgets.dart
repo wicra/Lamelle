@@ -685,6 +685,8 @@ class _Sheet extends StatelessWidget {
 
 Future<T?> openPage<T>(BuildContext context, Widget child) {
   final studio = context.readStudio;
+  // It was said about the page before, and placed for its buttons.
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
   return Navigator.of(context).push<T>(
     MaterialPageRoute(
       builder: (_) => StudioScope(
@@ -725,7 +727,8 @@ Future<bool?> confirm(BuildContext context, String text, {String yes = 'Oui', St
   context: context,
   builder: (context) => AlertDialog(
     title: title == null ? null : Text(title),
-    content: SingleChildScrollView(child: Text(text)),
+    scrollable: true,
+    content: Text(text),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context, false), child: Text(no)),
       TextButton(onPressed: () => Navigator.pop(context, true), child: Text(yes)),
@@ -739,6 +742,7 @@ Future<String?> askText(BuildContext context, String title, {String initial = ''
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),
+      scrollable: true,
       content: TextField(
         controller: text,
         autofocus: true,

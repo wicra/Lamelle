@@ -16,14 +16,16 @@ void main() {
 
   List<String> parts(Phone phone) => [for (final v in phone.studio.scene.objects.last.volumes) '${v.role.name} ${v.name}'];
 
-  /// Letter by letter, with the keyboard on the screen.
-  Future<void> write(Phone phone, String text) async {
+  /// Letter by letter, with the keyboard on the screen: it stays there until the user says it is written.
+  Future<void> write(Phone phone, String text, {bool done = true}) async {
     final field = find.widgetWithText(TextField, 'Votre texte');
     for (var i = 1; i <= text.runes.length; i++) {
       await phone.tester.enterText(field, String.fromCharCodes(text.runes.take(i)));
       await phone.wait(60);
+      expect(phone.tester.testTextInput.isVisible, isTrue);
     }
     await phone.idle();
+    if (done) await phone.tap(find.byTooltip('Terminé'));
   }
 
   /// Where the text in hand is on the plate.
@@ -46,7 +48,7 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue);
     await phone.wait();
     expect(find.text('Relief'), findsNothing);
-    await write(phone, 'Zoé');
+    await write(phone, 'Zoé', done: false);
     expect(parts(phone), ['part Cube', 'part Zoé']);
     expect(text.draft.size, 4); // to the size of the object
     expect(text.beside, 0);
