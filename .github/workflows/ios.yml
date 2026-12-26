@@ -116,7 +116,11 @@ jobs:
       - run: flutter pub get
       - run: |
           mkdir -p ios/engine/iphonesimulator/slicer_engine.framework
-          flutter build ios --simulator --debug --verbose > build.log 2>&1 || { grep -aE 'error:|warning: .*Runner|FAILED|Error' build.log | sort -u | head -60; tail -20 build.log; exit 1; }
+          flutter build ios --simulator --debug --verbose > build.log 2>&1 || {
+            grep -aE 'error:|error generated|cannot find|No such|failed with|rsync|codesign' build.log | cut -c1-400 | sort -u | head -60
+            grep -a -m1 -A25 'BUILD FAILED' build.log | cut -c1-400
+            exit 1
+          }
           ls -la build/ios/iphonesimulator/Runner.app build/ios/iphonesimulator/Runner.app/Frameworks
 
   # The whole app on a simulated iPhone.
