@@ -125,11 +125,8 @@ ThemeData _theme(ThemeChoice look) {
       filled: true,
       fillColor: scheme.surfaceContainer,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: scheme.primary, width: 1.6),
-      ),
+      border: const FieldBorder(borderSide: BorderSide.none),
+      focusedBorder: FieldBorder(borderSide: BorderSide(color: scheme.primary, width: 1.6)),
     ),
     listTileTheme: ListTileThemeData(iconColor: scheme.onSurfaceVariant),
     chipTheme: ChipThemeData(
@@ -177,3 +174,32 @@ ButtonStyle compactButton(BuildContext context) => FilledButton.styleFrom(
   padding: const EdgeInsets.symmetric(horizontal: 14),
   textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
 );
+
+/// All around a field, whose name stays inside rather than across the line.
+class FieldBorder extends OutlineInputBorder {
+  const FieldBorder({super.borderSide, super.borderRadius = const BorderRadius.all(Radius.circular(12))});
+
+  @override
+  bool get isOutline => false;
+
+  @override
+  FieldBorder copyWith({BorderSide? borderSide, BorderRadius? borderRadius, double? gapPadding}) =>
+      FieldBorder(borderSide: borderSide ?? this.borderSide, borderRadius: borderRadius ?? this.borderRadius);
+
+  @override
+  FieldBorder scale(double t) => FieldBorder(borderSide: borderSide.scale(t), borderRadius: borderRadius * t);
+
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) => a is FieldBorder ? _between(a, this, t) : super.lerpFrom(a, t);
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) => b is FieldBorder ? _between(this, b, t) : super.lerpTo(b, t);
+
+  static FieldBorder _between(FieldBorder a, FieldBorder b, double t) =>
+      FieldBorder(borderSide: BorderSide.lerp(a.borderSide, b.borderSide, t), borderRadius: BorderRadius.lerp(a.borderRadius, b.borderRadius, t)!);
+
+  /// Without the gap that would let the name through.
+  @override
+  void paint(Canvas canvas, Rect rect, {double? gapStart, double gapExtent = 0, double gapPercentage = 0, TextDirection? textDirection}) =>
+      super.paint(canvas, rect, textDirection: textDirection);
+}

@@ -135,6 +135,21 @@ void main() {
     await phone.idle();
     await page(phone, visit, 'purge', const PurgePage());
     await sheet(phone, visit, 'plate', PlateSettings(id: studio.scene.plates.first.id));
+    // The plates, one of them being renamed: the sheet stays below, with the keyboard.
+    await phone.add('Cube');
+    await studio.select({});
+    await studio.plates.add();
+    openPlates(home(phone)).ignore();
+    await phone.idle();
+    await visit.pages('plates');
+    await phone.tester.tap(find.byTooltip('Actions sur Plateau 1'));
+    await phone.wait();
+    await phone.tap('Renommer');
+    await phone.write(find.byType(TextField).last, 'Avant', done: false);
+    await visit.check('plates-renamed');
+    await phone.back();
+    await phone.back();
+    await phone.back();
   });
 
   onEveryScreen('tools', () => folder, (phone, visit) async {

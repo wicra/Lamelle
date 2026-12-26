@@ -233,7 +233,9 @@ class _Figures extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: context.colors.onSurfaceVariant),
           const SizedBox(width: 4),
-          Text(text, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+          Flexible(
+            child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+          ),
         ],
       ),
     );

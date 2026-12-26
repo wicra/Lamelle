@@ -462,6 +462,7 @@ class _NumberFieldState extends State<NumberField> {
       onSubmitted: (_) => _focus.unfocus(),
       decoration: InputDecoration(
         label: widget.label == null ? null : FitText(widget.label!, alignment: Alignment.centerLeft),
+        contentPadding: widget.label == null ? null : const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         hintText: widget.unset,
         floatingLabelBehavior: widget.unset == null ? null : FloatingLabelBehavior.always,
         constraints: const BoxConstraints(minHeight: 48),

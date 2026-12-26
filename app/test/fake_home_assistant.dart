@@ -39,6 +39,9 @@ class FakeHomeAssistant {
 
   bool mfa = false;
 
+  /// Whether it knows another printer of the same kind.
+  bool two = false;
+
   /// What the integration answers to `start_print`.
   Json startReply = {'success': true, 'message': 'Print started'};
   final calls = <Json>[];
@@ -251,11 +254,20 @@ class FakeHomeAssistant {
                 'unique_id': 'centauri_2_${key.split('.').last}',
                 'device_id': 'd1',
               },
+            if (two)
+              {
+                'entity_id': 'sensor.grenier_etat',
+                'platform': 'elegoo_printer',
+                'config_entry_id': 'entry2',
+                'unique_id': 'centauri_2_b_current_status',
+                'device_id': 'd2',
+              },
           ]);
         case 'config/device_registry/list':
           result([
             {'id': 'd0', 'name': 'Lampe', 'name_by_user': null},
             {'id': 'd1', 'name': 'Centauri 2', 'name_by_user': null},
+            {'id': 'd2', 'name': 'Centauri 2 bis', 'name_by_user': 'Grenier'},
           ]);
         case 'subscribe_entities':
           result(null);

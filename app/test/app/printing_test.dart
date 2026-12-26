@@ -20,13 +20,8 @@ void main() {
   tearDown(() => folder.deleteSync(recursive: true));
 
   testWidgets('adds a printer, sends the G-code and follows the print', (tester) async {
-    final printer = FakeCentauri();
-    try {
-      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
-    } on SocketException catch (e) {
-      return markTestSkipped('Needs the ports of a printer: $e');
-    }
-    addTearDown(printer.close);
+    final printer = await FakeCentauri.atHome();
+    if (printer == null) return;
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
     await phone.add('Cube');
@@ -112,13 +107,8 @@ void main() {
   }, skip: noEngine != false);
 
   testWidgets('drives the printer by hand, and prints what it already holds', (tester) async {
-    final printer = FakeCentauri();
-    try {
-      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
-    } on SocketException catch (e) {
-      return markTestSkipped('Needs the ports of a printer: $e');
-    }
-    addTearDown(printer.close);
+    final printer = await FakeCentauri.atHome();
+    if (printer == null) return;
     final phone = await Phone.ready(tester, folder);
     final studio = phone.studio;
     await studio.savePrinters([const SavedPrinter(kind: PrinterKind.centauri2, name: 'Atelier', host: '127.0.0.1', code: 'secret', serial: 'SN1')]);
@@ -220,13 +210,8 @@ void main() {
 
   /// Anything that does not fit is an error of Flutter, hence of the test.
   Future<void> everywhere(WidgetTester tester, String name, Size size, double text, String theme) async {
-    final printer = FakeCentauri();
-    try {
-      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
-    } on SocketException catch (e) {
-      return markTestSkipped('Needs the ports of a printer: $e');
-    }
-    addTearDown(printer.close);
+    final printer = await FakeCentauri.atHome();
+    if (printer == null) return;
     tester.platformDispatcher.textScaleFactorTestValue = text;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final phone = await Phone.ready(tester, folder, size: size, prefs: {'theme': theme});

@@ -95,20 +95,40 @@ class FakeCentauri {
 
   /// The port 0 is any free one.
   Future<void> open({int mqttPort = 0, int webPort = 0, int searchPort = 0, int videoPort = 0}) async {
-    mqtt = await ServerSocket.bind('127.0.0.1', mqttPort)
+    mqtt = await ServerSocket.bind(InternetAddress.anyIPv4, mqttPort)
       ..listen(_client);
     var connections = 0;
     web = await ServerSocket.bind('127.0.0.1', webPort)
       ..listen((socket) => _upload(socket, connections++));
     eye = await HttpServer.bind('127.0.0.1', videoPort)
       ..listen((request) => showPictures(request.response));
-    udp = await RawDatagramSocket.bind('127.0.0.1', searchPort);
+    udp = await RawDatagramSocket.bind(InternetAddress.anyIPv4, searchPort); // it is looked for on the whole network
     udp.listen((_) {
       final packet = udp.receive();
       if (packet == null) return;
       expectSync(jsonDecode(utf8.decode(packet.data)), {'id': 0, 'method': 7000});
       udp.send(utf8.encode('{"id":0,"result":{"sn":"SN1","host_name":"Atelier"}}'), packet.address, packet.port);
     });
+  }
+
+  /// On the ports of a real one, which a single test can have at a time: the others wait for their turn.
+  /// Null where they cannot be opened, and the test is skipped.
+  static Future<FakeCentauri?> atHome() async {
+    final turn = await File('${Directory.systemTemp.path}/fake-centauri.lock').open(mode: FileMode.write);
+    await turn.lock(FileLock.blockingExclusive);
+    final printer = FakeCentauri();
+    try {
+      await printer.open(mqttPort: 1883, webPort: 80, searchPort: 52700, videoPort: 8080);
+    } on SocketException catch (e) {
+      await turn.close();
+      markTestSkipped('Needs the ports of a printer: $e');
+      return null;
+    }
+    addTearDown(() async {
+      await printer.close();
+      await turn.close();
+    });
+    return printer;
   }
 
   Future<void> close() async {

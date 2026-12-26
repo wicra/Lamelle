@@ -790,13 +790,18 @@ json Engine::add_file(const json &args)
     return {{"objects", ids}, {"notes", notes}, {"settings", settings_loaded}};
 }
 
-std::vector<ModelInstance *> Engine::arrange(bool rotate, double distance)
+std::vector<ModelInstance *> Engine::arrange(bool rotate, double distance, const ModelObject *only)
 {
     place_tower_inside();
     const DynamicPrintConfig config = full_config();
     std::vector<ModelInstance *> targets;
-    arrangement::ArrangePolygons items;
+    arrangement::ArrangePolygons items, still;
     for (ModelInstance *instance : instances_of(json::object())) {
+        if (only != nullptr && instance->get_object() != only) {
+            still.push_back(get_instance_arrange_poly(instance, config));
+            still.back().bed_idx = 0;
+            continue;
+        }
         if (!instance->printable) continue;
         auto item   = get_instance_arrange_poly(instance, config);
         if (rotate) item.allowed_rotations = {0., PI / 4, PI / 2, 3 * PI / 4};
@@ -822,7 +827,12 @@ std::vector<ModelInstance *> Engine::arrange(bool rotate, double distance)
     arrangement::update_selected_items_inflation(items, &config, params);
     arrangement::update_selected_items_axis_align(items, &config, params);
 
-    arrangement::arrange(items, reserved(config), arrangement::get_shrink_bedpts(&config, params), params);
+    arrangement::update_unselected_items_inflation(still, &config, params);
+    if (!still.empty()) params.do_final_align = false; // it looks at the outline of the whole, with those that do not move
+
+    arrangement::ArrangePolygons kept = reserved(config);
+    kept.insert(kept.end(), still.begin(), still.end());
+    arrangement::arrange(items, kept, arrangement::get_shrink_bedpts(&config, params), params);
 
     std::vector<ModelInstance *> next, aside;
     for (size_t i = 0; i < items.size(); ++i) { // not their ids: the arrangement writes its own order over them
@@ -1122,15 +1132,21 @@ void Engine::register_model()
     m_methods["fill"] = edit("Fill plate", [this](const json &a) {
         if (shown().locked) throw UserError("locked-plate");
         ModelObject *object = objects_of(a).at(0);
-        // Add copies until the arrangement does not fit, then remove the extra ones.
-        const BoundingBoxf3 box  = object->instance_bounding_box(0);
-        const double        gap  = std::max(1., a.value("distance", 5.));
-        const Vec3d         bed  = m_volume.bounding_volume().size();
-        const int           most = std::min(200, int(bed.x() * bed.y() / ((box.size().x() + gap) * (box.size().y() + gap)) * 1.2) + 1);
+        // Add copies until the arrangement does not fit, then remove the extra ones. The other objects stay where they are.
+        auto inside = [&] {
+            update_volume_states();
+            return std::count_if(object->instances.begin(), object->instances.end(), [](const ModelInstance *i) { return i->print_volume_state == ModelInstancePVS_Inside; });
+        };
+        const auto          before = inside();
+        const BoundingBoxf3 box    = object->instance_bounding_box(0);
+        const double        gap    = std::max(1., a.value("distance", 5.));
+        const Vec3d         bed    = m_volume.bounding_volume().size();
+        const int           most   = std::min(200, int(bed.x() * bed.y() / ((box.size().x() + gap) * (box.size().y() + gap)) * 1.2) + 1);
+        for (ModelInstance *instance : object->instances) instance->printable = true;
         while (int(object->instances.size()) < most) object->add_instance(*object->instances.front());
-        put_aside(arrange(false, gap));
+        put_aside(arrange(false, gap, object));
         m_note.clear();
-        update_volume_states();
+        if (inside() <= before) throw UserError("no-room");
         for (size_t i = object->instances.size(); i-- > 0;)
             if (object->instances.size() > 1 && object->instances[i]->print_volume_state != ModelInstancePVS_Inside) object->delete_instance(i);
     });
