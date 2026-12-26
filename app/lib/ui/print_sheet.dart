@@ -42,9 +42,7 @@ class StartPlan {
   int? tray;
   bool level = true, film, smooth, empty = false;
 
-  /// Whether the phone calls the user when the print ends or waits.
-
-  /// Whether the phone calls the user. Null where it cannot, see [StartedPrints.wantsAlert].
+  /// Whether the phone calls the user when the print ends or waits. Null where it cannot, see [StartedPrints.wantsAlert].
   bool? alert;
 
   void read(Changer changer) {

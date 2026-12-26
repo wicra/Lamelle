@@ -248,8 +248,8 @@ private:
     // The same, for what is new on the plate: the rest goes on a new one, which is shown if nothing could stay here.
     void                         make_room(const std::vector<ModelInstance *> &moving);
     bool                         crowded(const ModelInstance &instance);
-    // Arranges the plate shown. Answers with those that need another plate. What fits on none is put aside.
-    std::vector<ModelInstance *> arrange(bool rotate, double distance);
+    // Arranges the plate shown, or only this object around the others. Answers with those that need another plate. What fits on none is put aside.
+    std::vector<ModelInstance *> arrange(bool rotate, double distance, const ModelObject *only = nullptr);
     // The same, and the rest goes on the next plates: those given first, which are empty, then new ones.
     void           arrange_on(std::vector<size_t> plates, bool rotate, double distance);
     arrangement::ArrangePolygons reserved(const DynamicPrintConfig &config);

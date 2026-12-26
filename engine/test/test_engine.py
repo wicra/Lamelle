@@ -498,6 +498,30 @@ class Plate(unittest.TestCase):
         self.assert_inside(scene)
         picture("fill")
 
+    def test_fill_around_the_others(self):
+        """They stay where they are: the last one placed used to be pushed off the plate."""
+        engine("shape.add", shape="cone", name="Cône")
+        engine("shape.add", shape="cube", name="Cube", size=[20, 20, 20])
+        cone, cube = engine("scene")["objects"]
+        engine("move", instances=[cone["instances"][0]["id"]], delta=[-60, 35, 0])
+        before = engine("scene")["objects"][0]["instances"][0]
+        engine("printable", instances=[cube["instances"][0]["id"]], value=False)  # and yet it is wanted
+        scene = engine("fill", objects=[cube["id"]])
+        picture("fill-around")
+        cone, cube = scene["objects"]
+        self.assertEqual((cone["instances"][0]["min"], cone["instances"][0]["max"]), (before["min"], before["max"]))
+        self.assertGreater(len(cube["instances"]), 60)
+        self.assertTrue(all(i["printable"] for i in cube["instances"]))
+        self.assert_inside(scene)
+        boxes = [i for item in scene["objects"] for i in item["instances"]]
+        for k, a in enumerate(boxes):
+            for b in boxes[:k]:
+                self.assertFalse(all(a["min"][n] < b["max"][n] and b["min"][n] < a["max"][n] for n in range(2)), (a, b))
+        # Nothing more fits: it says so, and changes nothing.
+        with self.assertRaisesRegex(EngineError, "no-room"):
+            engine("fill", objects=[cube["id"]])
+        self.assertEqual(len(engine("scene")["objects"][1]["instances"]), len(cube["instances"]))
+
     def test_copies_that_lean_differently(self):
         """Each one is on the bed. They were lowered together: one of them was in the air, or below the bed on the next plate."""
         item = engine("shape.add", shape="cube", size=[20, 30, 60])["objects"][0]

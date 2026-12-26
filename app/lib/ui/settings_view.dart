@@ -97,66 +97,77 @@ class _SettingsViewState extends State<SettingsView> {
           : [pages[page - quick]];
       return LayoutBuilder(
         builder: (context, box) {
-          // A phone on its side, with its keyboard: what is typed needs all that is left.
-          final tight = box.maxHeight < 210;
+          // With the keyboard, what is typed needs all that is left on a small phone.
+          final keyboard = View.of(context).viewInsets.bottom > 0;
+          final tight = box.maxHeight < (keyboard ? MediaQuery.textScalerOf(context).scale(210) : 210);
+          // On its side, a phone has more width than height.
+          final aside = isLowScreen(context);
+          final tabBar = SizedBox(
+            height: 46,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (final (i, title) in tabs.indexed)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(label: Text(title), selected: i == page, showCheckmark: false, onSelected: (_) => setState(() => _page = i)),
+                  ),
+              ],
+            ),
+          );
+          final search = Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: (on) => setState(() => _searching = on),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      onChanged: (value) => setState(() => _search = value.trim()),
+                      decoration: const InputDecoration(hintText: 'Chercher', prefixIcon: Icon(Icons.search, size: 20)),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Seulement ce qui est modifié',
+                    isSelected: _onlyModified,
+                    onPressed: () => setState(() => _onlyModified = !_onlyModified),
+                    icon: const Icon(Icons.edit_note),
+                    selectedIcon: Icon(Icons.edit_note, color: context.colors.primary),
+                  ),
+                  PopupMenuButton<int>(
+                    tooltip: 'Niveau de détail',
+                    icon: const Icon(Icons.tune),
+                    initialValue: studio.level,
+                    onSelected: (level) => studio.setPref('level', level),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 0, child: Text('Simple')),
+                      PopupMenuItem(value: 1, child: Text('Avancé')),
+                      PopupMenuItem(value: 2, child: Text('Expert')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (widget.header case final header?) Offstage(offstage: tight, child: header),
               Offstage(
                 offstage: tight && !_searching,
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onFocusChange: (on) => setState(() => _searching = on),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            onChanged: (value) => setState(() => _search = value.trim()),
-                            decoration: const InputDecoration(hintText: 'Chercher', prefixIcon: Icon(Icons.search, size: 20)),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Seulement ce qui est modifié',
-                          isSelected: _onlyModified,
-                          onPressed: () => setState(() => _onlyModified = !_onlyModified),
-                          icon: const Icon(Icons.edit_note),
-                          selectedIcon: Icon(Icons.edit_note, color: context.colors.primary),
-                        ),
-                        PopupMenuButton<int>(
-                          tooltip: 'Niveau de détail',
-                          icon: const Icon(Icons.tune),
-                          initialValue: studio.level,
-                          onSelected: (level) => studio.setPref('level', level),
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 0, child: Text('Simple')),
-                            PopupMenuItem(value: 1, child: Text('Avancé')),
-                            PopupMenuItem(value: 2, child: Text('Expert')),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+                // The field keeps its place, and what is typed in it, when the phone is turned.
+                child: Flex(
+                  direction: aside ? Axis.horizontal : Axis.vertical,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(flex: aside ? 1 : 0, fit: aside ? FlexFit.tight : FlexFit.loose, child: search),
+                    if (!everywhere && !tight && tabs.length > 1 && !(aside && _searching)) aside ? Expanded(child: tabBar) : tabBar,
+                  ],
                 ),
               ),
-              if (!everywhere && !tight && tabs.length > 1)
-                SizedBox(
-                  height: 46,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    children: [
-                      for (final (i, title) in tabs.indexed)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: ChoiceChip(label: Text(title), selected: i == page, showCheckmark: false, onSelected: (_) => setState(() => _page = i)),
-                        ),
-                    ],
-                  ),
-                ),
               Expanded(
                 child: ListView(
                   key: ValueKey((page, everywhere)),

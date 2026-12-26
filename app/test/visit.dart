@@ -12,7 +12,7 @@ final _looks = {
   'small': (const Size(320, 480), 1.0, 'light'),
   'large': (const Size(360, 740), 1.6, 'dark'),
   'least': (const Size(320, 480), 1.6, 'light'),
-  'wide': (const Size(800, 360), 1.0, 'glass'),
+  'wide': (const Size(800, 360), 1.6, 'glass'),
   'tablet': (const Size(1280, 800), 1.0, 'light'),
 };
 

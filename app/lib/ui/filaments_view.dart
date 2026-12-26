@@ -186,48 +186,51 @@ class _FilamentPresetsState extends State<FilamentPresets> {
     return Scaffold(
       appBar: AppBar(title: const FitText('Filament', alignment: Alignment.centerLeft)),
       body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: TextField(
-                onChanged: (value) => setState(() => _search = value.trim()),
-                decoration: const InputDecoration(hintText: 'Marque ou matière', prefixIcon: Icon(Icons.search, size: 20)),
-              ),
+        // The search goes up with the list: the keyboard leaves little room on a phone held sideways.
+        child: CustomScrollView(
+          slivers: [
+            SliverList.list(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: TextField(
+                    onChanged: (value) => setState(() => _search = value.trim()),
+                    decoration: const InputDecoration(hintText: 'Marque ou matière', prefixIcon: Icon(Icons.search, size: 20)),
+                  ),
+                ),
+                SizedBox(
+                  height: 46,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    children: [
+                      for (final type in ['', ...types])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: ChoiceChip(
+                            label: Text(type.isEmpty ? 'Tout' : type),
+                            showCheckmark: false,
+                            selected: _type == type,
+                            onSelected: (_) => setState(() => _type = type),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            SizedBox(
-              height: 46,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  for (final type in ['', ...types])
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: ChoiceChip(
-                        label: Text(type.isEmpty ? 'Tout' : type),
-                        showCheckmark: false,
-                        selected: _type == type,
-                        onSelected: (_) => setState(() => _type = type),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                itemCount: shown.length,
-                itemBuilder: (context, i) {
-                  final p = shown[i];
-                  return ListTile(
-                    selected: p.name == widget.current,
-                    title: Text(p.label),
-                    subtitle: Text(p.user ? 'À vous · ${p.type}' : '${p.vendor} · ${p.type}'),
-                    trailing: p.name == widget.current ? const Icon(Icons.check) : null,
-                    onTap: () => closePage(context, p.name),
-                  );
-                },
-              ),
+            SliverList.builder(
+              itemCount: shown.length,
+              itemBuilder: (context, i) {
+                final p = shown[i];
+                return ListTile(
+                  selected: p.name == widget.current,
+                  title: Text(p.label),
+                  subtitle: Text(p.user ? 'À vous · ${p.type}' : '${p.vendor} · ${p.type}'),
+                  trailing: p.name == widget.current ? const Icon(Icons.check) : null,
+                  onTap: () => closePage(context, p.name),
+                );
+              },
             ),
           ],
         ),
