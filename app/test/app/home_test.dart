@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/state/studio.dart';
 import 'package:slicer_mobile/ui/glass.dart';
+import 'package:slicer_mobile/ui/profiles_view.dart';
 
 import '../support.dart';
 
@@ -154,6 +155,58 @@ void main() {
     expect((shown(), phone.studio.look, phone.studio.prefs['theme']), (Brightness.dark, ThemeChoice.glass, 'glass'));
     expect(find.byType(Glass), findsWidgets);
     await phone.shoot('69-glass');
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('what is told can be read: over the settings, above the keyboard, and once back', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await phone.add('Cube');
+    await phone.tap(Icons.close);
+    final told = find.textContaining('Un message assez long').hitTestable();
+    void tell() => studio.notify('Un message assez long pour rester à l’écran pendant que l’on cherche un réglage, puis que l’on revient.');
+    tell();
+    await phone.wait();
+    final button = tester.getRect(find.text('Découper'));
+    expect(tester.getRect(told).bottom, lessThan(button.top - 20), reason: 'the buttons can still be touched');
+    await phone.tap('Réglages');
+    expect(told, findsNothing, reason: 'it was about the plate');
+    tell();
+    await phone.wait();
+    expect(told, findsOneWidget, reason: 'over the settings');
+    await tester.tap(find.widgetWithText(TextField, 'Chercher'));
+    await phone.wait(700);
+    expect(tester.testTextInput.isVisible, isTrue);
+    expect(tester.getRect(told).bottom, lessThan(phone.free));
+    await phone.shoot('68-told-typing');
+    await phone.back();
+    await phone.wait(700);
+    expect(tester.getRect(told).bottom, lessThan(button.top - 20));
+    await phone.shoot('68-told-back');
+    // On its side, there is less height than what was under it.
+    tell();
+    await phone.wait();
+    await tester.binding.setSurfaceSize(const Size(860, 400));
+    tester.view.physicalSize = const Size(1720, 800);
+    await phone.wait(700);
+    await phone.shoot('68-told-turned');
+    expect(tester.getRect(find.byIcon(Icons.close)).right, lessThan(tester.getRect(find.text('Ajouter')).left), reason: 'beside the buttons');
+    expect(told, findsOneWidget);
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('back while the app is working closes one page, not two', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    await phone.tap(find.byTooltip('Réglages d’impression'));
+    await phone.tap('Standard');
+    expect(find.byType(PrintProfiles), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(PrintProfiles), matching: find.text('Fin')));
+    await tester.binding.handlePopRoute();
+    await phone.idle();
+    await phone.wait();
+    expect(find.byType(PrintProfiles), findsNothing);
+    expect(find.text('Chercher'), findsOneWidget, reason: 'the settings stay');
+    expect(phone.studio.presets.printLabel, '0.12mm Fine');
     await phone.stop();
   }, skip: noEngine != false);
 }

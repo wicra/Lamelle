@@ -211,7 +211,7 @@ class _PlatesSheetState extends State<PlatesSheet> with _Pictures {
                         onTap: studio.slicing
                             ? null
                             : () {
-                                Navigator.pop(context);
+                                closePage(context);
                                 plates.show(i);
                               },
                         onMenu: studio.slicing ? null : (choice) => _menu(i, choice),
@@ -241,7 +241,7 @@ class _PlatesSheetState extends State<PlatesSheet> with _Pictures {
               onPressed: studio.busy
                   ? null
                   : () {
-                      Navigator.pop(context);
+                      closePage(context);
                       openSheet<void>(context, const SendAllSheet());
                     },
               icon: const Icon(Icons.upload),
@@ -278,8 +278,8 @@ class _PlateDestinationState extends State<PlateDestination> with _Pictures {
             gridDelegate: _grid(context),
             children: [
               for (final (i, plate) in studio.plates.all.indexed)
-                if (i != studio.scene.plate && plate.file == null) _PlateCard(index: i, picture: _pictures[plate.id], onTap: () => Navigator.pop(context, i)),
-              _NewPlate(text: 'Un nouveau plateau', onTap: () => Navigator.pop(context, -1)),
+                if (i != studio.scene.plate && plate.file == null) _PlateCard(index: i, picture: _pictures[plate.id], onTap: () => closePage(context, i)),
+              _NewPlate(text: 'Un nouveau plateau', onTap: () => closePage(context, -1)),
             ],
           ),
         ),

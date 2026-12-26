@@ -37,7 +37,7 @@ void main() {
   setUp(() => folder = Directory.systemTemp.createTempSync('tour'));
   tearDown(() => folder.deleteSync(recursive: true));
 
-  BuildContext home(Phone phone) => phone.tester.element(find.byType(Scaffold).first);
+  BuildContext home(Phone phone) => phone.tester.element(find.byType(HomePage));
 
   Future<void> page(Phone phone, Visit visit, String name, Widget page) async {
     openPage<void>(home(phone), page).ignore();

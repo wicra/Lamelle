@@ -198,13 +198,13 @@ class _WantedSizeState extends State<_WantedSize> {
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(suffixText: 'mm', helperText: percent == null ? ' ' : 'L’objet sera à ${formatNumber(percent)} % de sa taille.'),
-            onSubmitted: (_) => Navigator.pop(context, _wanted),
+            onSubmitted: (_) => closePage(context, _wanted),
           ),
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-        TextButton(onPressed: wanted == null ? null : () => Navigator.pop(context, wanted), child: const Text('Appliquer')),
+        TextButton(onPressed: () => closePage(context), child: const Text('Annuler')),
+        TextButton(onPressed: wanted == null ? null : () => closePage(context, wanted), child: const Text('Appliquer')),
       ],
     );
   }

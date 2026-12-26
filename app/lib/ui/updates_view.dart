@@ -257,14 +257,14 @@ class _KeyDialogState extends State<_KeyDialog> {
               },
             ),
           ),
-          onSubmitted: (value) => Navigator.pop(context, value),
+          onSubmitted: (value) => closePage(context, value),
         ),
       ],
     ),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-      if (widget.present.isNotEmpty) TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('Retirer')),
-      TextButton(onPressed: () => Navigator.pop(context, _text.text), child: const Text('Enregistrer')),
+      TextButton(onPressed: () => closePage(context), child: const Text('Annuler')),
+      if (widget.present.isNotEmpty) TextButton(onPressed: () => closePage(context, ''), child: const Text('Retirer')),
+      TextButton(onPressed: () => closePage(context, _text.text), child: const Text('Enregistrer')),
     ],
   );
 }

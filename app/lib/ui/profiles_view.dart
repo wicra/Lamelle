@@ -105,8 +105,8 @@ Future<Changes?> leaveChanges(BuildContext context, String type) async {
         '${changed.length > 6 ? ' et ${changed.length - 6} autres réglages' : ''}.',
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Abandonner')),
-        TextButton(onPressed: () => Navigator.pop(context, true), child: Text(print ? 'Garder' : 'Enregistrer')),
+        TextButton(onPressed: () => closePage(context, false), child: const Text('Abandonner')),
+        TextButton(onPressed: () => closePage(context, true), child: Text(print ? 'Garder' : 'Enregistrer')),
       ],
     ),
   );
@@ -161,7 +161,7 @@ class PrintProfiles extends StatelessWidget {
               color: p.name == presets.print ? context.colors.primary : null,
             ),
             onTap: () async {
-              if (await changePrint(context, p.name) && context.mounted) Navigator.pop(context);
+              if (await changePrint(context, p.name) && context.mounted) closePage(context);
             },
           ),
         ListTile(
@@ -169,7 +169,7 @@ class PrintProfiles extends StatelessWidget {
           title: const Text('Mes profils'),
           subtitle: const Text('Renommer, partager, reprendre ceux du PC'),
           onTap: () {
-            Navigator.pop(context);
+            closePage(context);
             openPage<void>(context, const ProfilesPage());
           },
         ),
@@ -244,7 +244,7 @@ class _ProfilesPageState extends State<ProfilesPage> {
           ListTile(
             leading: FilamentDot(color: f.color, label: '${i + 1}'),
             title: Text(f.label),
-            onTap: () => Navigator.pop(context, i),
+            onTap: () => closePage(context, i),
           ),
       ],
     ),
@@ -264,7 +264,7 @@ class _ProfilesPageState extends State<ProfilesPage> {
       leading: Icon(icon),
       title: Text(text),
       onTap: () {
-        Navigator.pop(context);
+        closePage(context);
         run(p);
       },
     );

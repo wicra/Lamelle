@@ -229,7 +229,7 @@ class PaintChoice extends StatelessWidget {
       title: Text(title),
       subtitle: Text(text),
       onTap: () {
-        Navigator.pop(context);
+        closePage(context);
         studio.startPainting(kind);
       },
     );
@@ -262,7 +262,7 @@ class _MoreActions extends StatelessWidget {
       subtitle: text == null ? null : Text(text),
       enabled: enabled,
       onTap: () {
-        Navigator.pop(context);
+        closePage(context);
         unawaited(run());
       },
     );
@@ -271,7 +271,7 @@ class _MoreActions extends StatelessWidget {
       title: Text(title),
       subtitle: Text(text),
       onTap: () {
-        Navigator.pop(context);
+        closePage(context);
         unawaited(openSheet<void>(context, child, height: .8));
       },
     );
@@ -301,7 +301,7 @@ class _MoreActions extends StatelessWidget {
           onTap: () async {
             final to = studio.plates.several ? await openSheet<int>(context, const PlateDestination(), height: .8) : -1;
             if (to == null || !context.mounted) return;
-            Navigator.pop(context);
+            closePage(context);
             await studio.plates.moveSelection(to < 0 ? null : to);
           },
         ),
@@ -334,7 +334,7 @@ class _MoreActions extends StatelessWidget {
             title: const Text('Combiner les deux objets'),
             subtitle: const Text('Réunir, soustraire, ou garder ce qu’ils ont en commun'),
             onTap: () {
-              Navigator.pop(context);
+              closePage(context);
               unawaited(
                 openSheet<void>(
                   context,
@@ -376,7 +376,7 @@ class _MoreActions extends StatelessWidget {
           title: const Text('Exporter en STL ou DRC'),
           onTap: () async {
             final home = Navigator.of(context).context;
-            Navigator.pop(context);
+            closePage(context);
             await exportMesh(home, object.name, studio.targetObjects);
           },
         ),
@@ -428,7 +428,7 @@ class ObjectPage extends StatelessWidget {
                 tooltip: 'Ajouter une partie',
                 icon: const Icon(Icons.add),
                 onPressed: () {
-                  Navigator.pop(context);
+                  closePage(context);
                   unawaited(openSheet<void>(context, AddPartSheet(object: item.id), height: .8));
                 },
               ),
@@ -447,7 +447,7 @@ class ObjectPage extends StatelessWidget {
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
-                  Navigator.pop(context);
+                  closePage(context);
                   unawaited(studio.selectPart(volume.id));
                 },
               ),
@@ -494,7 +494,7 @@ class ObjectPage extends StatelessWidget {
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () async {
-                Navigator.pop(context);
+                closePage(context);
                 await studio.select({item.instances.first.id});
                 await studio.setTool(Tool.heights);
               },

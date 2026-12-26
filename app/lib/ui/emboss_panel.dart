@@ -181,7 +181,7 @@ class _EmbossPanelState extends State<EmbossPanel> with WidgetsBindingObserver {
     double? most,
     int digits = 1,
   }) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
     child: SlideField(
       label: label,
       labelWidth: MediaQuery.textScalerOf(context).scale(76),

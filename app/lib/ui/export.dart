@@ -18,7 +18,7 @@ Future<void> exportMesh(BuildContext context, String name, [Map<String, dynamic>
       shrinkWrap: true,
       children: [
         for (final (format, use) in const [('stl', 'Le format que tout le monde lit'), ('drc', 'Bien plus léger, pour ElegooSlicer, OrcaSlicer et Lamelle')])
-          ListTile(leading: const Icon(Icons.view_in_ar), title: Text(format.toUpperCase()), subtitle: Text(use), onTap: () => Navigator.pop(context, format)),
+          ListTile(leading: const Icon(Icons.view_in_ar), title: Text(format.toUpperCase()), subtitle: Text(use), onTap: () => closePage(context, format)),
       ],
     ),
   );

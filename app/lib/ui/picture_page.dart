@@ -39,7 +39,7 @@ class _PicturePageState extends State<PicturePage> {
     setState(() => _adding = true);
     final done = await _model.add();
     if (!mounted) return;
-    if (done) return Navigator.pop(context);
+    if (done) return closePage(context);
     setState(() => _adding = false);
   }
 
@@ -196,7 +196,7 @@ class _Settings extends StatelessWidget {
     double? most,
     int digits = 1,
   }) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
     child: SlideField(
       label: label,
       labelWidth: MediaQuery.textScalerOf(context).scale(84),

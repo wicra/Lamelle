@@ -261,7 +261,7 @@ class _AddPartSheetState extends State<AddPartSheet> {
         const SizedBox(height: 8),
         ShapeGrid(
           onShape: (shape, name) {
-            Navigator.pop(context);
+            closePage(context);
             unawaited(studio.addPart(object, _role, _named(object, _role == Role.part ? name : _role.label), shape: shape));
           },
         ),
@@ -270,7 +270,7 @@ class _AddPartSheetState extends State<AddPartSheet> {
           title: const Text('La forme d’un fichier'),
           subtitle: const Text(modelFormats),
           onTap: () {
-            Navigator.pop(context);
+            closePage(context);
             unawaited(studio.addPartFile(object, _role));
           },
         ),
@@ -305,7 +305,7 @@ class RoleSheet extends StatelessWidget {
           trailing: role == part.role ? Icon(Icons.check, color: context.colors.primary) : null,
           enabled: !last || role == Role.part,
           onTap: () {
-            Navigator.pop(context);
+            closePage(context);
             if (role != part.role) unawaited(context.readStudio.edit('volume.type', {'volume': part.id, 'type': role.name}));
           },
         ),
@@ -332,7 +332,7 @@ class _MorePart extends StatelessWidget {
       subtitle: text == null ? null : Text(text),
       enabled: enabled,
       onTap: () {
-        Navigator.pop(context);
+        closePage(context);
         unawaited(run());
       },
     );
@@ -345,7 +345,7 @@ class _MorePart extends StatelessWidget {
           onTap: () async {
             final name = await askText(context, 'Nom de la partie', initial: part.name, action: 'Renommer');
             if (!context.mounted) return;
-            Navigator.pop(context);
+            closePage(context);
             if (name != null && name.trim().isNotEmpty) await studio.edit('rename', {...target, 'name': name.trim()});
           },
         ),
@@ -355,7 +355,7 @@ class _MorePart extends StatelessWidget {
             title: const Text('Combiner avec une autre partie'),
             subtitle: const Text('Réunir, soustraire, ou garder ce qu’elles ont en commun'),
             onTap: () {
-              Navigator.pop(context);
+              closePage(context);
               unawaited(
                 openSheet<void>(
                   context,
@@ -374,7 +374,7 @@ class _MorePart extends StatelessWidget {
           title: const Text('Alléger'),
           subtitle: Text(countTriangles(part.triangles)),
           onTap: () {
-            Navigator.pop(context);
+            closePage(context);
             unawaited(openSheet<void>(context, SimplifySheet(target: target, triangles: part.triangles)));
           },
         ),

@@ -72,7 +72,12 @@ SystemUiOverlayStyle _bars(bool dark) => (dark ? SystemUiOverlayStyle.light : Sy
   systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
 );
 
-ThemeData appTheme(ThemeChoice look) {
+final _themes = <ThemeChoice, ThemeData>{};
+
+/// Always the same one for a look: Flutter takes another as a change, and would draw the whole screen again for a fifth of a second.
+ThemeData appTheme(ThemeChoice look) => _themes[look] ??= _theme(look);
+
+ThemeData _theme(ThemeChoice look) {
   final glass = look == ThemeChoice.glass, dark = look != ThemeChoice.light;
   final brightness = dark ? Brightness.dark : Brightness.light;
   final scheme = glass ? _black : _slate(dark);

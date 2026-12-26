@@ -131,7 +131,7 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
       list[widget.index!] = printer;
     }
     await _studio.savePrinters(list);
-    if (mounted) Navigator.pop(context);
+    if (mounted) closePage(context);
   }
 
   /// Opens a session, then lets the user choose among the printers that Home Assistant knows.
@@ -171,7 +171,7 @@ class _AddPrinterPageState extends State<AddPrinterPage> {
               context: context,
               builder: (context) => SimpleDialog(
                 title: const Text('Quelle imprimante ?'),
-                children: [for (final p in found) SimpleDialogOption(onPressed: () => Navigator.pop(context, p), child: Text(p.name))],
+                children: [for (final p in found) SimpleDialogOption(onPressed: () => closePage(context, p), child: Text(p.name))],
               ),
             );
       if (chosen == null) throw const PrinterException('Choisissez une imprimante.');

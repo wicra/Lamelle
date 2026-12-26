@@ -57,7 +57,7 @@ class _SendAllSheetState extends State<SendAllSheet> {
       );
       unawaited(_studio.setPref('lastPrinter', _printer.key));
       _studio.notify('${files.length} fichiers envoyés. Lancez-les depuis « Fichiers », sur la page de l’imprimante.');
-      if (mounted) Navigator.pop(context);
+      if (mounted) closePage(context);
     } on PrinterException catch (e) {
       _error = e.message;
     } finally {

@@ -89,7 +89,7 @@ class _CombineSheetState extends State<CombineSheet> {
         FilledButton(
           onPressed: () {
             final studio = context.readStudio;
-            Navigator.pop(context);
+            closePage(context);
             studio.edit('boolean', {
               'operation': _operation.name,
               'keep': keep,
@@ -130,7 +130,7 @@ class UnitSheet extends StatelessWidget {
             trailing: unit == object.unit ? Icon(Icons.check, color: context.colors.primary) : null,
             onTap: () {
               final studio = context.readStudio;
-              Navigator.pop(context);
+              closePage(context);
               if (unit == object.unit) return;
               studio.edit('units', {
                 'objects': [for (final o in objects) o.id],
@@ -174,7 +174,7 @@ class _SimplifySheetState extends State<SimplifySheet> {
       FilledButton(
         onPressed: () {
           final studio = context.readStudio;
-          Navigator.pop(context);
+          closePage(context);
           studio.edit('simplify', {...widget.target, 'keep': _keep / 100});
         },
         child: const Text('Alléger'),

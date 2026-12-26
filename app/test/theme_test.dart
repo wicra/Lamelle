@@ -6,6 +6,12 @@ import 'package:slicer_mobile/ui/theme.dart';
 import 'package:slicer_mobile/ui/widgets.dart';
 
 void main() {
+  test('a look has one theme: another one, even alike, would have the whole screen drawn again', () {
+    for (final look in ThemeChoice.values) {
+      expect(identical(appTheme(look), appTheme(look)), isTrue);
+    }
+  });
+
   test('every text can be read on what is behind it', () {
     double contrast(Color a, Color b) {
       final lights = [a.computeLuminance() + .05, b.computeLuminance() + .05]..sort();

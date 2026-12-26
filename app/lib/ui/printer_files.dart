@@ -306,7 +306,7 @@ class _FileSheetState extends State<_FileSheet> {
     if (!done) return;
     unawaited(_studio.started(session.printer, _plan, _course));
     _studio.notify('Impression lancée.');
-    if (mounted) Navigator.pop(context, _Outcome.started);
+    if (mounted) closePage(context, _Outcome.started);
   }
 
   Future<void> _delete() async {
@@ -318,7 +318,7 @@ class _FileSheetState extends State<_FileSheet> {
       no: 'Annuler',
     );
     if (sure != true) return;
-    if (await widget.session.act(() => widget.control.delete(widget.file)) && mounted) Navigator.pop(context, _Outcome.deleted);
+    if (await widget.session.act(() => widget.control.delete(widget.file)) && mounted) closePage(context, _Outcome.deleted);
   }
 
   @override
@@ -469,7 +469,7 @@ class _PastSheetState extends State<_PastSheet> {
   Future<void> _make() async {
     if (!await widget.session.act(() => widget.control.makeFilm(widget.print))) return;
     _studio.notify('L’imprimante prépare la vidéo. Elle sera bientôt dans l’historique.');
-    if (mounted) Navigator.pop(context, _Outcome.deleted);
+    if (mounted) closePage(context, _Outcome.deleted);
   }
 
   @override
@@ -505,7 +505,7 @@ class _PastSheetState extends State<_PastSheet> {
           line(
             Icons.replay,
             'Imprimer de nouveau',
-            widget.again ? () => Navigator.pop(context, _Outcome.again) : null,
+            widget.again ? () => closePage(context, _Outcome.again) : null,
             about: widget.again ? null : 'Son fichier n’est plus dans l’imprimante.',
           ),
           if (print.film == FilmState.pictures)
@@ -521,7 +521,7 @@ class _PastSheetState extends State<_PastSheet> {
             ),
           if (print.outcome != PrintOutcome.running)
             line(Icons.playlist_remove, 'Retirer de l’historique', () async {
-              if (await widget.session.act(() => widget.control.forget(print)) && context.mounted) Navigator.pop(context, _Outcome.deleted);
+              if (await widget.session.act(() => widget.control.forget(print)) && context.mounted) closePage(context, _Outcome.deleted);
             }),
         ],
       );

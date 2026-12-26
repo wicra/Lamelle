@@ -39,7 +39,7 @@ class _ReportSheetState extends State<ReportSheet> {
     final shown = await studio.run(() => studio.device.browse(ticket.page(_words.text))) ?? false;
     if (!mounted) return;
     if (!shown) return studio.notify('Aucun navigateur sur ce téléphone. Le rapport est copié.', error: true);
-    Navigator.pop(context);
+    closePage(context);
     studio.notify('Validez le ticket sur la page de GitHub. Si elle est vide, collez-y le rapport : il est copié.');
   }
 

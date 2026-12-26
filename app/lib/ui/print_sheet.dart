@@ -404,7 +404,7 @@ class _PrintSheetState extends State<PrintSheet> {
       _studio.notify(start ? 'Impression lancée.' : 'Fichier envoyé à l’imprimante.');
       final navigator = Navigator.of(context);
       final studio = _studio;
-      navigator.pop();
+      closePage(context);
       if (start) {
         unawaited(
           navigator.push<void>(
@@ -455,7 +455,7 @@ class _PrintSheetState extends State<PrintSheet> {
             const SizedBox(height: 16),
             FilledButton(
               onPressed: () {
-                Navigator.pop(context);
+                closePage(context);
                 openPage<void>(context, const AddPrinterPage());
               },
               child: const Text('Ajouter une imprimante'),

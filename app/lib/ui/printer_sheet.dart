@@ -102,7 +102,7 @@ class PrinterSheet extends StatelessWidget {
     final studio = context.studio;
     final presets = studio.presets;
     void open(Widget page) {
-      Navigator.pop(context);
+      closePage(context);
       openPage<void>(context, page);
     }
 
@@ -255,7 +255,7 @@ class _LiveCardState extends State<_LiveCard> {
                     ),
                   TextButton(
                     onPressed: () async {
-                      Navigator.pop(context);
+                      closePage(context);
                       if (await studio.useSpools(_trays)) studio.notify('Les bobines de l’imprimante sont reprises comme filaments.');
                     },
                     child: const Text('Utiliser ces\nbobines', textAlign: TextAlign.center),
@@ -292,7 +292,7 @@ class LinkOffer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     void add(PrinterKind kind) {
-      Navigator.pop(context);
+      closePage(context);
       openPage<void>(context, AddPrinterPage(kind: kind));
     }
 
@@ -318,7 +318,7 @@ class LinkOffer extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 8),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Plus tard')),
+        TextButton(onPressed: () => closePage(context), child: const Text('Plus tard')),
       ],
     );
   }

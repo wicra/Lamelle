@@ -273,7 +273,7 @@ class _SpoolDialogState extends State<_SpoolDialog> {
           decoration: const InputDecoration(labelText: 'Filament', suffixText: 'g'),
           onChanged: (_) => setState(() {}),
           onSubmitted: (_) {
-            if (_grams case final double grams) Navigator.pop(context, grams);
+            if (_grams case final double grams) closePage(context, grams);
           },
         ),
         const SizedBox(height: 10),
@@ -290,9 +290,9 @@ class _SpoolDialogState extends State<_SpoolDialog> {
       ],
     ),
     actions: [
-      if (widget.now != null) TextButton(onPressed: () => Navigator.pop(context, -1.0), child: const Text('Ne plus compter')),
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-      TextButton(onPressed: _grams == null ? null : () => Navigator.pop(context, _grams), child: const Text('Enregistrer')),
+      if (widget.now != null) TextButton(onPressed: () => closePage(context, -1.0), child: const Text('Ne plus compter')),
+      TextButton(onPressed: () => closePage(context), child: const Text('Annuler')),
+      TextButton(onPressed: _grams == null ? null : () => closePage(context, _grams), child: const Text('Enregistrer')),
     ],
   );
 }
