@@ -22,7 +22,7 @@ Independent application, not affiliated with ELEGOO. AGPL-3.0.
   spools, calibrations, files, past prints and their videos.
 - Slicing with the screen off, tablets, and four looks: that of the phone, light, dark, or black glass over the plate.
 
-**Does not:** the first Centauri Carbon over the network, the iPhone yet (being built, see `../engine/README.md`).
+**Does not:** the first Centauri Carbon over the network, the iPhone yet (it slices on a simulated one, see `../engine/README.md`).
 
 **Checked how far:** the links to the printer are tested against stand-ins (`test/fake_*.dart`), and were tried by hand against
 the simulated Centauri Carbon 2 of [elegoo-homeassistant](https://github.com/danielcherubini/elegoo-homeassistant), directly and

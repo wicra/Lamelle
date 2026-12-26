@@ -25,12 +25,14 @@
   - le téléphone couché, le clavier cachait certains champs des réglages ;
   - des boutons et des titres étaient coupés ou illisibles sur un petit écran, dont « Copier » ;
   - un réglage laissé à l'imprimante affichait « nil » ; il affiche « Auto » ;
-  - des interrupteurs et des boutons sans nom pour les lecteurs d'écran en ont un.
+  - des interrupteurs et des boutons sans nom pour les lecteurs d'écran en ont un ;
+  - un petit message restait affiché par-dessus la page suivante.
 - Vue 3D : de très près, des carrés clairs pouvaient apparaître sur le plateau.
 - Une pièce peinte puis passée en pouces ou en mètres pouvait remplir la mémoire du téléphone.
 
 **Plus solide**
 - Une coupure du réseau pendant un envoi ne l'arrête plus : il reprend tout seul, et l'ordre d'imprimer n'est jamais donné deux fois. Vérifié en coupant le réseau à des moments tirés au hasard, pour les trois façons de se connecter.
+- Le G-code de 978 pièces de vrais projets a été comparé à celui du PC, commande par commande. Les seuls écarts sont sur 36 pièces où le PC lui-même ne donne pas deux fois le même résultat.
 - Certains supports dépendaient de ce qui avait été découpé avant, comme sur le PC tant qu'on ne le ferme pas. Chaque découpe repart maintenant de zéro.
 
 ## 0.14.0

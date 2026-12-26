@@ -20,7 +20,7 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 |---|---|
 | Essais au hasard du moteur et de l'app | en place, à relancer avant chaque version : [`RECETTE.md`](RECETTE.md) |
 | Performances | mesurées face au PC : [`PERFORMANCES.md`](PERFORMANCES.md). Reste à mesurer sur un vrai téléphone. |
-| Version iPhone | en cours : moteur, vue 3D et app se préparent sur les Mac de GitHub ([`ios.yml`](../.github/workflows/ios.yml)). Pour l’installer, il faudra un compte Apple. |
+| Version iPhone | L’app prépare et découpe une pièce sur un iPhone simulé, vue 3D comprise ([`ios.yml`](../.github/workflows/ios.yml)). Reste à l’essayer sur un vrai iPhone ; pour l’y installer, il faut un compte Apple. |
 | Suivre plusieurs imprimantes à la fois | à étudier |
 
 ## Décisions
@@ -40,7 +40,7 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 | La clé qui signe l'app se perd : plus aucune mise à jour ne s'installerait par-dessus l'ancienne. | Vérifiée tous les trois jours, et avant chaque version. | Une copie hors de GitHub, gardée par le propriétaire. |
 | Un modèle énorme épuise la mémoire du téléphone. | Mémoire rendue après chaque découpe, projet sauvegardé en continu, rapport proposé après un arrêt. | Essais sur de vrais téléphones, avec peu de mémoire surtout. |
 | Une commande dangereuse à l'imprimante. | Rien ne part vers une imprimante occupée. Les limites de chauffe et de course viennent de son profil. | — |
-| Le G-code s'écarte de celui du PC. | Comparaison automatique à chaque changement du moteur. | À refaire à chaque nouvelle version d'ElegooSlicer. |
+| Le G-code s'écarte de celui du PC. | Comparaison automatique à chaque changement du moteur, et sur 978 vraies pièces pour la 0.15.0. | À refaire à chaque nouvelle version d'ElegooSlicer. |
 | Android va demander que l'auteur d'une app installée hors du Play Store soit [déclaré](https://developer.android.com/developer-verification). | — | Compte gratuit « diffusion limitée » de Google, à ouvrir par le propriétaire. |
 
 ## Comment on travaille
