@@ -50,6 +50,7 @@ comparison with the official application, and `ENGINE_TEST_OUTPUT=<folder>` to k
 | `src/slicing.cpp`, `src/preview.cpp` | Slicing, statistics, thumbnails, layer preview. |
 | `src/advisor.cpp` | The best way to print an object: measures its postures, then slices plans apart from the plate. |
 | `src/view/` | OpenGL ES 3 view on its own thread, camera, picking. |
+| `src/view/surface_*`, `src/system_*` | What each system has its own way to do: where the view draws, priorities of threads, memory. One file for Android and Linux, one for the iPhone. |
 | `src/gui/` | Stands in for wxWidgets so that `ConfigManipulation.cpp` of the desktop compiles unchanged. |
 | `src/desktop_only.cpp`, `shims/` | Replace OpenVDB, OpenSSL... and the headers of OpenCASCADE where they are not needed. |
 | `patches/` | Applied to a copy in the build folder. The upstream sources are never modified. |
@@ -71,6 +72,12 @@ What the patches correct:
   what a desktop that was just opened gives.
 - `first-layer.patch`: so did the narrowing of the first layer, for objects with another closing radius.
 - `gcode-processor.patch`: the pressure advance of a printer that never sets it was whatever the memory held.
+
+## iPhone
+
+`.github/workflows/ios.yml` builds the libraries, the engine (`slicer_engine.framework`) and the app on a Mac of GitHub, and tries them on
+a simulated iPhone. It is started by hand. The view draws with OpenGL ES into the pictures that Flutter shows, and rests while the app is
+hidden: the system stops an app that uses the graphics chip from there.
 
 ## Upgrade ElegooSlicer
 

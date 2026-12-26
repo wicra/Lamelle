@@ -22,7 +22,7 @@ Independent application, not affiliated with ELEGOO. AGPL-3.0.
   spools, calibrations, files, past prints and their videos.
 - Slicing with the screen off, tablets, and four looks: that of the phone, light, dark, or black glass over the plate.
 
-**Does not:** the first Centauri Carbon over the network, iOS (needs a Mac to build).
+**Does not:** the first Centauri Carbon over the network, the iPhone yet (being built, see `../engine/README.md`).
 
 **Checked how far:** the links to the printer are tested against stand-ins (`test/fake_*.dart`), and were tried by hand against
 the simulated Centauri Carbon 2 of [elegoo-homeassistant](https://github.com/danielcherubini/elegoo-homeassistant), directly and
@@ -62,7 +62,7 @@ For Android, put the libraries of the CI (`engine-arm64-v8a`, `engine-x86_64`) i
 | `lib/state/` | `handles.dart` (what the finger holds on an object), `troubles.dart` (why the app stopped, and the report to share), `plates.dart` (the plates of the project), `intake.dart` (files given to the app), `advisor.dart` (best settings), `settings.dart` (one preset or object), `cut.dart`, `heights.dart`, `ears.dart` (tools on an object), `calibration.dart` (test prints), `preview_model.dart` (layers), `printers.dart` (saved printers), `watch.dart` (the printer followed live), `updates.dart` (the next version of the app). |
 | `lib/ui/` | Screens. `home.dart` is the plate; `plate_view.dart` turns fingers into camera, moves and paint. `theme.dart` has the colours of each look, `glass.dart` what « Verre noir » is made of; those of the 3D view are in `engine/src/view/look.hpp`. |
 | `lib/printer/` | `PrinterLink` port, and those of `control.dart` for what a printer lets be driven by hand (heat, fans, moves, spools, files…), with `centauri2.dart` (MQTT + HTTP; what it says is worded in `centauri2_words.dart`), `moonraker.dart` and `home_assistant.dart` (Elegoo integration, needs its actions `upload_gcode` and `start_print`). |
-| `lib/platform.dart` | `Device` port: files, sharing, texture, notification, installation. Android side in `MainActivity.kt`, channel `slicer/device`. |
+| `lib/platform.dart` | `Device` port: files, sharing, texture, notification, installation. Channel `slicer/device`: `MainActivity.kt` on Android, `Phone.swift` on the iPhone, with the same names. |
 | `test/support.dart` | `Phone`: drives the whole app in a test. |
 
 `test/app/monkey_test.dart` touches the app at random: `MONKEY=<seed>` changes the touches, `MONKEY_SECONDS` their duration.

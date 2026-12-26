@@ -20,7 +20,7 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 |---|---|
 | Essais au hasard du moteur et de l'app | en place, à relancer avant chaque version : [`RECETTE.md`](RECETTE.md) |
 | Performances | mesurées face au PC : [`PERFORMANCES.md`](PERFORMANCES.md). Reste à mesurer sur un vrai téléphone. |
-| Version iPhone | à étudier : moteur et vue 3D à compiler sur les Mac de GitHub |
+| Version iPhone | en cours : moteur, vue 3D et app se préparent sur les Mac de GitHub ([`ios.yml`](../.github/workflows/ios.yml)). Pour l’installer, il faudra un compte Apple. |
 | Suivre plusieurs imprimantes à la fois | à étudier |
 
 ## Décisions

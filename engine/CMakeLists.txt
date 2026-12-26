@@ -4,6 +4,9 @@
 #   -DCMAKE_PREFIX_PATH=<deps prefix>     produced by scripts/build-deps.sh
 cmake_minimum_required(VERSION 3.22)
 project(slicer_engine C CXX)
+if (IOS)
+    enable_language(OBJCXX)
+endif ()
 
 set(ELEGOO_DIR "" CACHE PATH "ElegooSlicer source tree")
 if (NOT EXISTS "${ELEGOO_DIR}/src/libslic3r/CMakeLists.txt")
@@ -138,6 +141,13 @@ set(_engine_includes
     "${CMAKE_BINARY_DIR}/generated" "${ELEGOO_DIR}/src" "${S}" "${ELEGOO_DIR}/deps_src"
     "${CMAKE_CURRENT_SOURCE_DIR}/shims" "${CMAKE_CURRENT_SOURCE_DIR}/shims/occt")
 
+# What upstream adds on a Mac, and two headers that only a Mac has.
+if (IOS)
+    list(APPEND _sources "${S}/MacUtils.mm" "${S}/Format/ModelIO.mm")
+    set_source_files_properties("${S}/MacUtils.mm" "${S}/Format/ModelIO.mm" PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    list(APPEND _engine_includes "${CMAKE_CURRENT_SOURCE_DIR}/shims/ios")
+endif ()
+
 # CGAL needs strict rounding, the rest must not inherit it.
 patched_copy("${S}/CutSurface.cpp" "${CMAKE_BINARY_DIR}/generated/cut-surface" patches/cut-surface.patch)
 add_library(slic3r_cgal STATIC "${CMAKE_BINARY_DIR}/generated/cut-surface/CutSurface.cpp" ${S}/IntersectionPoints.cpp ${S}/MeshBoolean.cpp ${S}/TryCatchSignal.cpp ${S}/Triangulation.cpp)
@@ -212,12 +222,13 @@ file(GENERATE OUTPUT "${_fake}/slic3r/GUI/GUI_Preview.hpp" CONTENT "#pragma once
 
 # What opens the window of the 3D view: see src/view/surface.hpp.
 if (IOS)
-    enable_language(OBJCXX)
     set(_surface src/view/surface_ios.mm)
-    set(_system "-framework OpenGLES" "-framework CoreVideo" "-framework Foundation")
+    set(_machine src/system_apple.cpp)
+    set(_system "-framework OpenGLES" "-framework CoreVideo" "-framework Foundation" "-framework ModelIO")
     set_source_files_properties(${_surface} PROPERTIES COMPILE_OPTIONS -fobjc-arc SKIP_PRECOMPILE_HEADERS ON)
 else ()
     set(_surface src/view/surface_egl.cpp)
+    set(_machine src/system_linux.cpp)
     if (ANDROID)
         set(_system EGL)
     else ()
@@ -227,13 +238,13 @@ endif ()
 
 add_library(slicer_engine SHARED
     src/advisor.cpp src/assembly.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/emboss.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/gcode_file.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/picture.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/tower.cpp src/transform.cpp src/workers.cpp
-    src/gui/gui_shim.cpp src/view/renderer.cpp src/view/handles.cpp src/view/hold.cpp src/view/view.cpp ${_surface}
+    src/gui/gui_shim.cpp src/view/renderer.cpp src/view/handles.cpp src/view/hold.cpp src/view/view.cpp ${_surface} ${_machine}
     "${_gui}/ConfigManipulation.cpp" "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp")
 target_compile_definitions(slicer_engine PRIVATE ENABLE_OPENGL_ES)
 target_include_directories(slicer_engine BEFORE PRIVATE "${_fake}" src "${_gui}")
 target_link_libraries(slicer_engine PRIVATE slic3r libvgcode ${_system})
 target_precompile_headers(slicer_engine PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/upstream.hpp>")
-set_source_files_properties(src/gui/gui_shim.cpp src/i18n.cpp src/workers.cpp src/android.cpp "${_gui}/ConfigManipulation.cpp"
+set_source_files_properties(src/gui/gui_shim.cpp src/i18n.cpp src/workers.cpp ${_machine} src/android.cpp "${_gui}/ConfigManipulation.cpp"
     "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 if (ANDROID)
     target_sources(slicer_engine PRIVATE src/android.cpp)

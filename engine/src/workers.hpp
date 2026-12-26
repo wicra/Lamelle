@@ -14,6 +14,8 @@ namespace sc {
 
 // After what is on the screen, for the thread that calls it.
 void give_way();
+// For the one that draws.
+void come_first();
 
 // The cores, except one. The threads that help give way.
 class Workers

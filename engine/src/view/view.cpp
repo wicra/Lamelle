@@ -4,8 +4,6 @@
 
 #ifdef __ANDROID__
 #include <android/native_window.h>
-#include <sys/resource.h>
-#include <unistd.h>
 #endif
 
 #include <boost/log/trivial.hpp>
@@ -16,6 +14,7 @@
 #include "engine.h"
 #include "renderer.hpp"
 #include "slic3r/GUI/LibVGCode/LibVGCodeWrapper.hpp"
+#include "workers.hpp"
 
 namespace sc {
 namespace {
@@ -59,9 +58,7 @@ void View::run()
         error = e.what();
         BOOST_LOG_TRIVIAL(error) << "View: " << error;
     }
-#ifdef __ANDROID__
-    setpriority(PRIO_PROCESS, id_t(gettid()), -4); // that of what is on the screen
-#endif
+    come_first();
     using Clock = std::chrono::steady_clock;
     Clock::time_point ready{};         // for the next picture: some time stays for the rest of the phone
     Clock::time_point still{};         // when what does not move any more is drawn whole
