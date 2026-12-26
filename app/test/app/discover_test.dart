@@ -67,6 +67,13 @@ void main() {
     await start(Scene.looks);
     expect(find.text('Apparence'), findsWidgets);
     await phone.back();
+    // The guide has a plate of its own: the piece that was there stays as it is.
+    await start(Scene.pieces);
+    expect(studio.guide?.at, 0);
+    expect([for (final p in studio.scene.plates) p.objects], [1, 4]);
+    await studio.newProject();
+    await phone.idle();
+    expect(studio.guide, isNull);
 
     // What was tried goes to the end, and says so.
     await studio.newProject();

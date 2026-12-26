@@ -185,7 +185,7 @@ class ColorGuide extends Guide {
     }
   }
 
-  static String _grams(double g) => '${formatNumber(g, g < 10 ? 1 : 0)} g';
+  static String _grams(double g) => '${formatNumber(g, g < 10 ? 1 : 0)}\u00A0g';
 
   @override
   List<GuideStep> get steps {
