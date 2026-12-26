@@ -99,6 +99,18 @@ void main() {
     await phone.wait();
     expect(model.known, isTrue);
 
+    // One face against another: the cylinder goes on the cube.
+    await phone.tap(find.text('Coller'));
+    expect(find.textContaining('Touchez la face à coller'), findsOneWidget);
+    await tester.tapAt(_onScreen(tester, studio, model.pieces.last.instance, up: true));
+    await phone.wait();
+    expect(model.faced, isTrue);
+    await phone.shoot('assembly-face');
+    await tester.tapAt(_onScreen(tester, studio, model.pieces.first.instance, up: true));
+    await phone.wait();
+    expect(model.joining, isFalse);
+    await phone.shoot('assembly-joined');
+
     // The back button goes back to the plate.
     await phone.back();
     expect(studio.stage, Stage.prepare);
@@ -106,13 +118,14 @@ void main() {
   }, skip: noEngine != false);
 }
 
-/// Where the middle of a piece is on the screen.
-Offset _onScreen(WidgetTester tester, Studio studio, int instance) {
+/// Where one sees a piece on the screen. [up]: the face that looks at the sky.
+Offset _onScreen(WidgetTester tester, Studio studio, int instance, {bool up = false}) {
   final box = tester.getRect(find.byType(PlateView));
   final scale = tester.view.devicePixelRatio;
-  for (var y = 80.0; y < box.height; y += 12) {
-    for (var x = 60.0; x < box.width; x += 12) {
-      if (studio.view.pick(x * scale, y * scale)?.instance == instance) return box.topLeft + Offset(x, y);
+  for (var y = 80.0; y < box.height; y += 5) {
+    for (var x = 60.0; x < box.width; x += 5) {
+      final hit = studio.view.pick(x * scale, y * scale);
+      if (hit?.instance == instance && (!up || hit!.normal[2] > .99)) return box.topLeft + Offset(x, y);
     }
   }
   throw TestFailure('The piece is not on the screen.');

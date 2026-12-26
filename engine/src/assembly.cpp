@@ -3,6 +3,50 @@
 #include "util.hpp"
 
 namespace sc {
+namespace {
+// All that is flat around a facet: its middle and the way it looks, in the coordinates of the mesh.
+struct Face
+{
+    std::vector<size_t> facets;
+    Vec3d               middle = Vec3d::Zero(), normal = Vec3d::Zero();
+};
+Face face_of(const indexed_triangle_set &its, size_t facet)
+{
+    const std::vector<Vec3i32> beside = its_face_neighbors(its);
+    const Vec3f                normal = its_face_normal(its, int(facet)), at = its.vertices[size_t(its.indices[facet][0])];
+    Face                       face;
+    std::vector<bool>          seen(its.indices.size(), false);
+    double                     area = 0.;
+    face.facets.push_back(facet);
+    seen[facet] = true;
+    for (size_t i = 0; i < face.facets.size(); ++i) {
+        const auto &corners = its.indices[face.facets[i]];
+        const Vec3d a = its.vertices[size_t(corners[0])].cast<double>(), b = its.vertices[size_t(corners[1])].cast<double>(), c = its.vertices[size_t(corners[2])].cast<double>();
+        const double here = (b - a).cross(c - a).norm();
+        area += here;
+        face.middle += here * (a + b + c) / 3.;
+        for (const int next : beside[face.facets[i]]) {
+            if (next < 0 || seen[size_t(next)]) continue;
+            const Vec3f corner = its.vertices[size_t(its.indices[size_t(next)][0])];
+            if (its_face_normal(its, next).dot(normal) < 0.9998f || std::abs((corner - at).dot(normal)) > 0.05f) continue;
+            seen[size_t(next)] = true;
+            face.facets.push_back(size_t(next));
+        }
+    }
+    face.normal = normal.cast<double>();
+    face.middle = area > 0. ? Vec3d(face.middle / area) : Vec3d(at.cast<double>());
+    return face;
+}
+
+// The turn from one way to another that goes the least far. To the opposite one: around the vertical if possible, to stay upright.
+Transform3d turn_to(const Vec3d &from, const Vec3d &to)
+{
+    if (from.dot(to) > -0.99999) return Transform3d(Eigen::Quaterniond::FromTwoVectors(from, to));
+    const Vec3d axis = std::abs(from.z()) < 0.9 ? Vec3d(Vec3d::UnitZ() - from.z() * from) : Vec3d(Vec3d::UnitX() - from.x() * from);
+    return Transform3d(Eigen::AngleAxisd(PI, axis.normalized()));
+}
+} // namespace
+
 Transform3d Engine::assembled(const ModelInstance &instance, size_t plate) const
 {
     if (const_cast<ModelInstance &>(instance).is_assemble_initialized()) return instance.get_assemble_transformation().get_matrix();
@@ -77,15 +121,37 @@ void Engine::move_assembled(const json &ids, const std::function<Transform3d(con
     if (left != 0) throw UserError("Unknown instance");
 }
 
+// Where it is on the screen, a little in front so that one sees it.
+void Engine::mark_face()
+{
+    std::vector<View::Mark> marks;
+    if (m_assembly && m_assembly->face)
+        for (const SceneVolume &volume : assembly_volumes())
+            if (volume.instance_id == m_assembly->face->instance_id && volume.volume_id == m_assembly->face->volume_id) {
+                const indexed_triangle_set &its  = volume.mesh->its;
+                const Face                  face = face_of(its, size_t(m_assembly->face->facet));
+                auto                        flat = std::make_shared<indexed_triangle_set>();
+                for (const size_t facet : face.facets) {
+                    const int first = int(flat->vertices.size());
+                    for (int i = 0; i < 3; ++i) flat->vertices.push_back(its.vertices[size_t(its.indices[facet][i])]);
+                    flat->indices.emplace_back(first, first + 1, first + 2);
+                }
+                const Vec3d out = (volume.world.linear().inverse().transpose() * face.normal).normalized();
+                marks.push_back({flat, Geometry::translation_transform(0.1 * out) * volume.world, ColorRGBA(0.98f, 0.55f, 0.10f, 1.f)});
+            }
+    view.set_marks(std::move(marks));
+}
+
 void Engine::register_assembly()
 {
-    // {apart: 1 to 4, hidden: [instances], selected: [instances]} -> {pieces: [{object, instance, name, plate, min, max}], known: whether anything says where
+    // {apart: 1 to 4, hidden: [instances], selected: [instances], face: keep the one touched} -> {pieces: [{object, instance, name, plate, min, max}], known: whether anything says where
     // they go}. {} goes back to the plate.
     m_methods["assembly.show"] = [this](const json &a) {
         const bool was = m_assembly.has_value();
         if (!a.contains("apart")) {
             m_assembly.reset();
             view.show_bed(true);
+            if (was) view.set_marks({});
             if (was) sync_view();
             return json(true);
         }
@@ -93,9 +159,11 @@ void Engine::register_assembly()
         wanted.apart = std::clamp(a["apart"].get<double>(), 1., 10.);
         for (const json &id : a.value("hidden", json::array())) wanted.hidden.insert(id.get<size_t>());
         if (!was) set_overlay(nullptr);
+        if (was && a.value("face", false)) wanted.face = m_assembly->face; // still waits for the other one
         m_assembly = std::move(wanted);
         view.show_bed(false);
         sync_view();
+        mark_face();
         std::set<size_t> selected;
         for (const json &id : a.value("selected", json::array())) selected.insert(id.get<size_t>());
         view.set_selection(std::move(selected));
@@ -114,6 +182,37 @@ void Engine::register_assembly()
                 }
         return json{{"pieces", pieces}, {"known", known}};
     };
+    // {x, y}: of a face that will go against another one -> its instance, or null when there is none
+    m_methods["assembly.face"] = [this](const json &a) {
+        Pick found;
+        if (!m_assembly || !view.pick(a.at("x"), a.at("y"), found) || found.facet < 0) return json(nullptr);
+        m_assembly->face = found;
+        mark_face();
+        return json(found.instance_id);
+    };
+    // {x, y}: of that other face. The piece of the first one turns and comes to it, middle against middle.
+    m_methods["assembly.join"] = edit("Join in the assembly", [this](const json &a) {
+        Pick to;
+        if (!m_assembly || !m_assembly->face || !view.pick(a.at("x"), a.at("y"), to) || to.facet < 0 || to.instance_id == m_assembly->face->instance_id)
+            throw UserError("other-face");
+        const Pick from = *m_assembly->face;
+        // Where they really are, not where they are shown apart from each other.
+        const double apart = std::exchange(m_assembly->apart, 1.);
+        Vec3d        middles[2], normals[2];
+        for (const SceneVolume &volume : assembly_volumes())
+            for (int i = 0; i < 2; ++i)
+                if (const Pick &pick = i == 0 ? from : to; volume.instance_id == pick.instance_id && volume.volume_id == pick.volume_id) {
+                    const Face face = face_of(volume.mesh->its, size_t(pick.facet));
+                    middles[i]      = volume.world * face.middle;
+                    normals[i]      = (volume.world.linear().inverse().transpose() * face.normal).normalized();
+                }
+        m_assembly->apart = apart;
+        const Transform3d turn = turn_to(normals[0], -normals[1]);
+        const Transform3d by   = Geometry::translation_transform(middles[1]) * turn * Geometry::translation_transform(-middles[0]);
+        move_assembled(json::array({from.instance_id}), [&](const Transform3d &old) { return Transform3d(by * old); });
+        m_assembly->face.reset();
+        view.set_marks({});
+    }, ONLY_PLATES);
     // {instances, delta}: in mm
     m_methods["assembly.move"] = edit("Move in the assembly", [this](const json &a) {
         const Transform3d by = Geometry::translation_transform(Vec3d(a.at("delta")[0], a.at("delta")[1], a.at("delta")[2]));

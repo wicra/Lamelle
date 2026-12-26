@@ -53,6 +53,7 @@ class FollowService : Service() {
         /** False when the phone may not show it. Only an app on the screen may begin. The app calls it now and then, or it falls asleep. */
         fun update(context: Context, title: String, text: String, percent: Int?): Boolean {
             if (!manager(context).areNotificationsEnabled()) return false
+            WorkService.clear(context) // "the print has started": this says more
             val news = "$title $text $percent"
             val fresh = news != told
             if (fresh) shown = progress(context, title, text, percent)
@@ -80,10 +81,13 @@ class FollowService : Service() {
             awake?.takeIf { it.isHeld }?.release()
         }
 
-        fun alert(context: Context, title: String, text: String) = manager(context).notify(
-            ALERT,
-            builder(context, ALERTS, title, text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build(),
-        )
+        fun alert(context: Context, title: String, text: String) {
+            WorkService.clear(context)
+            manager(context).notify(
+                ALERT,
+                builder(context, ALERTS, title, text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build(),
+            )
+        }
 
         private const val AWAKE = 10 * 60 * 1000L
 

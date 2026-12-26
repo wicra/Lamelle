@@ -10,8 +10,8 @@ diffèrent les commentaires de date et de version.
 
 | Sur le PC | Dans Lamelle | |
 |---|---|---|
-| Ouvrir STL, STEP, 3MF, OBJ, AMF, SVG, ZIP | Aussi par « Ouvrir avec » et « Partager ». Un gros STEP montre son avancée et peut s'arrêter. | ➕ |
-| Fichiers DRC (Draco) | Format rare hors d'OrcaSlicer. Les pièces d'essai fournies dans ce format sont converties. | ➖ |
+| Ouvrir STL, STEP, 3MF, OBJ, AMF, DRC, SVG, ZIP | Aussi par « Ouvrir avec » et « Partager ». Un gros STEP montre son avancée et peut s'arrêter. | ➕ |
+| *N'existe pas* | **« Image »** : un logo ou une photo devient une pièce, en couleurs, en relief ou en lithophanie. | ➕ |
 | Pièces d'essai (Benchy, tolérance…) | « Ajouter », avec ce que chacune permet de juger. | ✅ |
 | Déplacer, tourner, mettre à l'échelle, poser à plat, miroir | Au doigt, avec des poignées. La pièce s'arrête quand une face est à plat. Au millimètre près si on veut. | ➕ |
 | Copies, remplir le plateau, copies indépendantes | Pareil. | ✅ |
@@ -27,7 +27,7 @@ diffèrent les commentaires de date et de version.
 | Oreilles de bordure, réglages par hauteur, couches variables | Pareil. | ✅ |
 | Unités, remplacer un modèle, ordre des objets | Pareil. | ✅ |
 | Copier les réglages d'un objet vers un autre | « Donner ces réglages aux autres ». | ✅ |
-| Vue assemblée, assembler face contre face | Prévu plus tard : demande beaucoup de place à l'écran. | ➖ |
+| Vue assemblée, assembler face contre face | Les pièces de tous les plateaux, qu'on écarte d'un curseur. « Coller » : on touche deux faces. Une pièce coupée y retrouve sa place, même retournée sur le plateau. | ➕ |
 
 ## Régler
 
@@ -51,7 +51,7 @@ diffèrent les commentaires de date et de version.
 | Pause, changement de filament, G-code à une couche | Pareil. | ✅ |
 | Voir le G-code | Pareil. | ✅ |
 | Ouvrir un G-code existant | Sur son propre plateau, sans fermer le projet, et **il peut partir à l'imprimante**. Comprend aussi PrusaSlicer, Cura, Bambu Studio, Simplify3D et ideaMaker. L'app demande avant d'envoyer celui d'une autre imprimante. | ➕ |
-| Enregistrer le projet en 3MF, le G-code, le STL | Pareil, vers les fichiers du téléphone ou par « Partager ». | ✅ |
+| Enregistrer le projet en 3MF, le G-code, le STL, le DRC | Pareil, vers les fichiers du téléphone ou par « Partager ». | ✅ |
 | Export du tracé en OBJ, `.gcode.3mf` | Sans usage pour imprimer depuis un téléphone. | ➖ |
 | Continuer pendant la découpe | Une notification suit la découpe ; elle continue écran éteint. | ➕ |
 

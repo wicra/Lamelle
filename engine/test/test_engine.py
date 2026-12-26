@@ -1185,6 +1185,26 @@ class View(unittest.TestCase):
         engine("view.look", direction="iso")
         time.sleep(0.35)
 
+    def test_the_preview_brings_what_is_printed_close(self):
+        """Not the line that cleans the nozzle at the edge of the plate."""
+        reset()
+        item = engine("shape.add", shape="cube", size=30)["objects"][0]["instances"][0]
+        engine("view.margins")
+        def wide():
+            engine("view.frame")
+            engine.picture()
+            time.sleep(0.4)
+            engine.picture()
+            corners = [engine.project(x, y, z) for x in (item["min"][0], item["max"][0]) for y in (item["min"][1], item["max"][1]) for z in (0, 30)]
+            return max(c[0] for c in corners) - min(c[0] for c in corners)
+        before = wide()
+        engine("slice")
+        engine("preview.show", on=True)
+        try:
+            self.assertAlmostEqual(wide(), before, delta=0.05 * before)
+        finally:
+            engine("preview.show", on=False)
+
     def test_pick_and_project(self):
         item = engine("model.add", path=str(CUBE))["scene"]["objects"][0]
         picture("cube")
@@ -2660,6 +2680,49 @@ class Assembly(unittest.TestCase):
         engine("view.select", instances=[second["id"]])
         engine.picture()
         self.assertNotIn(6, {engine.grip(x, y - d) for d in range(0, 700, 4)})
+
+    def test_a_face_against_another(self):
+        engine("shape.add", shape="cube", size=20)
+        engine("shape.add", shape="cylinder", size=20)
+        first, second = (o["instances"][0] for o in engine("scene")["objects"])
+        engine("rotate", instances=[second["id"]], axis=[1, 0, 0], angle=90)
+        second = engine("scene")["objects"][1]["instances"][0]
+        engine("slice")
+        self.assertTrue(engine("scene")["plates"][0]["result"]["fresh"])
+        engine("view.margins")
+        self.assertIsNone(engine("assembly.face", x=1, y=1)) # not while the plate is shown
+        engine("assembly.show", apart=1.5)
+        engine("view.look", direction="iso")
+        engine("view.frame")
+        engine.picture()
+        time.sleep(0.4)
+        engine.picture()
+
+        def on(instance, normal):
+            """A pixel where one sees the face of a piece that looks this way."""
+            for y in range(100, 1100, 12):
+                for x in range(20, 880, 12):
+                    hit = engine.pick(x, y)
+                    if hit and hit["instance"] == instance and all(abs(a - b) < 1e-3 for a, b in zip(hit["normal"], normal)):
+                        return {"x": x, "y": y}
+            self.fail(f"{instance} {normal}")
+
+        self.assertIsNone(engine("assembly.face", x=1, y=1))
+        end, top = on(second["id"], (0, -1, 0)), on(first["id"], (0, 0, 1))
+        self.assertEqual(engine("assembly.face", **end), second["id"])
+        picture("assembly-face")
+        # Not against itself.
+        with self.assertRaises(EngineError):
+            engine("assembly.join", **end)
+        engine("assembly.join", **top)
+        boxes, _ = self.together()
+        cube = first["min"] + first["max"]
+        self.close(boxes[0], cube)
+        # The cylinder stands in the middle of the top of the cube.
+        self.close(boxes[1], cube[:2] + [cube[5]] + cube[3:5] + [cube[5] + 20], 0.1)
+        self.assertTrue(engine("scene")["plates"][0]["result"]["fresh"]) # nothing to slice again
+        engine("undo")
+        self.close(self.together()[0][1], second["min"] + second["max"])
 
     def test_seen_without_the_plate(self):
         instance, _ = self.cube()

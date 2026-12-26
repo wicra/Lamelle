@@ -48,14 +48,23 @@ class AssemblyBar extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (model.canUndo) IconButton(tooltip: 'Annuler', onPressed: model.undo, icon: const Icon(Icons.undo)),
-                  if (chosen != null) IconButton(tooltip: 'Ne plus la choisir', onPressed: () => model.choose(null), icon: const Icon(Icons.close)),
+                  if (model.canUndo && !model.joining) IconButton(tooltip: 'Annuler', onPressed: model.undo, icon: const Icon(Icons.undo)),
+                  if (model.joining)
+                    TextButton(onPressed: model.join, child: const Text('Arrêter'))
+                  else if (chosen != null)
+                    IconButton(tooltip: 'Ne plus la choisir', onPressed: () => model.choose(null), icon: const Icon(Icons.close)),
                 ],
               ),
             ),
             if (!model.known && pieces.length > 1)
               const PanelText('Rien ne dit comment ces pièces vont ensemble : elles sont là comme sur les plateaux. Touchez-en une pour la mettre à sa place.'),
-            if (chosen == null)
+            if (model.joining)
+              PanelText(
+                model.faced
+                    ? 'Touchez maintenant la face qui la recevra, sur une autre pièce.'
+                    : 'Touchez la face à coller. Écartez les pièces si elle est cachée.',
+              ),
+            if (chosen == null || model.joining)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                 child: Row(
@@ -82,6 +91,9 @@ class AssemblyBar extends StatelessWidget {
                       Expanded(
                         child: ToolButton(icon: icon, label: name, selected: model.grip == grip, onTap: () => unawaited(model.take(grip))),
                       ),
+                    Expanded(
+                      child: ToolButton(icon: Icons.join_full, label: 'Coller', onTap: () => unawaited(model.join())),
+                    ),
                     Expanded(
                       child: ToolButton(icon: Icons.visibility_off_outlined, label: 'Cacher', onTap: () => unawaited(model.hide(chosen.instance))),
                     ),

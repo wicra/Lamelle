@@ -974,7 +974,14 @@ void View::gesture(int kind, double a, double b, double c)
 BoundingBoxf3 View::content_box(bool selection_only)
 {
     BoundingBoxf3 box;
-    if (m_preview && m_preview_loaded && !selection_only) return m_preview_box;
+    if (m_preview && m_preview_loaded && !selection_only) {
+        // What is printed, not the line that cleans the nozzle far from it.
+        for (const Volume &volume : m_volumes)
+            if (volume.source.printable && volume.source.type == ModelVolumeType::MODEL_PART) box.merge(volume.box);
+        if (!box.defined) return m_preview_box; // a G-code from elsewhere
+        if (m_tower_visible) box.merge(BoundingBoxf3(Vec3d::Zero(), Vec3d::Ones()).transformed(m_tower_matrix));
+        return box;
+    }
     for (const Volume &volume : m_volumes)
         if (!selection_only || m_selection.count(volume.source.instance_id) != 0) box.merge(volume.box);
     return box;

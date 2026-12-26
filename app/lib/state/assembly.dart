@@ -46,6 +46,9 @@ class AssemblyModel extends ChangeNotifier {
 
   Piece? get chosen => pieces.where((p) => p.instance == _chosen).firstOrNull;
 
+  /// Whether a finger now shows a face, to put it against that of another piece. [faced]: the first one is known.
+  bool joining = false, faced = false;
+
   /// The handles around the chosen one, which are of no use while it is away from its place.
   Grip get grip => _open && chosen != null && apart == 1 ? _grip : Grip.none;
 
@@ -62,6 +65,7 @@ class AssemblyModel extends ChangeNotifier {
       hidden = {};
       _chosen = null;
       _grip = Grip.none;
+      joining = faced = false;
       await _look();
     } else {
       await _studio.engine.call('assembly.show');
@@ -75,6 +79,7 @@ class AssemblyModel extends ChangeNotifier {
       'apart': apart,
       'hidden': hidden.toList(),
       'selected': [?_chosen],
+      'face': joining && faced,
     }) as Json;
     if (!_open) return;
     pieces = Piece.all(reply['pieces'] as List);
@@ -119,6 +124,43 @@ class AssemblyModel extends ChangeNotifier {
     return look();
   }
 
+  /// Two faces to touch: that of the piece that moves, then the one it goes against.
+  Future<void> join() {
+    joining = !joining;
+    faced = false;
+    _grip = Grip.none;
+    _tell();
+    return look();
+  }
+
+  /// A finger on the view, in its pixels. [instance]: the piece that is there. Returns true when it was for something.
+  Future<bool> touch(double x, double y, int? instance) async {
+    if (!joining) {
+      await choose(instance);
+      return instance != null;
+    }
+    if (instance == null) return false;
+    final at = {'x': x, 'y': y};
+    if (!faced || instance == _chosen) {
+      final found = await _studio.run(() => _studio.engine.call('assembly.face', at));
+      if (found is! int) return false;
+      _chosen = found;
+      faced = true;
+      _tell();
+      await look();
+      return true;
+    }
+    final done = await _studio.edit('assembly.join', at);
+    if (done) {
+      // They come back together: one sees where it went.
+      joining = faced = false;
+      apart = 1;
+    }
+    await look();
+    if (done) await _studio.engine.call('view.frame');
+    return done;
+  }
+
   Future<void> hide(int instance) {
     hidden = {...hidden, instance};
     if (_chosen == instance) _chosen = null;
@@ -132,6 +174,7 @@ class AssemblyModel extends ChangeNotifier {
 
   /// To move or to turn the chosen one: they all come back together first.
   Future<void> take(Grip grip) async {
+    joining = faced = false;
     _grip = _grip == grip ? Grip.none : grip;
     if (apart != 1) {
       apart = 1;
@@ -155,7 +198,7 @@ class AssemblyModel extends ChangeNotifier {
   }
 
   /// Only what was done here, not to undo something one does not see.
-  bool get canUndo => const {'Move in the assembly', 'Rotate in the assembly'}.contains(_studio.scene.undo);
+  bool get canUndo => const {'Move in the assembly', 'Rotate in the assembly', 'Join in the assembly'}.contains(_studio.scene.undo);
 
   Future<void> undo() async {
     await _studio.undo();

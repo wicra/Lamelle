@@ -10,7 +10,8 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 | 0.10.0 | 25 décembre 2026 | Nouvel accueil, « Comparer », plusieurs plateaux, coupe avec tenons, STEP, profils du PC, mises à jour depuis l'app. |
 | 0.11.0 | 25 décembre 2026 | Ne fige plus sur les grosses pièces. Pièces tournées au doigt. L'imprimante au complet. Nom et logo « Lamelle ». |
 | 0.12.0 | 25 décembre 2026 | Aperçu net pendant qu'on le tourne, toutes les calibrations, pièces d'essai, matières mélangées, pièces plus longues que le plateau. Des milliers d'actions au hasard, et les défauts qu'elles ont montrés corrigés. |
-| 0.13.0 | 26 décembre 2026 | Le téléphone sonne quand une impression finit ou s'arrête, app fermée comprise. Ce qu'il reste sur les bobines, et si ça suffira. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
+| 0.13.0 | 26 décembre 2026 | Le téléphone sonne quand une impression finit ou s'arrête, app fermée comprise. Ce qu'il reste sur les bobines, et si ça suffira. |
+| 0.14.0 | 26 décembre 2026 | Photos et logos en pièces à imprimer, vue assemblée, fichiers DRC, Home Assistant avec une clé, logo animé. Dépôt public. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
 
 ## Ce qui reste
 
@@ -19,7 +20,10 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 | Essais au hasard du moteur et de l'app | en place, à relancer avant chaque version : [`RECETTE.md`](RECETTE.md) |
 | Performances | mesurées face au PC : [`PERFORMANCES.md`](PERFORMANCES.md). Reste à mesurer sur un vrai téléphone. |
 | Version iPhone | à étudier : moteur et vue 3D à compiler sur les Mac de GitHub |
-| Fichiers DRC, vue assemblée, logo depuis une photo | idées, sans date |
+| Moins de déchets entre deux couleurs, avec les grammes économisés | prévu |
+| « Mon impression a raté » : choisir le défaut, l'app propose quoi régler | prévu |
+| Arrêter une seule pièce pendant l'impression (Klipper) | prévu |
+| G-code comparé au PC sur une centaine de vraies pièces | prévu |
 
 ## Décisions
 

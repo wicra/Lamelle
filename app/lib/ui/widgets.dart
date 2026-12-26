@@ -135,9 +135,8 @@ class ToolButton extends StatelessWidget {
                 children: [
                   Icon(icon, size: 23, color: color),
                   const SizedBox(height: 3),
-                  Text(
+                  FitText(
                     label,
-                    maxLines: 1,
                     style: TextStyle(fontSize: 12, color: color, fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
                   ),
                 ],
@@ -512,7 +511,12 @@ class SlideField extends StatelessWidget {
           ),
         ),
       ),
-      NumberField(width: 92, unit: unit, value: fieldNumber(value), onChanged: (v) => (onDone ?? onChanged)(double.parse(v).clamp(least, most))),
+      NumberField(
+        width: 92,
+        unit: narrowUnit(context, unit),
+        value: fieldNumber(value),
+        onChanged: (v) => (onDone ?? onChanged)(double.parse(v).clamp(least, most)),
+      ),
     ],
   );
 }

@@ -258,7 +258,7 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
     } else if (twice) {
       unawaited(studio.engine.call('view.frame', {'selection': (_editable || _assembled && studio.assembly.chosen != null) && hit != null}));
     } else if (_assembled) {
-      unawaited(studio.assembly.choose(hit?.instance));
+      unawaited(_piece(at, hit?.instance));
     } else if (!_editable) {
       return;
     } else if (studio.tool == Tool.flat && hit != null) {
@@ -291,6 +291,10 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
 
   Future<void> _ear(Offset at) async {
     if (await studio.ears.touch(at.dx * _scale, at.dy * _scale)) await HapticFeedback.selectionClick();
+  }
+
+  Future<void> _piece(Offset at, int? instance) async {
+    if (await studio.assembly.touch(at.dx * _scale, at.dy * _scale, instance)) await HapticFeedback.selectionClick();
   }
 
   Future<void> _measured(Offset at) async {

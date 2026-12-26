@@ -1,5 +1,27 @@
 # Nouveautés
 
+## 0.14.0
+
+**Une photo ou un logo devient une pièce**
+- « Image », au départ ou dans « Ajouter » : un logo garde ses couleurs, chacune dans le filament qui lui ressemble. Une photo s'imprime en relief, dans les teintes de vos filaments, ou en lithophanie à mettre devant une lampe.
+- L'aperçu montre la vraie pièce pendant que vous réglez. Vous pouvez aussi partager une image vers l'app depuis la galerie, ou poser un logo sur une pièce avec « Texte ».
+
+**Vue assemblée**
+- Dans le menu, les pièces de tous les plateaux se remettent ensemble, comme une fois montées. Ce que vous avez coupé ou séparé retrouve sa place tout seul.
+- Écartez-les d'un curseur, cachez-en une, ou retrouvez-la sur son plateau. « Coller » met une face contre une autre. Rien ne bouge sur les plateaux.
+
+**Home Assistant avec une clé**
+- Plus besoin de donner votre mot de passe : créez une clé dans Home Assistant, collez-la dans l'app.
+
+**Le logo s'anime**
+- Le ruban se dépose à l'ouverture et pendant les chargements.
+
+**Et aussi**
+- Les fichiers DRC s'ouvrent, et se partagent : bien plus légers qu'un STL.
+- L'aperçu des couches s'ouvre au plus près de la pièce, sans la ligne qui nettoie la buse.
+- « Impression lancée » ne reste plus affichée une fois l'impression suivie ou finie.
+- Avec de grandes lettres, les nombres à côté des curseurs ne sont plus coupés.
+
 ## 0.13.0
 
 **Vous êtes prévenu**

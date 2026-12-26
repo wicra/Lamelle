@@ -12,10 +12,12 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 |---|---|---|---|
 | 1 | Installer l'app par-dessus l'ancienne | Projets, réglages et imprimantes gardés | 🤖 📱 👤 |
 | 2 | Choisir son imprimante au premier lancement | Son plateau et ses profils | 🤖 📱 |
-| 3 | Ouvrir un fichier : STL, STEP, 3MF, OBJ, AMF, SVG, ZIP, G-code | La pièce au milieu du plateau, à la bonne taille | 🤖 📱 |
+| 3 | Ouvrir un fichier : STL, STEP, 3MF, OBJ, AMF, DRC, SVG, ZIP, G-code | La pièce au milieu du plateau, à la bonne taille | 🤖 📱 |
 | 4 | « Ouvrir avec Lamelle » depuis une autre app | Le fichier s'ajoute au projet ouvert | 🤖 👤 |
 | 5 | Tourner, déplacer, agrandir au doigt | La pièce suit le doigt, s'arrête à plat, « Annuler » revient en arrière | 🤖 👤 |
 | 6 | « Comparer » | Des propositions classées, avec leur temps et leurs supports. Jamais pire que l'actuelle | 🤖 |
+| 6 bis | « Image » : un logo, une photo | La pièce ressemble à l'aperçu, chaque couleur dans son filament | 🤖 👤 |
+| 6 ter | « Vue assemblée » après une coupe | Les morceaux se rejoignent exactement ; « Coller » met deux faces l'une contre l'autre | 🤖 |
 | 7 | Choisir profil, filaments, réglages | Les mêmes noms et valeurs que sur le PC | 🤖 |
 | 8 | Découper | Une avancée visible, qu'on peut arrêter. Le même G-code que le PC | 🤖 📱 |
 | 9 | Regarder les couches | Couche par couche, par type de ligne, vitesse, débit… | 🤖 📱 |
