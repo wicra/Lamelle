@@ -12,7 +12,7 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 | 0.12.0 | 25 décembre 2026 | Aperçu net pendant qu'on le tourne, toutes les calibrations, pièces d'essai, matières mélangées, pièces plus longues que le plateau. Des milliers d'actions au hasard, et les défauts qu'elles ont montrés corrigés. |
 | 0.13.0 | 26 décembre 2026 | Le téléphone sonne quand une impression finit ou s'arrête, app fermée comprise. Ce qu'il reste sur les bobines, et si ça suffira. |
 | 0.14.0 | 26 décembre 2026 | Photos et logos en pièces à imprimer, vue assemblée, fichiers DRC, Home Assistant avec une clé, logo animé. Dépôt public. |
-| 0.15.0 | en préparation | Moins de déchets entre deux couleurs, aide « Impression ratée », annuler une seule pièce (Klipper), envois qui survivent aux coupures. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
+| 0.15.0 | 26 décembre 2026 | Moins de déchets entre deux couleurs, aide « Impression ratée », annuler une seule pièce (Klipper), envois qui survivent aux coupures. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
 
 ## Ce qui reste
 
