@@ -573,7 +573,26 @@ json Engine::postures(const json &args)
     return list;
 }
 
-// {turns?: [{object, up}], preset?, values?: {key: value}, objects?: [ids], bridges?: true}
+// Each object whole before the next one. The nozzle needs room around those already printed: they are moved if they are too close.
+void Engine::print_one_by_one()
+{
+    shown().config.set_key_value("print_sequence", new ConfigOptionEnum<PrintSequence>(PrintSequence::ByObject));
+    const DynamicPrintConfig config = full_config();
+    const double             reach = config.opt_float("extruder_clearance_radius"), low = config.opt_float("extruder_clearance_height_to_rod");
+    std::vector<BoundingBoxf3> boxes;
+    bool                       close = false;
+    for (const ModelInstance *instance : instances_of(json::object())) {
+        if (!instance->is_printable()) continue;
+        const BoundingBoxf3 box = instance->get_object()->instance_bounding_box(*instance);
+        BoundingBoxf3       around(box.min - Vec3d(reach, reach, 0.), box.max + Vec3d(reach, reach, 0.));
+        close |= box.size().z() > low || std::any_of(boxes.begin(), boxes.end(), [&](const BoundingBoxf3 &other) { return around.intersects(other); });
+        boxes.push_back(box);
+    }
+    if (boxes.size() < 2) throw UserError(tr("Invalid value"));
+    if (close && !arrange(false, 0.).empty()) throw UserError("no-room");
+}
+
+// {turns?: [{object, up}], preset?, values?: {key: value}, objects?: [ids], bridges?: true, purge?: multiplier, oneByOne?: true}
 // With objects, the values are for these ones only. Without, they go in the settings of the plate.
 // bridges: no supports under the ceilings that hold from one wall to the other. It is painted, for the user to see and to change.
 // Returns how large they are, in mm².
@@ -612,12 +631,18 @@ double Engine::apply_plan(const json &plan)
             for (ModelObject *object : objects)
                 for (const auto &[key, value] : values.items()) set_own_option(object->config, key, value);
         } else {
-            if (values.contains("enable_support"))
-                for (ModelObject *object : m_model.objects) object->config.erase("enable_support");
+            for (const char *key : {"enable_support", "flush_into_infill"})
+                if (values.contains(key))
+                    for (ModelObject *object : m_model.objects) object->config.erase(key);
             // Yes to what the desktop would ask: these settings go together.
             set_options({{"type", "print"}, {"values", values}, {"answers", {true, true, true}}});
         }
     }
+    if (plan.contains("purge")) {
+        auto &multipliers = m_presets->project_config.option<ConfigOptionFloats>("flush_multiplier")->values;
+        for (size_t nozzle = 0; nozzle < multipliers.size(); ++nozzle) set_flush({{"nozzle", nozzle}, {"multiplier", plan["purge"]}});
+    }
+    if (plan.value("oneByOne", false)) print_one_by_one();
     double bridges = 0.;
     for (ModelObject *object : objects)
         if (free.count(object) != 0) {
@@ -638,7 +663,8 @@ double Engine::apply_plan(const json &plan)
     return bridges;
 }
 
-// Slices what a plan would give, apart from the plate, which does not change. With supports only if the object needs them.
+// Slices what a plan would give, apart from the plate, which does not change. With supports only if the object needs them,
+// or with sameSupports: true, as the plate has them.
 json Engine::try_plan(const json &plan)
 {
     if (m_slicing) throw UserError(tr("Slicing"));
@@ -650,6 +676,7 @@ json Engine::try_plan(const json &plan)
     View::Shot         shot;
     Calib_Params       test;
     std::set<size_t>   decided; // the user already painted the supports of these objects
+    const bool         as_now  = plan.value("sameSupports", false);
     bool               hanging = false;
     double             bridges = 0.;
     Vec3d              size    = Vec3d::Zero();
@@ -663,7 +690,7 @@ json Engine::try_plan(const json &plan)
                 engine.restore(before);
                 engine.m_note.clear();
             }
-        } borrowed{*this, snapshot("", ALSO_PRINT)};
+        } borrowed{*this, snapshot("", ALSO_PRINT | ALSO_FILAMENTS)};
 
         if (plan.contains("objects")) {
             const std::vector<ModelObject *> only = objects_of(plan);
@@ -672,7 +699,7 @@ json Engine::try_plan(const json &plan)
             m_model.plates_custom_gcodes.clear();
         }
         for (const ModelObject *object : m_model.objects)
-            if (has_own_supports(*object, view)) decided.insert(object->id().id);
+            if (as_now || has_own_supports(*object, view)) decided.insert(object->id().id);
         bridges = apply_plan(plan);
         update_volume_states();
         place_tower_inside();
@@ -719,7 +746,7 @@ json Engine::try_plan(const json &plan)
     set_supports(hanging);
     run.work(*m_call_lock, [&] {
         print.process();
-        if (!needed && run.asks_for_supports()) {
+        if (!needed && !as_now && run.asks_for_supports()) {
             // Only the supports are computed again.
             needed = true;
             run.forget_warnings();

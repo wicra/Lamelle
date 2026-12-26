@@ -1,5 +1,14 @@
 # Nouveautés
 
+## 0.15.0
+
+**Jeter moins de filament entre deux couleurs**
+- Après la découpe, l'app dit combien de grammes partent à la poubelle. « Jeter moins » essaie quatre façons par de vraies découpes : un objet après l'autre, purger dans le remplissage, des couches plus épaisses, purger un peu moins.
+- Deux petits cubes de deux couleurs, par exemple : 1 h 36 et 29 g jetés couche par couche, 11 min et moins d'un gramme l'un après l'autre.
+
+**Impression ratée ?**
+- Dans le menu, choisissez le dessin qui ressemble à votre pièce : décollée, fils, trous, couches décalées… L'app dit quoi essayer, dans l'ordre, et change le réglage ou ouvre le bon test d'un geste.
+
 ## 0.14.0
 
 **Une photo ou un logo devient une pièce**

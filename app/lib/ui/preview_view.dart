@@ -9,6 +9,7 @@ import 'export.dart';
 import 'gcode_bar.dart';
 import 'layer_sheet.dart';
 import 'glass.dart';
+import 'waste_sheet.dart';
 import 'widgets.dart';
 
 /// Two handles along the side: the layers that are shown.
@@ -272,7 +273,7 @@ class PreviewBar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (unsupported) SupportAdvice(studio: studio),
+          if (unsupported) SupportAdvice(studio: studio) else const WasteAdvice(),
           InkWell(
             borderRadius: BorderRadius.circular(10),
             onTap: () => openSheet<void>(context, const ResultSheet()),
@@ -555,6 +556,7 @@ class ResultSheet extends StatelessWidget {
               ].join(' · '),
             ),
           ),
+        const WasteAdvice(always: true, margin: EdgeInsets.only(top: 8)),
       ],
     );
   }

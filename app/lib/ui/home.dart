@@ -38,6 +38,7 @@ import 'printer_sheet.dart';
 import 'printers_view.dart';
 import 'profiles_view.dart';
 import 'projects_view.dart';
+import 'remedies_page.dart';
 import 'start_card.dart';
 import 'updates_view.dart';
 import 'widgets.dart';
@@ -517,6 +518,8 @@ class _Menu extends StatelessWidget {
             await openPage<void>(context, const PrintersPage());
           case 'profiles':
             await openPage<void>(context, const ProfilesPage());
+          case 'faults':
+            await openPage<void>(context, const FaultsPage());
           case 'calibration':
             await openPage<void>(context, const CalibrationPage());
           case 'theme':
@@ -542,6 +545,7 @@ class _Menu extends StatelessWidget {
         item('printers', Icons.print_outlined, 'Mes imprimantes'),
         item('profiles', Icons.bookmarks_outlined, 'Mes profils'),
         item('calibration', Icons.straighten, 'Calibrer'),
+        item('faults', Icons.healing, 'Impression ratée'),
         item('theme', Icons.contrast, 'Apparence'),
         item('about', Icons.info_outline, 'À propos'),
       ],

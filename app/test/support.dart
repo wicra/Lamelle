@@ -340,6 +340,7 @@ class Phone {
     await tester.pumpWidget(const SizedBox());
     await wait(100);
     await studio.engine.dispose();
+    await Studio.written; // the folder goes next
   }
 
   /// Keeps a picture of the screen, for people to look at.

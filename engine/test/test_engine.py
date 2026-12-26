@@ -4422,6 +4422,65 @@ class Purge(unittest.TestCase):
         engine("flush.set", nozzle=0, multiplier=0.5)
         self.assertLess(wasted(), before * 0.7)
 
+    def two_colours(self):
+        """A cube with a white block inside, two colours at each layer."""
+        engine("filaments.set", slots=[self.BLACK, self.WHITE])
+        item = engine("shape.add", shape="cube", size=40)["objects"][0]
+        engine("shape.add", shape="cube", size=12, object=item["id"], type="part", at=[128, 128, 6])
+        part = engine("scene")["objects"][0]["volumes"][-1]["id"]
+        engine("extruder", volume=part, extruder=2)
+        return item["id"]
+
+    @staticmethod
+    def thrown(result):
+        return sum(f["flushed"] + f["tower"] for f in result["filaments"])
+
+    def test_the_infill_takes_the_purge(self):
+        """What is tried is what is applied, and the plate stays as it is until then."""
+        self.two_colours()
+        before = engine("slice")
+        state = engine("flush")
+        same = engine("advice.try", sameSupports=True)
+        self.assertAlmostEqual(self.thrown(same), self.thrown(before), delta=0.05)
+        self.assertAlmostEqual(same["time"], before["time"], delta=2)
+        inside = engine("advice.try", values={"flush_into_infill": True}, sameSupports=True)
+        less = engine("advice.try", values={"flush_into_infill": True}, purge=0.7, sameSupports=True)
+        self.assertLess(self.thrown(inside), self.thrown(before) - 1)
+        self.assertLess(self.thrown(less), self.thrown(inside) * 0.8)
+        self.assertEqual(engine("flush"), state)
+        self.assertTrue(engine("scene")["plates"][0]["result"]["fresh"])
+        undo = engine("scene")["undo"]
+        engine("advice.apply", values={"flush_into_infill": True}, purge=0.7)
+        self.assertEqual(engine("flush")["nozzles"][0]["multiplier"], 0.7)
+        self.assertAlmostEqual(self.thrown(engine("slice")), self.thrown(less), delta=0.05)
+        scene = engine("undo")
+        self.assertTrue(scene["presets"])
+        self.assertEqual((engine("flush"), engine("scene")["undo"]), (state, undo))
+        self.assertAlmostEqual(self.thrown(engine("slice")), self.thrown(before), delta=0.05)
+
+    def test_one_object_after_the_other(self):
+        engine("filaments.set", slots=[self.BLACK, self.WHITE])
+        first = engine("shape.add", shape="cube", size=20)["objects"][0]["id"]
+        second = engine("shape.add", shape="cube", size=20)["objects"][-1]["id"]
+        engine("extruder", objects=[second], extruder=2)
+        before = engine("slice")
+        self.assertGreater(before["filamentChanges"], 50)
+        apart = engine("advice.try", oneByOne=True, sameSupports=True)
+        self.assertLessEqual(apart["filamentChanges"], 2)
+        self.assertLess(self.thrown(apart), self.thrown(before) / 10)
+        engine("advice.apply", oneByOne=True)
+        self.assertEqual(engine("slice")["filamentChanges"], apart["filamentChanges"])
+        engine("undo")
+        self.assertEqual(engine("slice")["filamentChanges"], before["filamentChanges"])
+        # Alone, or with no room between them, there is no other way to print.
+        engine("shape.add", shape="cube", size=200)
+        with self.assertRaises(EngineError):
+            engine("advice.try", oneByOne=True, sameSupports=True)
+        reset()
+        engine("shape.add", shape="cube", size=20)
+        with self.assertRaises(EngineError):
+            engine("advice.try", oneByOne=True, sameSupports=True)
+
     def test_refusals(self):
         engine("filaments.set", slots=[self.BLACK, self.WHITE])
         for wrong in ({"from": 0, "to": 0, "volume": 100}, {"from": 0, "to": 2, "volume": 100}, {"from": 0, "to": 1, "volume": 0},

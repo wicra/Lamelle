@@ -1180,7 +1180,7 @@ void Engine::register_model()
         }
     });
     // What the assistant proposed, see advisor.cpp.
-    m_methods["advice.apply"] = edit("Best settings", [this](const json &a) { apply_plan(a); }, ALSO_PRINT);
+    m_methods["advice.apply"] = edit("Best settings", [this](const json &a) { apply_plan(a); }, ALSO_PRINT | ALSO_FILAMENTS);
     m_methods["layers.adaptive"] = edit("Variable layer height", [this](const json &a) {
         ModelObject *object = object_by_id(a.at("object").get<size_t>());
         if (a.value("off", false)) {

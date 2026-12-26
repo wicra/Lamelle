@@ -340,6 +340,9 @@ class Studio extends ChangeNotifier {
 
   static Future<void> _writing = Future.value();
 
+  /// Once everything asked so far is on the disk.
+  static Future<void> get written => _writing;
+
   /// Never leaves half a file. One at a time, in order: two at once would take the same temporary file from each other.
   static Future<void> writeJson(File file, Object? json) {
     final text = jsonEncode(json);
@@ -1026,10 +1029,35 @@ class Studio extends ChangeNotifier {
   Future<bool> setLayerCode(double z, String? type, {int filament = 1, String text = ''}) =>
       edit('layer.code', {'z': z, 'type': type, 'filament': filament, 'text': text});
 
+  /// The slicing about which the user no longer wants to hear of waste.
+  SliceResult? quietWaste;
+  void hushWaste(SliceResult result) {
+    quietWaste = result;
+    notifyListeners();
+  }
+
   /// Changes one setting of the print, for a button that offers it.
   Future<void> setPrint(Json values) async {
     await run(() async => engine.call('config.set', {'type': 'print', 'values': values}));
     await refreshPresets();
+  }
+
+  /// Changes settings of the print or of a filament, for a button that offers them. False when they are refused.
+  Future<bool> setProfile(String type, Json values, {int slot = 0}) async {
+    final done = await run(() async {
+      final reply = await engine.call('config.set', {
+        'type': type,
+        if (type == 'filament') 'slot': slot,
+        'values': values,
+        'answers': const [true, true, true],
+      }) as Json;
+      for (final message in reply['messages'] as List? ?? const []) {
+        notify(message as String);
+      }
+      return true;
+    });
+    await refreshPresets();
+    return done == true;
   }
 
   // ---- Slicing and preview

@@ -409,6 +409,7 @@ private:
     // ---- the best way to print an object (advisor.cpp)
     json postures(const json &args);
     double apply_plan(const json &plan);
+    void   print_one_by_one();
     json try_plan(const json &plan);
     int  m_trials = 0;
     bool m_mixed  = false; // the user accepts filaments made for different temperatures in one print

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import 'logo.dart';
+import 'waste_sheet.dart';
 import 'widgets.dart';
 
 /// How much filament the printer throws away at each change of colour, to clean its nozzle.
@@ -19,6 +20,9 @@ class _PurgePageState extends State<PurgePage> {
   late final _studio = context.readStudio;
   ({List<Purge> nozzles, List<double> densities})? _state;
 
+  /// The infill takes a part of it.
+  bool _inside = false;
+
   /// While the slider is held.
   double? _multiplier;
 
@@ -31,7 +35,12 @@ class _PurgePageState extends State<PurgePage> {
   Future<void> _load() async {
     await null; // called while the screen is being built
     final state = await _studio.run(_studio.purge);
-    if (mounted) setState(() => _state = state);
+    final print = await _studio.run(() async => ConfigValues(await _studio.engine.call('config', {'type': 'print'}) as Json));
+    if (!mounted) return;
+    setState(() {
+      _state = state;
+      _inside = print?.text('flush_into_infill') == '1';
+    });
   }
 
   Future<void> _set(Json change) async {
@@ -79,6 +88,16 @@ class _PurgePageState extends State<PurgePage> {
                 children: [
                   const PanelText(
                     'Avant chaque changement de filament, l’imprimante vide sa buse. Trop peu, et l’ancienne couleur se voit encore ; trop, et du filament part à la poubelle.',
+                  ),
+                  const WasteAdvice(always: true, margin: EdgeInsets.fromLTRB(16, 4, 16, 8)),
+                  SwitchListTile(
+                    title: const Text('Dans le remplissage'),
+                    subtitle: const Text('Une partie se vide à l’intérieur des pièces, au lieu d’être jetée'),
+                    value: _inside,
+                    onChanged: (on) async {
+                      setState(() => _inside = on);
+                      await _studio.setPrint({'flush_into_infill': on});
+                    },
                   ),
                   for (final (i, purge) in state.nozzles.indexed) ...[
                     SectionTitle(state.nozzles.length > 1 ? 'Buse ${i + 1}' : 'Quantité'),
