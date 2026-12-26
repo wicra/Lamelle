@@ -279,6 +279,7 @@ class _SpoolDialogState extends State<_SpoolDialog> {
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
+            runSpacing: 4,
             children: [
               for (final grams in const [1000, 750, 500, 250])
                 ActionChip(label: Text(grams == 1000 ? '1 kg, neuve' : '$grams g'), onPressed: () => setState(() => _text.text = '$grams')),

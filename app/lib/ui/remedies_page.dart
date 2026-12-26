@@ -142,6 +142,7 @@ class _RemediesPageState extends State<RemediesPage> {
                 padding: const EdgeInsets.only(top: 10),
                 child: Wrap(
                   spacing: 8,
+                  runSpacing: 4,
                   children: [
                     for (final (i, f) in filaments.indexed)
                       ChoiceChip(
