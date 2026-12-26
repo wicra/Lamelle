@@ -30,7 +30,8 @@ class PrinterWatch extends ChangeNotifier {
 
   void release() {
     _holds--;
-    if (_holds == 0) follow();
+    // Not at once: a screen that is closing says it, when nothing may be drawn again.
+    if (_holds == 0) scheduleMicrotask(follow);
   }
 
   /// Looks for the printer to follow: the one of this plate, and the last one used if there are several.

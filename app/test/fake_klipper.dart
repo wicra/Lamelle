@@ -4,6 +4,9 @@ import 'dart:io';
 /// A printer with Klipper and Moonraker, one spool and no changer.
 class FakeKlipper {
   late final HttpServer _server;
+
+  /// Whether it hears without answering.
+  bool silent = false;
   String state = 'standby';
   double progress = 0;
   int layer = 0, layers = 100;
@@ -42,6 +45,7 @@ class FakeKlipper {
       if (request.uri.queryParameters['script'] case final script? when script.startsWith('EXCLUDE_OBJECT NAME=')) {
         cancelled.add(script.split('=').last);
       }
+      if (silent) return;
       request.response.write(
         jsonEncode({
           'result': {

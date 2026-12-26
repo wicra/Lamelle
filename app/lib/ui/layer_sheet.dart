@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../engine/engine.dart';
-import '../engine/models.dart';
 import '../state/preview_model.dart';
 import 'widgets.dart';
 
@@ -19,20 +17,6 @@ class LayerSheet extends StatefulWidget {
 
 class _LayerSheetState extends State<LayerSheet> {
   PreviewModel get model => widget.model;
-
-  /// Objects printed one after the other have no common layers.
-  bool _oneByOne = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_read());
-  }
-
-  Future<void> _read() async {
-    final config = ConfigValues(await context.readStudio.engine.call('config', {'type': 'print'}) as Json);
-    if (mounted) setState(() => _oneByOne = config.text('print_sequence') == 'by object');
-  }
 
   Future<void> _put(String? type, {double? z, int filament = 1, String text = ''}) async {
     final studio = context.readStudio;
@@ -60,7 +44,9 @@ class _LayerSheetState extends State<LayerSheet> {
       final single = studio.scene.usedFilaments.length < 2;
       // From the start of the print to the start of this layer.
       final before = (studio.result?.prepareTime ?? Duration.zero) + Duration(seconds: info.layerTimes.take(layer).fold(0.0, (sum, t) => sum + t).round());
-      final possible = layer > 0 && !_oneByOne;
+      // Objects printed one after the other have no common layers.
+      final oneByOne = studio.presets.oneByOne;
+      final possible = layer > 0 && !oneByOne;
       return ListView(
         shrinkWrap: true,
         padding: const EdgeInsets.only(bottom: 16),
@@ -97,7 +83,7 @@ class _LayerSheetState extends State<LayerSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
               child: Text(
-                _oneByOne
+                oneByOne
                     ? 'Rien ne peut être ajouté ici quand les objets sont imprimés l’un après l’autre.'
                     : 'L’impression commence à cette couche. Choisissez-en une plus haute.',
               ),

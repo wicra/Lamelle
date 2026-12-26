@@ -4,14 +4,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/engine/models.dart';
+import 'package:slicer_mobile/state/preview_model.dart';
 import 'package:slicer_mobile/state/printers.dart';
 import 'package:slicer_mobile/state/remedies.dart';
 import 'package:slicer_mobile/ui/advisor_sheet.dart';
+import 'package:slicer_mobile/ui/layer_sheet.dart';
 import 'package:slicer_mobile/ui/parts_bar.dart';
+import 'package:slicer_mobile/ui/preview_view.dart';
 import 'package:slicer_mobile/ui/printers_view.dart';
+import 'package:slicer_mobile/ui/purge_page.dart';
 
 import '../fake_centauri.dart';
 import '../fake_home_assistant.dart';
+import '../fake_klipper.dart';
 import '../support.dart';
 
 /// What the menus of the parts, of the projects and of the printers offer, one after the other.
@@ -190,6 +195,149 @@ void main() {
     await phone.tap('Oublier');
     await phone.tap(find.widgetWithText(TextButton, 'Oublier'));
     expect(studio.savedPrinters.single.name, 'Atelier');
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('two printers, several plates, and what waits before a layer', (tester) async {
+    final first = FakeKlipper(), second = FakeKlipper();
+    await first.open();
+    await second.open();
+    addTearDown(first.close);
+    addTearDown(second.close);
+    final phone = await Phone.ready(
+      tester,
+      folder,
+      prefs: {
+        'session': {'printer': 'Elegoo Neptune 4 Pro 0.4 nozzle'},
+      },
+    );
+    final studio = phone.studio;
+    await studio.savePrinters([
+      for (final (name, printer) in [('Atelier', first), ('Grenier', second)]) SavedPrinter(kind: PrinterKind.klipper, name: name, host: printer.host),
+    ]);
+    await phone.add('Cube');
+    await studio.select({});
+    await phone.wait();
+    await phone.tap('Découper');
+    PreviewModel model() => tester.widget<LayerSlider>(find.byType(LayerSlider)).model;
+
+    // Its own G-code before a layer that is typed.
+    final open = find.byTooltip('Pause ou changement à cette couche');
+    await phone.tap(open);
+    await phone.write(find.descendant(of: find.byType(LayerSheet), matching: find.byType(TextField)), '12');
+    expect(model().high, 11);
+    expect(find.text('Avant la couche 12'), findsOne);
+    await phone.write(find.descendant(of: find.byType(LayerSheet), matching: find.byType(TextField)), '0');
+    expect(find.textContaining('Choisissez-en une plus haute'), findsOne);
+    await phone.write(find.descendant(of: find.byType(LayerSheet), matching: find.byType(TextField)), '12');
+    await phone.tap('Insérer du G-code');
+    await phone.write(find.byType(TextField).last, 'M117 Bonjour', done: false);
+    await phone.tap(find.widgetWithText(TextButton, 'Insérer'));
+    expect(studio.scene.layerCodes.single.text, 'M117 Bonjour');
+    await phone.until(() => find.byType(SnackBar).evaluate().isEmpty);
+    await phone.tap(open);
+    model().setLayers(0, 30);
+    await phone.wait();
+    await phone.shoot('164-layer');
+    await phone.tap('M117 Bonjour');
+    expect(model().high, 11);
+    await phone.back();
+    await phone.tap('Redécouper');
+    expect(File(studio.result!.path).readAsLinesSync(), contains('M117 Bonjour'));
+
+    // The moves of the last layer, faster and faster, until the end.
+    model().setLayers(0, 9999);
+    await phone.wait(400);
+    await phone.tap(find.byTooltip('Rejouer la couche'));
+    for (final speed in [1, 2, 4, 8]) {
+      if (model().playing) expect(model().speed, speed);
+      if (model().playing && speed < 8) await tester.tap(find.text('× $speed'));
+      await tester.pump();
+    }
+    await phone.until(() => !model().playing);
+    expect(model().moveAt, model().move!.last);
+
+    // On the printer that is chosen, not the first one.
+    await phone.tap('Imprimer');
+    await phone.until(() => find.text('Le plateau de l’imprimante est vide').evaluate().isNotEmpty);
+    first.silent = true;
+    await phone.tap('Grenier');
+    await phone.until(() => find.text('Le plateau de l’imprimante est vide').evaluate().isNotEmpty);
+    await phone.shoot('165-two-printers');
+    await phone.show(find.text('Envoyer sans lancer'));
+    await tester.tap(find.text('Envoyer sans lancer'));
+    await phone.until(() => second.received.isNotEmpty);
+    expect(first.received, isEmpty);
+    expect(second.state, 'standby');
+    await phone.wait(400);
+
+    // Every plate, to the same one: it comes first now.
+    await phone.tap('Plateau');
+    await studio.plates.duplicate(0);
+    await phone.wait();
+    await phone.tap(find.byTooltip('Tous les plateaux'));
+    await tester.tap(find.text('Découper le reste'));
+    await phone.until(() => find.text('Tout envoyer à l’imprimante').evaluate().isNotEmpty, seconds: 60);
+    await phone.wait();
+    await phone.tap('Tout envoyer à l’imprimante');
+    first.silent = false;
+    await phone.tap('Atelier');
+    expect(find.textContaining('de l’imprimante « Atelier »'), findsOne);
+    await phone.tap('Tout envoyer');
+    await phone.until(() => first.received.length == 2);
+    expect(second.received, hasLength(1));
+    await phone.wait(400);
+
+    // One plate, printed one object after the other: nothing can wait before a layer.
+    await studio.plates.set(studio.scene.plate, 'print_sequence', 'by object');
+    await phone.idle();
+    await phone.until(() => find.text('Découper').evaluate().isNotEmpty || find.text('Redécouper').evaluate().isNotEmpty);
+    await tester.tap(find.text(find.text('Découper').evaluate().isNotEmpty ? 'Découper' : 'Redécouper'));
+    await phone.idle();
+    await phone.tap(open);
+    expect(find.textContaining('l’un après l’autre'), findsOne);
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('what went wrong with one of the filaments, and where it is put right', (tester) async {
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio;
+    await studio.setFilaments([...studio.presets.filaments, studio.presets.filaments.first.copyWith(color: const Color(0xFFFFFFFF))]);
+    await phone.wait();
+    Future<void> fault(Fault what) async {
+      await phone.tap(find.byTooltip('Menu'));
+      await phone.scrollTo('Impression ratée');
+      await phone.tap('Impression ratée');
+      await phone.scrollTo(what.title, within: find.byType(Scrollable).last);
+      await phone.tap(what.title);
+      await phone.wait(400);
+    }
+
+    Future<void> go(String what, Type page) async {
+      await phone.scrollTo(what, within: find.byType(Scrollable).last);
+      await phone.tap(find.text('Ouvrir').hitTestable().first);
+      await phone.idle();
+      expect(find.byType(page), findsOne);
+      await phone.back();
+    }
+
+    await fault(Fault.colours);
+    await go('Purger davantage', PurgePage);
+    await phone.back();
+    await phone.back();
+    await fault(Fault.ripples);
+    await go('Refaire mesurer les vibrations', PrintersPage);
+    await phone.back();
+    await phone.back();
+
+    // The change goes to the filament that is chosen.
+    await fault(Fault.strings);
+    final chips = find.byType(ChoiceChip);
+    expect(chips, findsNWidgets(2));
+    expect(tester.widgetList<ChoiceChip>(chips).map((c) => c.selected), [true, false]);
+    await phone.tap(chips.last);
+    expect(tester.widgetList<ChoiceChip>(chips).map((c) => c.selected), [false, true]);
+    await phone.shoot('166-second-filament');
     await phone.stop();
   }, skip: noEngine != false);
 }
