@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       engine: { type: boolean, default: true, description: Builds the engine too }
+      from: { type: string, default: '', description: Without building it, the run whose engine to take }
+permissions: { contents: read, actions: read }
 env:
   WORK: /Users/runner/engine-work
 jobs:
@@ -129,6 +131,7 @@ jobs:
   # The whole app on a simulated iPhone.
   phone:
     needs: [engine, resources]
+    if: ${{ !cancelled() && needs.resources.result == 'success' && (needs.engine.result == 'success' || inputs.from) }}
     runs-on: macos-15
     timeout-minutes: 50
     defaults:
@@ -138,11 +141,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: engine-resources, path: app/assets/engine }
       - uses: actions/download-artifact@v4
-        with: { name: engine-iphonesimulator, path: engine-iphonesimulator }
+        with: { name: engine-iphonesimulator, path: app/ios/engine, run-id: '${{ inputs.from || github.run_id }}', github-token: '${{ github.token }}' }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: 3.50.4, cache: true }
       - run: |
           flutter pub get
           python3 -m pip install --quiet --break-system-packages pillow
-          mkdir -p ios/engine/iphonesimulator && tar -C ios/engine/iphonesimulator -xf engine-iphonesimulator/slicer_engine.tar
+          mkdir ios/engine/iphonesimulator && tar -xf ios/engine/slicer_engine.tar -C ios/engine/iphonesimulator
+          ls -la ios/engine/iphonesimulator/slicer_engine.framework
       - run: integration_test/iphone.sh
