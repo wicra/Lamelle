@@ -11,6 +11,7 @@ import math
 import os
 import pathlib
 import re
+import resource
 import shutil
 import struct
 import subprocess
@@ -4174,6 +4175,28 @@ class Parts(unittest.TestCase):
                 scene = engine(method, **arguments)
                 self.assertTrue(scene["objects"][0]["volumes"][0]["supportPainted"])
                 engine("undo")
+
+    def test_the_painting_of_a_giant_takes_little_memory(self):
+        """Read in the wrong unit, a rabbit is three metres long: its painting took six gigabytes, more than a phone has."""
+        reset()
+        item = engine("model.add", ready="bunny", name="Bunny")["scene"]["objects"][0]
+        engine("view.look", direction="top")
+        time.sleep(0.35)
+        engine.picture()
+        (low, high), = [(i["min"], i["max"]) for i in item["instances"]]
+        engine("paint.begin", kind="fuzzy")
+        engine("paint.tool", tool="sphere", radius=12, state=1)
+        for part in (0.3, 0.5, 0.7):
+            x, y = engine.project(*[a + (b - a) * k for a, b, k in zip(low, high, (part, 0.5, 1))])
+            engine.paint(0, x, y), engine.paint(2, x, y)
+        engine("paint.end", keep=True)
+        engine("units", objects=[item["id"]], unit="inch")
+        most = lambda: resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+        before, start = most(), time.time()
+        volume = engine("simplify", objects=[item["id"]], keep=0.49)["objects"][0]["volumes"][0]
+        self.assertTrue(volume["fuzzyPainted"])
+        self.assertLess(most() - before, 500)
+        self.assertLess(time.time() - start, 20)
 
     def test_units(self):
         """A file says numbers, not what they are."""

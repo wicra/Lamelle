@@ -27,6 +27,7 @@
   - un réglage laissé à l'imprimante affichait « nil » ; il affiche « Auto » ;
   - des interrupteurs et des boutons sans nom pour les lecteurs d'écran en ont un.
 - Vue 3D : de très près, des carrés clairs pouvaient apparaître sur le plateau.
+- Une pièce peinte puis passée en pouces ou en mètres pouvait remplir la mémoire du téléphone.
 
 **Plus solide**
 - Une coupure du réseau pendant un envoi ne l'arrête plus : il reprend tout seul, et l'ordre d'imprimer n'est jamais donné deux fois. Vérifié en coupant le réseau à des moments tirés au hasard, pour les trois façons de se connecter.
