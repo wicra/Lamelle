@@ -502,7 +502,7 @@ class _PrintSheetState extends State<PrintSheet> {
               children: [
                 SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                 SizedBox(width: 12),
-                Text('Lecture de l’imprimante…'),
+                Flexible(child: Text('Lecture de l’imprimante…')),
               ],
             ),
           ),

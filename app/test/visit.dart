@@ -71,7 +71,7 @@ class Visit {
     final state = _scrolled();
     if (state == null) return [...found.values];
     final at = state.position.pixels;
-    for (final by in const [30.0, -30.0]) {
+    for (final by in const [30.0, -30.0, 60.0, -60.0]) {
       final to = (at + by).clamp(0.0, state.position.maxScrollExtent);
       if (to == at) continue;
       state.position.jumpTo(to);
