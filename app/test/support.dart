@@ -222,11 +222,12 @@ class Phone {
     await wait(500);
     await check(tester.testTextInput.isVisible, 'The keyboard went away from $field');
     await check(field.evaluate().isNotEmpty, 'The field went away: $field');
-    final box = tester.getRect(field);
+    // What is typed: a line of help under it may be hidden.
+    final box = tester.getRect(find.descendant(of: field, matching: find.byType(EditableText), matchRoot: true).first);
     await check(box.top >= 0 && box.bottom <= free + 1, 'The keyboard hides the field: $box, free down to $free');
     tester.testTextInput.enterText(text);
     await wait(150);
-    await check(find.descendant(of: field, matching: find.text(text)).evaluate().isNotEmpty, 'Nothing is written in $field');
+    await check(find.descendant(of: field, matching: find.text(text.replaceAll('\n', ''))).evaluate().isNotEmpty, 'Nothing is written in $field');
     if (!done) return;
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await wait();

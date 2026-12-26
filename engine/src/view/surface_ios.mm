@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include <dlfcn.h>
+#include <TargetConditionals.h>
 
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
@@ -27,6 +28,9 @@ struct Surface::System
     int                        width = 0, height = 0;
     // Drawn with several samples for each dot, then joined in the picture that is shown.
     GLuint drawn = 0, color = 0, depth = 0, joined = 0;
+#if TARGET_OS_SIMULATOR
+    GLuint read = 0;
+#endif
 
     ~System()
     {
@@ -42,6 +46,9 @@ struct Surface::System
             glDeleteFramebuffers(1, &joined);
             glDeleteRenderbuffers(1, &color);
             glDeleteRenderbuffers(1, &depth);
+#if TARGET_OS_SIMULATOR
+            glDeleteRenderbuffers(1, &read);
+#endif
         }
         drawn = color = depth = joined = 0;
         if (pictures != nullptr) CVPixelBufferPoolRelease(pictures);
@@ -98,6 +105,13 @@ bool Surface::attach(const std::shared_ptr<void> &window, int width, int height)
         m->release();
         return false;
     }
+#if TARGET_OS_SIMULATOR
+    glGenRenderbuffers(1, &m->read);
+    glBindRenderbuffer(GL_RENDERBUFFER, m->read);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, m->width, m->height);
+    glBindFramebuffer(GL_FRAMEBUFFER, m->joined);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m->read);
+#endif
     m->window = window;
     return true;
 }
@@ -110,6 +124,35 @@ std::pair<int, int> Surface::bind()
     return {m->width, m->height};
 }
 
+#if TARGET_OS_SIMULATOR
+// On a Mac, OpenGL ES is drawn without the graphics chip, and what it puts in a shared picture does not come out: it is copied.
+bool Surface::show()
+{
+    CVPixelBufferRef picture = nullptr;
+    if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, m->pictures, &picture) != kCVReturnSuccess) {
+        BOOST_LOG_TRIVIAL(warning) << "View: no picture to draw into";
+        detach();
+        return false;
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m->drawn);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m->joined);
+    glBlitFramebuffer(0, 0, m->width, m->height, 0, 0, m->width, m->height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m->joined);
+    CVPixelBufferLockBaseAddress(picture, 0);
+    auto *const  dots = static_cast<uint8_t *>(CVPixelBufferGetBaseAddress(picture));
+    const size_t row  = CVPixelBufferGetBytesPerRow(picture);
+    glPixelStorei(GL_PACK_ROW_LENGTH, GLint(row / 4));
+    glReadPixels(0, 0, m->width, m->height, GL_RGBA, GL_UNSIGNED_BYTE, dots);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    for (size_t y = 0; y < size_t(m->height); ++y)
+        for (size_t x = 0; x < size_t(m->width); ++x) std::swap(dots[y * row + x * 4], dots[y * row + x * 4 + 2]);
+    CVPixelBufferUnlockBaseAddress(picture, 0);
+    const auto *const window = static_cast<const sc_window *>(m->window.get());
+    window->show(window->owner, picture);
+    CVPixelBufferRelease(picture);
+    return true;
+}
+#else
 bool Surface::show()
 {
     CVPixelBufferRef   picture = nullptr;
@@ -137,4 +180,5 @@ bool Surface::show()
     CVPixelBufferRelease(picture);
     return true;
 }
+#endif
 } // namespace sc

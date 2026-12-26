@@ -53,6 +53,9 @@ void main() {
 
     await studio.select({});
     await tester.pump(const Duration(seconds: 1));
+    final drawn = await studio.engine.call('view.speed') as Map;
+    debugPrint('Drawn by ${drawn['gpu']}');
+    expect(drawn['pictures'], isPositive);
     final watch = Stopwatch()..start();
     await tap('Découper');
     debugPrint('Sliced in ${watch.elapsedMilliseconds} ms');

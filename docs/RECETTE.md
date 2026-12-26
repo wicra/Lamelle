@@ -46,6 +46,7 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 |---|---|
 | Du petit écran (320 × 480) à la tablette, debout et couché | 🤖 |
 | Lettres agrandies de 60 % | 🤖 |
+| Chaque champ de chaque page : le clavier vient, reste, et ne cache pas ce qu'on tape | 🤖 📱 |
 | Lecteur d'écran : chaque bouton a un nom, assez de place pour le doigt, assez de contraste | 🤖 |
 | Thèmes clair, sombre et « Verre noir » | 🤖 |
 | Vibrations, fluidité, chaleur, batterie | 👤 |
@@ -60,6 +61,9 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 
 Avant une version, deux programmes agissent au hasard pendant des heures : `engine/test/monkey.py` appelle toutes les fonctions du moteur, vérifie
 qu'un refus ne change rien et que chaque action s'annule ; `app/test/app/monkey_test.dart` touche l'écran n'importe où.
+
+Un tour complet (`app/test/app/tour_test.dart`) ouvre chaque page sur quatre écrans : petit téléphone, grandes lettres, téléphone couché, tablette.
+Il touche chaque champ avec le clavier ouvert et signale ce qui est coupé, trop petit, sans nom ou caché.
 
 Les tests ne parlent jamais à une vraie imprimante.
 

@@ -88,7 +88,7 @@ class PrintFollow extends ChangeNotifier {
   Timer? _timer;
   DateTime _heard = DateTime.now(), _since = DateTime.now();
   ({String text, int? percent})? _shown;
-  bool _asking = false;
+  bool _asking = false, _disposed = false;
 
   static const _patience = Duration(minutes: 20), _silence = Duration(hours: 1);
 
@@ -114,7 +114,7 @@ class PrintFollow extends ChangeNotifier {
 
   /// Follows the print that starts now, or that is on its way. False when the phone may not show it.
   Future<bool> begin(SavedPrinter chosen, [PrinterStatus? now]) async {
-    if (!await prepare(chosen, now)) return false;
+    if (!await prepare(chosen, now) || _disposed) return false;
     _timer = Timer.periodic(pace, (_) => _ask());
     if (now != null) hear(chosen, now);
     await _studio.setPref(_kept, printer?.key);
@@ -140,6 +140,7 @@ class PrintFollow extends ChangeNotifier {
 
   /// What a screen just learnt.
   void hear(SavedPrinter from, PrinterStatus news) {
+    if (_disposed) return;
     if (printer == null && _studio.prefs[_kept] == from.key) {
       // The phone had stopped the app; the print may still be on its way.
       unawaited(news.active ? begin(from, news) : _studio.setPref(_kept, null));
@@ -185,7 +186,7 @@ class PrintFollow extends ChangeNotifier {
     } catch (e) {
       if (e is! PrinterException) debugPrint('Print not followed: $e');
       _hangUp();
-      if (!follows(asked)) return;
+      if (!follows(asked) || _disposed) return;
       if (silence > _silence) {
         _call((title: 'L’imprimante ne répond plus', text: 'Son impression n’est plus suivie.'));
         await end();
@@ -213,6 +214,7 @@ class PrintFollow extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _leave();
     super.dispose();
   }

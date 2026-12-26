@@ -57,6 +57,8 @@ void View::run()
     } catch (const std::exception &e) {
         error = e.what();
         BOOST_LOG_TRIVIAL(error) << "View: " << error;
+        std::lock_guard<std::mutex> state(m_state_mutex);
+        m_speed.gpu = error; // where the ones who look for the reason will see it
     }
     come_first();
     using Clock = std::chrono::steady_clock;
