@@ -91,8 +91,9 @@ If the repository is private, the app needs a GitHub token that may read its con
 
 Android only updates an app with a file signed by the same key, whose fingerprint is in `android/app/certificate.sha256`: the workflow
 stops if it would use another one. The key is a keystore (alias `androiddebugkey`, password `android`) that the workflow takes, in
-base64, from the secret `SIGNING_KEY`. `.github/workflows/keep.yml` checks it. If it is ever lost, everyone has to uninstall the app
-before the next version: its owner keeps a copy out of GitHub.
+base64, from the secret `SIGNING_KEY`. `.github/workflows/keep.yml` checks it every three days. If it is ever lost, everyone has to
+uninstall the app before the next version: its owner keeps a copy out of GitHub. It happened once, before 0.15.0: that key was only in
+the cache of the workflows, which drops the oldest past 10 GB.
 
 The applicationId is in `android/app/build.gradle.kts`.
 

@@ -2,6 +2,9 @@
 
 ## 0.15.0
 
+**À réinstaller, une seule fois**
+- La clé qui signait l'app a été perdue. Android refuse donc de mettre à jour la 0.14.0 et les versions d'avant : partagez vos projets et vos profils, désinstallez l'app, puis installez celle-ci. Reconnectez ensuite votre imprimante. Les prochaines mises à jour se feront toutes seules.
+
 **Jeter moins de filament entre deux couleurs**
 - Après la découpe, l'app dit combien de grammes partent à la poubelle. « Jeter moins » essaie quatre façons par de vraies découpes : un objet après l'autre, purger dans le remplissage, des couches plus épaisses, purger un peu moins.
 - Deux petits cubes de deux couleurs, par exemple : 1 h 36 et 29 g jetés couche par couche, 11 min et moins d'un gramme l'un après l'autre.

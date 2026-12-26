@@ -1,49 +1,27 @@
-# The key that signs the app (see app/README.md, "Signature"). GitHub forgets a cache that nothing read for a week: this reads it.
-# Started by hand, it also hands the key over, to be put in the secret SIGNING_KEY.
+# Checks that the secret SIGNING_KEY still holds the key that signs the app (see app/README.md, "Signature").
 name: Clé de signature
 on:
   schedule: [{ cron: '17 4 */3 * *' }]
   workflow_dispatch:
-    inputs:
-      give: { description: 'Remettre la clé, pour la copier dans le secret SIGNING_KEY', type: boolean, default: true }
 permissions: { contents: read }
 jobs:
   key:
+    if: github.repository_id == '1510678191'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with: { sparse-checkout: app/android/app/certificate.sha256, sparse-checkout-cone-mode: false }
-      - uses: actions/cache/restore@v4
-        with: { path: app/android/app/shared.keystore, key: apk-debug-key-v1 }
       # Without it, nobody could update their app any more: GitHub then warns the owner of the project by e-mail.
       - env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
         run: |
-          from="le cache" file=app/android/app/shared.keystore
-          if [ -n "$SIGNING_KEY" ]; then
-            from="le secret SIGNING_KEY" file=secret.keystore
-            base64 -di <<< "$SIGNING_KEY" > $file || true
-          fi
-          [ -f $file ] || {
-            echo "::error title=Clé de signature::Elle n'est ni dans le cache, ni dans le secret SIGNING_KEY. Voir app/README.md, « Signature »."
+          [ -n "$SIGNING_KEY" ] || {
+            echo "::error title=Clé de signature::Le secret SIGNING_KEY manque. Voir app/README.md, « Signature »."
             exit 1
           }
+          base64 -di <<< "$SIGNING_KEY" > key.keystore || true
           # The one of the published versions, and no other.
-          keytool -list -keystore $file -storepass android 2>&1 | grep -qF "$(cat app/android/app/certificate.sha256)" || {
-            echo "::error title=Clé de signature::Celle qui est dans $from n'est pas la bonne : copiez de nouveau tout le contenu de SIGNING_KEY.txt."
+          keytool -list -keystore key.keystore -storepass android 2>&1 | grep -qF "$(cat app/android/app/certificate.sha256)" || {
+            echo "::error title=Clé de signature::Ce n'est pas la bonne : copiez de nouveau tout le contenu de SIGNING_KEY.txt."
             exit 1
           }
-          echo "::notice title=Clé de signature::La bonne clé est dans $from."
-      # Anyone could take it from a public repository.
-      - if: inputs.give && github.event.repository.private
-        run: |
-          [ -f app/android/app/shared.keystore ] || { echo "::error::Le cache est vide : la clé est déjà dans le secret SIGNING_KEY."; exit 1; }
-          base64 -w 0 app/android/app/shared.keystore > SIGNING_KEY.txt
-          cat >> "$GITHUB_STEP_SUMMARY" <<'END'
-          1. Téléchargez **cle-de-signature** ci-dessous, et ouvrez `SIGNING_KEY.txt`.
-          2. Copiez tout son contenu : une seule longue ligne.
-          3. Dans *Settings › Secrets and variables › Actions*, **New repository secret** : nom `SIGNING_KEY`, valeur ce que vous avez copié.
-          4. Gardez aussi ce fichier en lieu sûr. Sans cette clé, l'app installée ne pourrait plus être mise à jour.
-          END
-      - if: inputs.give && github.event.repository.private
-        uses: actions/upload-artifact@v4
-        with: { name: cle-de-signature, path: SIGNING_KEY.txt, retention-days: 1 }
+          echo "::notice title=Clé de signature::La bonne clé est en place."
