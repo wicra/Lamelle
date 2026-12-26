@@ -9,6 +9,9 @@
 - Toutes sont dans le menu, à « Découvrir ».
 - La première fois, un doigt montre sur le plateau comment déplacer une pièce et tourner autour. Il s'efface dès que vous touchez l'écran et ne revient pas. Aucune question, rien à passer.
 
+**Imprimer**
+- « Mesurer le plateau avant » se retient : éteignez-le une fois, il reste éteint.
+
 **Tablette**
 - Les pages se tiennent au milieu de l'écran au lieu de s'étirer d'un bord à l'autre.
 

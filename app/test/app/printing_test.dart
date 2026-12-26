@@ -345,8 +345,13 @@ void main() {
     await phone.tap(find.byType(CheckboxListTile));
     await phone.shoot('73-ready');
     await phone.show(find.text('Envoyer et imprimer'));
+    // Asked once, and not again.
+    await phone.scrollTo('Mesurer le plateau avant', by: 60);
+    await phone.tap('Mesurer le plateau avant');
     await tester.tap(find.text('Envoyer et imprimer'));
     await phone.until(() => home.calls.any((c) => c['service'] == 'start_print'));
+    expect(home.calls.lastWhere((c) => c['service'] == 'start_print')['service_data']['bed_leveling'], false);
+    expect(phone.studio.prefs['level'], false);
     expect('${home.calls.last['service_data']}', contains('tool_map: [{t: 0, tray: 1}]'));
     home.change({
       'sensor.current_status': 'printing',

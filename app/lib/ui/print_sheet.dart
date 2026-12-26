@@ -19,7 +19,7 @@ import 'widgets.dart';
 
 /// What the user decides before a print starts.
 class StartPlan {
-  StartPlan(this.filaments, {required this.what, this.film = false, this.smooth = false, this.alert}) {
+  StartPlan(this.filaments, {required this.what, this.level = true, this.film = false, this.smooth = false, this.alert}) {
     read(const Changer());
   }
 
@@ -40,7 +40,7 @@ class StartPlan {
 
   /// Place of the whole print, when its filaments are not known.
   int? tray;
-  bool level = true, film, smooth, empty = false;
+  bool level, film, smooth, empty = false;
 
   /// Whether the phone calls the user when the print ends or waits. Null where it cannot, see [StartedPrints.wantsAlert].
   bool? alert;
@@ -78,6 +78,7 @@ class StartPlan {
 extension StartedPrints on Studio {
   /// A print just began.
   Future<void> started(SavedPrinter printer, StartPlan plan, PrintCourse? course) async {
+    await setPref('level', plan.level);
     await setPref('film', plan.film);
     if (plan.alert case final alert?) await setPref('alert', alert);
     if (course != null) await spools.begin(printer, course, plan.places);
@@ -148,6 +149,7 @@ class StartForm extends StatelessWidget {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Mesurer le plateau avant'),
+          subtitle: plan.level ? null : const Text('À refaire si la première couche accroche mal, ou après avoir changé de plateau.'),
           value: plan.level,
           onChanged: onChanged == null ? null : (value) => _set(() => plan.level = value),
         ),
@@ -306,6 +308,7 @@ class _PrintSheetState extends State<PrintSheet> {
   late final _plan = StartPlan(
     [for (final f in _studio.result!.filaments) (slot: f.slot, type: _filament(f.slot).type, color: _filament(f.slot).color)],
     what: _origin == null ? 'plateau est découpé' : 'fichier est fait',
+    level: _studio.prefs['level'] != false,
     film: _studio.prefs['film'] == true,
     smooth: _smooth,
     alert: _studio.wantsAlert,

@@ -266,6 +266,7 @@ class _FileSheetState extends State<_FileSheet> {
   late final _plan = StartPlan(
     [for (final f in widget.file.filaments) (slot: f.slot, type: f.type, color: parseColor(f.color))],
     what: 'fichier est fait',
+    level: _studio.prefs['level'] != false,
     film: _studio.prefs['film'] == true,
     alert: _studio.wantsAlert,
   )..read(widget.session.changer);

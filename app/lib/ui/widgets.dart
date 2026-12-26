@@ -330,7 +330,11 @@ class FilamentMenu extends StatelessWidget {
       itemBuilder: (_) => [if (like != null) item(0, 'Comme l’objet'), for (final (i, f) in slots.indexed) item(i + 1, f.label.replaceFirst('Elegoo ', ''))],
       child: Padding(
         padding: const EdgeInsets.all(8),
-        child: FilamentDot(color: color(current), label: current == 0 ? '' : '$current', size: 32),
+        child: Semantics(
+          label: '$tooltip : ${current == 0 ? 'comme l’objet' : '$current, ${slots.elementAtOrNull(current - 1)?.label ?? ''}'}',
+          excludeSemantics: true,
+          child: FilamentDot(color: color(current), label: current == 0 ? '' : '$current', size: 32),
+        ),
       ),
     );
   }
