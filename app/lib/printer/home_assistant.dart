@@ -202,7 +202,7 @@ class HomeAssistant {
       final token = reply['access_token'];
       if (token is! String) {
         final status = reply['status'] as int;
-        if (status >= 500) throw const PrinterException(_unreachable);
+        if (status >= 500) throw const NetworkCut(_unreachable);
         throw const AccessRefused();
       }
       final seconds = reply['expires_in'];
@@ -211,7 +211,7 @@ class HomeAssistant {
     } on PrinterException {
       rethrow;
     } on Exception {
-      throw const PrinterException(_unreachable);
+      throw const NetworkCut(_unreachable);
     } finally {
       http.close(force: true);
     }
@@ -243,7 +243,7 @@ class HomeAssistant {
   Future<WebSocket> _connection() async {
     if (_socket != null) return _socket!;
     await (_opening ??= _open().whenComplete(() => _opening = null));
-    return _socket ?? (throw const PrinterException(_unreachable));
+    return _socket ?? (throw const NetworkCut(_unreachable));
   }
 
   Future<void> _open() async {
@@ -252,7 +252,7 @@ class HomeAssistant {
     try {
       socket = await WebSocket.connect('${url.replace(scheme: url.scheme == 'https' ? 'wss' : 'ws')}/api/websocket').timeout(timeout);
     } on Exception {
-      throw const PrinterException(_unreachable);
+      throw const NetworkCut(_unreachable);
     }
     final ready = Completer<void>();
     // A proxy in front of Home Assistant closes a silent connection.
@@ -267,7 +267,7 @@ class HomeAssistant {
       },
       onError: (Object _) {},
       onDone: () {
-        if (!ready.isCompleted) ready.completeError(const PrinterException(_unreachable));
+        if (!ready.isCompleted) ready.completeError(const NetworkCut(_unreachable));
         if (identical(_socket, socket)) _lost();
       },
     );
@@ -275,7 +275,7 @@ class HomeAssistant {
       await ready.future.timeout(timeout);
     } on TimeoutException {
       unawaited(socket.close());
-      throw const PrinterException(_unreachable);
+      throw const NetworkCut(_unreachable);
     }
     _socket = socket;
   }
@@ -308,7 +308,7 @@ class HomeAssistant {
     final waiting = [..._waiting.values];
     _waiting.clear();
     for (final w in waiting) {
-      w.completeError(const PrinterException('La connexion à Home Assistant a été coupée.'));
+      w.completeError(const NetworkCut('La connexion à Home Assistant a été coupée.'));
     }
   }
 
@@ -324,6 +324,12 @@ class HomeAssistant {
       return await reply.future.timeout(wait ?? timeout);
     } on TimeoutException {
       _waiting.remove(id);
+      if (wait == null && _waiting.isEmpty) {
+        // It answers these at once: the phone changed networks, and nobody is left at the other end.
+        if (identical(_socket, socket)) _lost();
+        unawaited(socket.close());
+        throw const NetworkCut(_unreachable);
+      }
       throw const PrinterException('Home Assistant n’a pas répondu à temps. Vérifiez sur l’imprimante où elle en est.');
     }
   }
@@ -347,7 +353,7 @@ class HomeAssistant {
   static const maxFile = 100 * 1024 * 1024;
 
   /// Leaves a file in Home Assistant for the next action, and returns its number.
-  Future<String> sendFile(File file, String name, void Function(double part) progress) async {
+  Future<String> sendFile(File file, String name, void Function(double? part) progress) async {
     final size = await file.length();
     if (size == 0) throw const PrinterException('Le fichier est vide.');
     const boundary = '----slicerupload7MA4YWxkTrZu0gW';
@@ -379,12 +385,14 @@ class HomeAssistant {
       if (response.statusCode == HttpStatus.requestEntityTooLarge) throw tooBig;
       if (response.statusCode == HttpStatus.unauthorized) throw const AccessRefused();
       final id = response.statusCode == 200 ? (jsonDecode(body) as Map)['file_id'] : null;
+      // From a tunnel or a proxy in front of it.
+      if (const [502, 503, 504].contains(response.statusCode)) throw const NetworkCut(_unreachable);
       if (id is! String) throw PrinterException('Home Assistant a refusé le fichier (HTTP ${response.statusCode}).');
       return id;
     } on TimeoutException {
-      throw const PrinterException('Home Assistant ne répond plus pendant l’envoi.');
+      throw const NetworkCut('Home Assistant ne répond plus pendant l’envoi.');
     } on IOException {
-      throw const PrinterException('L’envoi vers Home Assistant a été interrompu.');
+      throw const NetworkCut('L’envoi vers Home Assistant a été interrompu.');
     } on FormatException {
       throw const PrinterException('Home Assistant a refusé le fichier.');
     } finally {
@@ -532,6 +540,9 @@ class HomeAssistantPrinter implements PrinterLink, HeatControl, FanControl, File
   };
   static final _tray = RegExp(r'_(a[1-4]_(?:color|name|attributes))$');
 
+  @override
+  Duration get timeout => server.timeout;
+
   /// Entity of each value, then its state.
   final _entities = <String, String>{};
   final _states = <String, ({String state, _Json attributes})>{};
@@ -565,7 +576,7 @@ class HomeAssistantPrinter implements PrinterLink, HeatControl, FanControl, File
         if (!first.isCompleted) first.complete();
       },
     );
-    await first.future.timeout(server.timeout, onTimeout: () => throw const PrinterException('Home Assistant n’a pas répondu à temps.'));
+    await first.future.timeout(server.timeout, onTimeout: () => throw const NetworkCut('Home Assistant n’a pas répondu à temps.'));
   }
 
   /// First everything ("a"), then only what changes ("c") or goes away ("r").
@@ -690,13 +701,23 @@ class HomeAssistantPrinter implements PrinterLink, HeatControl, FanControl, File
   }
 
   @override
-  Future<void> upload(File file, String name, void Function(double? part) progress) async {
-    final id = await server.sendFile(file, name, progress);
-    progress(null);
-    // Home Assistant now sends it to the printer, and answers once it is there.
-    await _printerAction('upload_gcode', {'file': id}, const Duration(minutes: 15));
-    // Until its next reading, a few seconds later, it may still say that the printer receives a file.
-    final end = DateTime.now().add(const Duration(seconds: 20));
+  Future<void> upload(File file, String name, void Function(double? part) progress) => insist(
+    () async {
+      // The one that a cut left Home Assistant alone with.
+      await _received(const Duration(minutes: 10));
+      final id = await server.sendFile(file, name, progress);
+      progress(null);
+      // Home Assistant now sends it to the printer, and answers once it is there.
+      await _printerAction('upload_gcode', {'file': id}, const Duration(minutes: 15));
+      // Until its next reading, a few seconds later, it may still say that the printer receives a file.
+      await _received(const Duration(seconds: 20));
+    },
+    timeout: timeout,
+    progress: progress,
+  );
+
+  Future<void> _received(Duration most) async {
+    final end = DateTime.now().add(most);
     while (DateTime.now().isBefore(end)) {
       await _follow();
       if (_value('current_status') != 'file_transferring') break;

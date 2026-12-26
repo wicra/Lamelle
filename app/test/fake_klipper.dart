@@ -20,7 +20,12 @@ class FakeKlipper {
     _server.listen((request) async {
       final path = request.uri.path;
       if (request.method == 'POST') calls.add(path);
-      final size = await request.fold<int>(0, (all, piece) => all + piece.length);
+      final int size;
+      try {
+        size = await request.fold<int>(0, (all, piece) => all + piece.length);
+      } on HttpException {
+        return; // cut in the middle
+      }
       if (path.endsWith('/upload')) received.add(size);
       if (path == '/printer/print/start') {
         file = request.uri.queryParameters['filename'];

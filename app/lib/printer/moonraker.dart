@@ -14,6 +14,7 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
 
   final String host;
   final int port;
+  @override
   final Duration timeout;
   late final _http = HttpClient()..connectionTimeout = timeout;
 
@@ -23,8 +24,8 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
     try {
       final request = await _http.openUrl(method, _uri(path, query)).timeout(timeout);
       return await _read(await request.close().timeout(timeout));
-    } on SocketException {
-      throw PrinterException('Impossible de joindre l’imprimante à l’adresse $host.');
+    } on IOException {
+      throw NetworkCut('Impossible de joindre l’imprimante à l’adresse $host.');
     } on TimeoutException {
       throw const _Silence();
     }
@@ -104,8 +105,12 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
 
   @override
   Future<void> upload(File file, String name, void Function(double? part) progress) async {
+    if (await file.length() == 0) throw const PrinterException('Le fichier est vide.');
+    await insist(() => _send(file, name, progress), timeout: timeout, progress: progress);
+  }
+
+  Future<void> _send(File file, String name, void Function(double? part) progress) async {
     final size = await file.length();
-    if (size == 0) throw const PrinterException('Le fichier est vide.');
     const boundary = '----slicerupload7MA4YWxkTrZu0gW';
     final head = utf8.encode(
       '--$boundary\r\nContent-Disposition: form-data; name="root"\r\n\r\ngcodes\r\n'
@@ -127,10 +132,10 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
       );
       request.add(tail);
       await _read(await request.close().timeout(timeout * 8));
-    } on SocketException {
-      throw PrinterException('L’envoi vers $host a été interrompu.');
+    } on IOException {
+      throw NetworkCut('L’envoi vers $host a été interrompu.');
     } on TimeoutException {
-      throw const PrinterException('L’imprimante ne répond plus pendant l’envoi.');
+      throw const NetworkCut('L’imprimante ne répond plus pendant l’envoi.');
     }
   }
 
@@ -253,6 +258,6 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
 }
 
 /// No answer in time.
-class _Silence extends PrinterException {
+class _Silence extends NetworkCut {
   const _Silence() : super('L’imprimante n’a pas répondu à temps.');
 }

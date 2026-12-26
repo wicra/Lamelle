@@ -176,6 +176,9 @@ class PrinterException implements Exception {
 
 /// Port for a printer. A brand, or a way to reach it, is added by implementing it.
 abstract interface class PrinterLink {
+  /// How long it may take to answer.
+  Duration get timeout;
+
   Future<PrinterStatus> status();
 
   Future<Changer> changer();
@@ -203,6 +206,25 @@ abstract interface class PrinterLink {
   Future<void> close();
 }
 
+/// The network failed: nobody refused anything.
+class NetworkCut extends PrinterException {
+  const NetworkCut(super.message);
+}
+
+/// Does again what the network cut: a phone that changes antennas is back within seconds. Only for what does no harm twice: a
+/// question, or a file from its beginning, never an order to print.
+Future<T> insist<T>(Future<T> Function() ask, {required Duration timeout, void Function(double? part)? progress}) async {
+  for (final wait in [timeout ~/ 4, timeout ~/ 2, timeout * 2]) {
+    try {
+      return await ask();
+    } on NetworkCut {
+      progress?.call(0);
+      await Future<void>.delayed(wait);
+    }
+  }
+  return ask();
+}
+
 /// Sends a file and starts it, only on a printer that waits for work: nothing tells what a transfer does to a running print.
 Future<void> sendToPrinter(
   PrinterLink link,
@@ -213,16 +235,31 @@ Future<void> sendToPrinter(
   PrintOptions? start,
   required void Function(double? part) progress,
 }) async {
-  Future<void> checkIdle() async {
-    final status = await link.status();
+  void checkIdle(PrinterStatus status) {
     if (status.state != PrinterState.idle) throw const PrinterException('L’imprimante est occupée. Rien n’a été lancé.');
   }
 
-  await checkIdle();
+  checkIdle(await link.status());
   await link.upload(file, name, progress);
   if (start == null) return;
-  await checkIdle();
-  await link.start(name, start);
+  // The file is there: a cut now would waste all of it.
+  checkIdle(await insist(link.status, timeout: link.timeout));
+  try {
+    await link.start(name, start);
+  } on NetworkCut {
+    // Only the answer may be lost. Asking again could print twice: what it does tells.
+    for (var i = 0; i < 4; i++) {
+      await Future<void>.delayed(link.timeout ~/ 4);
+      try {
+        if ((await link.status()).state != PrinterState.idle) return;
+      } on NetworkCut {
+        // Not back yet.
+      }
+    }
+    throw const PrinterException(
+      'Le réseau a coupé au moment du lancement. Le fichier est dans l’imprimante : si elle ne commence pas, lancez-le depuis « Fichiers ».',
+    );
+  }
 }
 
 /// Printers choke on accents and spaces in file names.

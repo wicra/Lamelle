@@ -18,6 +18,8 @@ class MqttConnection {
     required Duration timeout,
   }) async {
     final socket = await Socket.connect(host, port, timeout: timeout);
+    // Errors while writing are also reported by the reading side.
+    socket.done.ignore();
     final connection = MqttConnection._(socket);
     socket.setOption(SocketOption.tcpNoDelay, true);
     socket.listen(connection._received, onError: (_) => connection._ended(), onDone: connection._ended, cancelOnError: true);

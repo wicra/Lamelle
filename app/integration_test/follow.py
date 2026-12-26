@@ -8,7 +8,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from phone import APP, adb, process, screen, start, tap, touch, wait
+from phone import APP, adb, allow, process, screen, start, tap, touch, wait
 
 FOLDER = f"/data/data/{APP}/files"
 print_state = {"state": "standby", "progress": 0}
@@ -64,6 +64,15 @@ def told(text, seconds=150):
     raise SystemExit(f"The phone never said « {text} ». Files received: {sent}. The printer was asked {len(asked)} times, last: {last}.")
 
 
+def coming():
+    """Whether the file is on its way, once the user has answered what Android asks first."""
+    for _ in range(20):
+        if arriving.wait(1):
+            return True
+        allow(screen())
+    return False
+
+
 def main():
     server = ThreadingHTTPServer(("0.0.0.0", 0), Klipper)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -84,7 +93,7 @@ def main():
         touch(wait("Le plateau de l’imprimante est vide"))
         time.sleep(2)
         touch(wait("Envoyer et imprimer"))
-        if arriving.wait(15):
+        if coming():
             break
     else:
         raise SystemExit("Nothing was sent.")

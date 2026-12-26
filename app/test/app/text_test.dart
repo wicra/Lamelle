@@ -178,14 +178,14 @@ void main() {
     await open(phone);
     final wrong = File('${folder.path}/photo.jpg')..writeAsStringSync('no');
     phone.device.picked = [(path: wrong.path, name: 'photo.jpg')];
-    await phone.tap(find.byTooltip('Un logo SVG'));
+    await phone.tap(find.byTooltip('Un logo ou une image'));
     expect(find.textContaining('choisissez un dessin SVG'), findsOneWidget);
     final logo = File('${folder.path}/étoile.svg')
       ..writeAsStringSync(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 5 61 39 97 39 68 60 79 95 50 73 21 95 32 60 3 39 39 39Z"/></svg>',
       );
     phone.device.picked = [(path: logo.path, name: 'étoile.svg')];
-    await phone.tap(find.byTooltip('Un logo SVG'));
+    await phone.tap(find.byTooltip('Un logo ou une image'));
     expect(parts(phone), ['part Cube', 'part étoile']);
     expect(find.text('étoile.svg'), findsOneWidget);
     expect(text.draft.size, 10); // half of the cube

@@ -274,6 +274,7 @@ class FakeCentauri {
   );
 
   void _upload(Socket socket, int connection) {
+    socket.done.ignore();
     var buffer = Uint8List(0);
     socket.listen((data) {
       buffer = Uint8List.fromList([...buffer, ...data]);

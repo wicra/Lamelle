@@ -38,6 +38,7 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
   final String host, accessCode;
   String? serial;
   final int mqttPort, httpPort, searchPort, cameraPort;
+  @override
   final Duration timeout;
 
   static const _status = 1002, _start = 1020, _pause = 1021, _stop = 1022, _resume = 1023, _emergency = 1007;
@@ -115,7 +116,7 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
     } on MqttRefused catch (e) {
       throw PrinterException(e.code == 4 || e.code == 5 ? 'Code d’accès refusé par l’imprimante.' : 'L’imprimante refuse la connexion (${e.code}).');
     } catch (_) {
-      throw PrinterException('Impossible de joindre l’imprimante à l’adresse $host.');
+      throw NetworkCut('Impossible de joindre l’imprimante à l’adresse $host.');
     }
     try {
       final request = '${_client}_req';
@@ -126,9 +127,12 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
         throw const PrinterException('L’imprimante n’accepte plus de connexion. Fermez une autre application reliée à elle, puis réessayez.');
       }
       _mqtt = mqtt;
-    } catch (_) {
+    } on PrinterException {
       await mqtt.close();
       rethrow;
+    } catch (_) {
+      await mqtt.close();
+      throw const _Silence();
     }
   }
 
@@ -145,7 +149,7 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
         }
       },
       onDone: () {
-        if (!reply.isCompleted) reply.completeError(const PrinterException('L’imprimante a coupé la connexion.'));
+        if (!reply.isCompleted) reply.completeError(const NetworkCut('L’imprimante a coupé la connexion.'));
       },
     );
     mqtt.publish(topic, jsonEncode(question));
@@ -239,7 +243,16 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
 
   @override
   Future<PrinterStatus> status() async {
-    final result = await _request(_status);
+    final _Json result;
+    try {
+      result = await _request(_status);
+    } on _Silence {
+      // It answers this one at once: the phone changed networks, and nobody is left at the other end.
+      final gone = _mqtt;
+      _mqtt = null;
+      unawaited(gone?.close());
+      rethrow;
+    }
     if (result['machine_status'] is! Map) throw const PrinterException('État de l’imprimante illisible.');
     return read(result);
   }
@@ -547,14 +560,18 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
   /// piece, and a repeated piece damages the file.
   @override
   Future<void> upload(File file, String name, void Function(double? part) progress) async {
-    final size = await file.length();
-    if (size == 0) throw const PrinterException('Le fichier est vide.');
+    if (await file.length() == 0) throw const PrinterException('Le fichier est vide.');
     final digest = (await md5.bind(file.openRead()).first).toString();
+    await insist(() => _send(file, name, digest, progress), timeout: timeout, progress: progress);
+  }
+
+  Future<void> _send(File file, String name, String digest, void Function(double? part) progress) async {
+    final size = await file.length();
     final Socket socket;
     try {
       socket = await Socket.connect(host, httpPort, timeout: timeout);
     } on SocketException {
-      throw PrinterException('Impossible d’envoyer le fichier à l’adresse $host.');
+      throw NetworkCut('Impossible d’envoyer le fichier à l’adresse $host.');
     }
     final replies = HttpReplies(socket);
     final source = await file.open();
@@ -578,7 +595,7 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
         socket.add(piece);
         final (int code, String body) = await replies.next.timeout(
           timeout * 4,
-          onTimeout: () => throw const PrinterException('L’imprimante ne répond plus pendant l’envoi.'),
+          onTimeout: () => throw const NetworkCut('L’imprimante ne répond plus pendant l’envoi.'),
         );
         if (code == 429) throw const PrinterException('L’imprimante est occupée. Réessayez dans un moment.');
         dynamic error;
@@ -589,7 +606,7 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
         progress((at + piece.length) / size);
       }
     } on SocketException {
-      throw const PrinterException('L’envoi a été interrompu.');
+      throw const NetworkCut('L’envoi a été interrompu.');
     } finally {
       await source.close();
       socket.destroy();
@@ -605,7 +622,7 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
 }
 
 /// No answer in time.
-class _Silence extends PrinterException {
+class _Silence extends NetworkCut {
   const _Silence() : super('L’imprimante n’a pas répondu à temps. Vérifiez sur son écran où elle en est.');
 }
 

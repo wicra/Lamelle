@@ -5133,7 +5133,9 @@ class SameAsDesktop(unittest.TestCase):
         shutil.rmtree(output, ignore_errors=True)
         os.makedirs(output)
         env = dict(os.environ, LD_LIBRARY_PATH=f"{home}/bin:{home}/lib:{home}/usr/lib")
-        done = subprocess.run(["xvfb-run", "-a", f"{home}/bin/elegoo-slicer", "--slice", "0", "--outputdir", output, project],
+        # Its tree supports depend on the number of threads: as many as the engine, which leaves one core to the interface.
+        cores = f"0-{max(os.cpu_count() - 1, 1) - 1}"
+        done = subprocess.run(["taskset", "-c", cores, "xvfb-run", "-a", f"{home}/bin/elegoo-slicer", "--slice", "0", "--outputdir", output, project],
                               env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
 

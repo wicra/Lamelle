@@ -40,7 +40,7 @@ class HttpReplies {
     _closed = true;
     final waiting = _waiting;
     _waiting = null;
-    waiting?.completeError(const PrinterException('L’envoi a été interrompu.'));
+    waiting?.completeError(const NetworkCut('L’envoi a été interrompu.'));
   }
 
   void _parse() {
