@@ -6,7 +6,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include <EGL/egl.h>
 #include <glad/gles2.h>
 
 #include "libvgcode/include/GCodeInputData.hpp"
@@ -15,6 +14,7 @@
 #include "camera.hpp"
 #include "look.hpp"
 #include "speed.hpp"
+#include "surface.hpp"
 #include "libslic3r/Color.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/TriangleMesh.hpp"
@@ -60,10 +60,10 @@ public:
     Renderer();
     ~Renderer();
 
-    // Without a window system, a picture in memory of this size stands for the window: only its speed can be seen.
-    bool attach(void *native_window, int width, int height);
-    void detach();
-    bool has_window() const { return m_window != EGL_NO_SURFACE; }
+    // See surface.hpp.
+    bool attach(const std::shared_ptr<void> &window, int width, int height) { return m_surface.attach(window, width, height); }
+    void detach() { m_surface.detach(); }
+    bool has_window() const { return m_surface.attached(); }
     // As much as the GPU can draw while the view moves, one picture at a time: the rest of the phone uses it too. True when it is
     // not everything.
     bool draw_window(const Frame &frame);
@@ -99,7 +99,6 @@ private:
     // layers: draws those of the G-code, and tells whether to go on.
     using Layers = std::function<bool(const libvgcode::Mat4x4 &view, const libvgcode::Mat4x4 &projection)>;
     bool   draw(const Frame &frame, int width, int height, const Layers &layers = {});
-    bool   swap();
     double wait_for_gpu(); // milliseconds
     void   learn(size_t drawn, bool light, double milliseconds);
     void   draw_bed(const Frame &frame, const Matrix4f &matrix);
@@ -107,10 +106,7 @@ private:
     void   draw_lines(const std::vector<Vec3f> &points, const Matrix4f &matrix, const ColorRGBA &color);
     void   load_texture(const std::string &file);
 
-    EGLDisplay m_display = EGL_NO_DISPLAY;
-    EGLConfig  m_config  = nullptr;
-    EGLContext m_context = EGL_NO_CONTEXT;
-    EGLSurface m_window = EGL_NO_SURFACE, m_small = EGL_NO_SURFACE;
+    Surface m_surface; // first: the others need its context
 
     GLuint m_mesh_program = 0, m_flat_program = 0, m_texture_program = 0, m_sky_program = 0;
     GLuint m_dynamic_vao = 0, m_dynamic_vbo = 0, m_empty_vao = 0;

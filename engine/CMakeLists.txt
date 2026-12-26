@@ -153,8 +153,12 @@ if (ENGINE_STEP)
     add_library(slic3r_step STATIC "${S}/Model.cpp" "${CMAKE_BINARY_DIR}/generated/step-progress/STEP.cpp")
     target_compile_definitions(slic3r_step PRIVATE USE_TBB TBB_USE_CAPTURED_EXCEPTION=0)
     target_include_directories(slic3r_step BEFORE PRIVATE ${OpenCASCADE_INCLUDE_DIR} ${_engine_includes} "${DEPS_INCLUDE_DIR}")
-    # A static OpenCASCADE does not tell which of its libraries needs which.
-    target_link_libraries(slic3r_step PUBLIC -Wl,--start-group ${OpenCASCADE_LIBRARIES} -Wl,--end-group PRIVATE admesh libigl mcut miniz boost_libs clipper Clipper2 semver nlohmann_json Eigen3::Eigen TBB::tbb)
+    # A static OpenCASCADE does not tell which of its libraries needs which. The linker of Apple does not mind.
+    set(_occt ${OpenCASCADE_LIBRARIES})
+    if (NOT APPLE)
+        set(_occt -Wl,--start-group ${OpenCASCADE_LIBRARIES} -Wl,--end-group)
+    endif ()
+    target_link_libraries(slic3r_step PUBLIC ${_occt} PRIVATE admesh libigl mcut miniz boost_libs clipper Clipper2 semver nlohmann_json Eigen3::Eigen TBB::tbb)
     set_source_files_properties(src/desktop_only.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_WITH_STEP)
 endif ()
 
@@ -191,7 +195,9 @@ target_precompile_headers(slic3r PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${S}/pchhead
 set(SLIC3R_OPENGL_ES ON)
 patched_copy("${ELEGOO_DIR}/src/libvgcode" "${CMAKE_BINARY_DIR}/generated/libvgcode" patches/libvgcode-es.patch)
 add_subdirectory("${CMAKE_BINARY_DIR}/generated/libvgcode" "${CMAKE_BINARY_DIR}/libvgcode" EXCLUDE_FROM_ALL)
-target_compile_definitions(libvgcode PRIVATE GLAD_GLES2_USE_SYSTEM_EGL=1)
+if (NOT APPLE)
+    target_compile_definitions(libvgcode PRIVATE GLAD_GLES2_USE_SYSTEM_EGL=1)
+endif ()
 
 # Two files of the desktop interface are reused unchanged. Headers they include but that belong to wxWidgets or
 # to the desktop windows are replaced by thin ones.
@@ -204,19 +210,28 @@ foreach (h I18N.hpp GUI_App.hpp format.hpp MsgDialog.hpp Plater.hpp Field.hpp wx
 endforeach ()
 file(GENERATE OUTPUT "${_fake}/slic3r/GUI/GUI_Preview.hpp" CONTENT "#pragma once\n")
 
-if (ANDROID)
-    set(EGL_LIB EGL)
+# What opens the window of the 3D view: see src/view/surface.hpp.
+if (IOS)
+    enable_language(OBJCXX)
+    set(_surface src/view/surface_ios.mm)
+    set(_system "-framework OpenGLES" "-framework CoreVideo" "-framework Foundation")
+    set_source_files_properties(${_surface} PROPERTIES COMPILE_OPTIONS -fobjc-arc SKIP_PRECOMPILE_HEADERS ON)
 else ()
-    find_library(EGL_LIB EGL REQUIRED)
+    set(_surface src/view/surface_egl.cpp)
+    if (ANDROID)
+        set(_system EGL)
+    else ()
+        find_library(_system EGL REQUIRED)
+    endif ()
 endif ()
 
 add_library(slicer_engine SHARED
     src/advisor.cpp src/assembly.cpp src/calibration.cpp src/cut.cpp src/ears.cpp src/emboss.cpp src/engine.cpp src/filaments.cpp src/flush.cpp src/gcode_file.cpp src/i18n.cpp src/measure.cpp src/model.cpp src/paint.cpp src/parts.cpp src/picture.cpp src/plates.cpp src/presets.cpp src/profiles.cpp src/preview.cpp src/ranges.cpp src/slicing.cpp src/tower.cpp src/transform.cpp src/workers.cpp
-    src/gui/gui_shim.cpp src/view/renderer.cpp src/view/handles.cpp src/view/hold.cpp src/view/view.cpp
+    src/gui/gui_shim.cpp src/view/renderer.cpp src/view/handles.cpp src/view/hold.cpp src/view/view.cpp ${_surface}
     "${_gui}/ConfigManipulation.cpp" "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp")
 target_compile_definitions(slicer_engine PRIVATE ENABLE_OPENGL_ES)
 target_include_directories(slicer_engine BEFORE PRIVATE "${_fake}" src "${_gui}")
-target_link_libraries(slicer_engine PRIVATE slic3r libvgcode ${EGL_LIB})
+target_link_libraries(slicer_engine PRIVATE slic3r libvgcode ${_system})
 target_precompile_headers(slicer_engine PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/upstream.hpp>")
 set_source_files_properties(src/gui/gui_shim.cpp src/i18n.cpp src/workers.cpp src/android.cpp "${_gui}/ConfigManipulation.cpp"
     "${ELEGOO_DIR}/src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
@@ -225,4 +240,9 @@ if (ANDROID)
     target_link_libraries(slicer_engine PRIVATE android log)
 endif ()
 # Only the C API is visible, and what nothing uses is dropped.
-target_link_options(slicer_engine PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--no-undefined)
+if (APPLE)
+    target_link_options(slicer_engine PRIVATE -Wl,-dead_strip "-Wl,-exported_symbol,_sc_*")
+    set_target_properties(slicer_engine PROPERTIES FRAMEWORK TRUE MACOSX_FRAMEWORK_IDENTIFIER com.wicramachine.slicer.engine)
+else ()
+    target_link_options(slicer_engine PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--no-undefined)
+endif ()

@@ -13,6 +13,7 @@
 #include "libslic3r/AABBTreeIndirect.hpp"
 #include "libslic3r/Emboss.hpp"
 #include "libslic3r/Geometry.hpp"
+#include "engine.h"
 #include "renderer.hpp"
 #include "slic3r/GUI/LibVGCode/LibVGCodeWrapper.hpp"
 
@@ -183,16 +184,16 @@ bool View::attach_window(void *native_window, int width, int height)
 #ifdef __ANDROID__
     ANativeWindow_acquire(static_cast<ANativeWindow *>(native_window));
     const std::shared_ptr<void> window(native_window, [](void *kept) { ANativeWindow_release(static_cast<ANativeWindow *>(kept)); });
-#else
-    void *const window = native_window;
-#endif
-    post([window, width, height](Renderer &renderer) {
-#ifdef __ANDROID__
-        renderer.attach(window.get(), width, height);
-#else
-        renderer.attach(window, width, height);
-#endif
+#elif defined(__APPLE__)
+    const std::shared_ptr<void> window(new sc_window(*static_cast<sc_window *>(native_window)), [](void *kept) {
+        auto *const given = static_cast<sc_window *>(kept);
+        given->release(given->owner);
+        delete given;
     });
+#else
+    const std::shared_ptr<void> window(native_window, [](void *) {});
+#endif
+    post([window, width, height](Renderer &renderer) { renderer.attach(window, width, height); });
     resize(width, height);
     return true;
 }

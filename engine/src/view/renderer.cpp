@@ -1,7 +1,5 @@
 #include "renderer.hpp"
 
-#include <EGL/eglext.h>
-
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -193,42 +191,6 @@ Image load_svg_image(const std::string &file, int size)
 
 Renderer::Renderer()
 {
-#ifndef __ANDROID__
-    // No window system needed: works on servers and under tests.
-    auto platform_display = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(eglGetProcAddress("eglGetPlatformDisplayEXT"));
-    if (platform_display != nullptr) m_display = platform_display(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
-    if (m_display != EGL_NO_DISPLAY && !eglInitialize(m_display, nullptr, nullptr)) m_display = EGL_NO_DISPLAY;
-#endif
-    if (m_display == EGL_NO_DISPLAY) {
-        m_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        if (m_display == EGL_NO_DISPLAY || !eglInitialize(m_display, nullptr, nullptr)) throw std::runtime_error("No EGL display");
-    }
-    eglBindAPI(EGL_OPENGL_ES_API);
-#ifdef __ANDROID__
-    const EGLint surfaces = EGL_WINDOW_BIT | EGL_PBUFFER_BIT;
-#else
-    const EGLint surfaces = EGL_PBUFFER_BIT;
-#endif
-    for (EGLint samples : {4, 2, 0}) {
-        const EGLint wanted[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, surfaces, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
-                                 EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 24, EGL_SAMPLES, samples, EGL_NONE};
-        EGLint       count    = 0;
-        if (eglChooseConfig(m_display, wanted, &m_config, 1, &count) && count > 0) break;
-        m_config = nullptr;
-    }
-    if (m_config == nullptr) throw std::runtime_error("OpenGL ES 3 is not available");
-    // The interface goes first when both want the GPU.
-    const char          *known    = eglQueryString(m_display, EGL_EXTENSIONS);
-    const bool           priority = known != nullptr && std::strstr(known, "EGL_IMG_context_priority") != nullptr;
-    std::vector<EGLint>  wishes   = {EGL_CONTEXT_CLIENT_VERSION, 3};
-    if (priority) wishes.insert(wishes.end(), {EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_LOW_IMG});
-    wishes.push_back(EGL_NONE);
-    m_context = eglCreateContext(m_display, m_config, EGL_NO_CONTEXT, wishes.data());
-    const EGLint size[]    = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
-    m_small                = eglCreatePbufferSurface(m_display, m_config, size);
-    if (m_context == EGL_NO_CONTEXT || !eglMakeCurrent(m_display, m_small, m_small, m_context)) throw std::runtime_error("Could not start OpenGL ES 3");
-
-    if (gladLoaderLoadGLES2() == 0) throw std::runtime_error("Could not load OpenGL ES");
     // libvgcode expects "3.2 ..." while OpenGL ES reports "OpenGL ES 3.2 ...".
     std::string gl_version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
     BOOST_LOG_TRIVIAL(info) << "View: " << gl_version << ", " << reinterpret_cast<const char *>(glGetString(GL_RENDERER));
@@ -251,45 +213,7 @@ Renderer::Renderer()
     glBindVertexArray(0);
 }
 
-Renderer::~Renderer()
-{
-    m_viewer.shutdown();
-    detach();
-    if (m_display != EGL_NO_DISPLAY) {
-        eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        if (m_small != EGL_NO_SURFACE) eglDestroySurface(m_display, m_small);
-        if (m_context != EGL_NO_CONTEXT) eglDestroyContext(m_display, m_context);
-        eglReleaseThread();
-    }
-}
-
-bool Renderer::attach(void *native_window, int width, int height)
-{
-    detach();
-#ifdef __ANDROID__
-    (void) width, (void) height;
-    m_window = eglCreateWindowSurface(m_display, m_config, reinterpret_cast<EGLNativeWindowType>(native_window), nullptr);
-#else
-    (void) native_window;
-    const EGLint size[] = {EGL_WIDTH, std::max(1, width), EGL_HEIGHT, std::max(1, height), EGL_NONE};
-    m_window            = eglCreatePbufferSurface(m_display, m_config, size);
-#endif
-    if (m_window == EGL_NO_SURFACE || !eglMakeCurrent(m_display, m_window, m_window, m_context)) {
-        BOOST_LOG_TRIVIAL(error) << "View: could not use the window, EGL error " << eglGetError();
-        detach();
-        return false;
-    }
-    eglSwapInterval(m_display, 1);
-    return true;
-}
-
-void Renderer::detach()
-{
-    if (m_window == EGL_NO_SURFACE) return;
-    eglMakeCurrent(m_display, m_small, m_small, m_context);
-    eglDestroySurface(m_display, m_window);
-    m_window = EGL_NO_SURFACE;
-}
+Renderer::~Renderer() { m_viewer.shutdown(); }
 
 GLuint Renderer::program(const char *vertex, const char *fragment)
 {
@@ -635,15 +559,6 @@ bool Renderer::draw(const Frame &frame, int width, int height, const Layers &lay
     return true;
 }
 
-bool Renderer::swap()
-{
-    if (eglSwapBuffers(m_display, m_window)) return true;
-    // Android took the window back: it will give another one.
-    BOOST_LOG_TRIVIAL(warning) << "View: the window is gone, EGL error " << eglGetError();
-    detach();
-    return false;
-}
-
 double Renderer::wait_for_gpu()
 {
     const auto   start = std::chrono::steady_clock::now();
@@ -672,11 +587,8 @@ void Renderer::learn(size_t drawn, bool light, double milliseconds)
 
 bool Renderer::draw_window(const Frame &frame)
 {
-    if (m_window == EGL_NO_SURFACE) return false;
-    EGLint width = 0, height = 0;
-    eglQuerySurface(m_display, m_window, EGL_WIDTH, &width);
-    eglQuerySurface(m_display, m_window, EGL_HEIGHT, &height);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!m_surface.attached()) return false;
+    const auto [width, height] = m_surface.bind();
     bool   light = false;
     size_t drawn = 0;
     if (frame.gcode) {
@@ -686,7 +598,7 @@ bool Renderer::draw_window(const Frame &frame)
     }
     const auto start = std::chrono::steady_clock::now();
     draw(frame, width, height);
-    if (!swap()) return false;
+    if (!m_surface.show()) return false;
     wait_for_gpu();
     const double taken = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     if (frame.gcode) learn(drawn, light, taken);
@@ -701,8 +613,8 @@ bool Renderer::draw_window(const Frame &frame)
 
 bool Renderer::draw_window_whole(const Frame &frame, const std::function<bool()> &stop)
 {
-    if (m_window == EGL_NO_SURFACE) return true;
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!m_surface.attached()) return true;
+    m_surface.bind();
     const auto start  = std::chrono::steady_clock::now();
     const bool all    = draw(frame, m_speed.width, m_speed.height, [&](const libvgcode::Mat4x4 &view, const libvgcode::Mat4x4 &projection) {
         const size_t count = m_viewer.get_shown_segments_count();
@@ -722,7 +634,7 @@ bool Renderer::draw_window_whole(const Frame &frame, const std::function<bool()>
         ++m_speed.stopped;
         return false;
     }
-    if (!swap()) return true;
+    if (!m_surface.show()) return true;
     wait_for_gpu();
     m_speed.whole_last = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     ++m_speed.whole;

@@ -41,7 +41,16 @@ SC_API void sc_cancel(sc_engine *engine);
 SC_API void sc_give_way(sc_engine *engine);
 
 /* ---- 3D view ------------------------------------------------------------------------------- */
-/* Attaches an ANativeWindow (Android). The view draws there from its own thread. NULL detaches,
+#ifdef __APPLE__
+/* The window of the iPhone: [show] gets each picture, a CVPixelBufferRef that it retains to keep it, from the thread of the view. Its
+   first row is at the bottom. [release] is called once, when nothing more will come. */
+typedef struct sc_window {
+    void (*show)(void *owner, void *picture);
+    void (*release)(void *owner);
+    void *owner;
+} sc_window;
+#endif
+/* Attaches an ANativeWindow (Android) or an sc_window (iPhone). The view draws there from its own thread. NULL detaches,
    without waiting for a picture that is being drawn: the thread that calls is the one of the interface. */
 SC_API int  sc_view_window(sc_engine *engine, void *native_window, int width, int height);
 SC_API void sc_view_resize(sc_engine *engine, int width, int height);
