@@ -91,6 +91,7 @@ def memory():
 
 def main():
     adb("uninstall", APP)
+    time.sleep(5) # as in release.py
     print(adb("install", sys.argv[1], seconds=180).strip())
     start()
     wait("Quelle est votre imprimante", seconds=120)

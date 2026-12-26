@@ -176,10 +176,10 @@ void main() {
     final studio = phone.studio, text = studio.emboss;
     await phone.add('Cube');
     await open(phone);
-    final wrong = File('${folder.path}/photo.jpg')..writeAsStringSync('no');
-    phone.device.picked = [(path: wrong.path, name: 'photo.jpg')];
+    final wrong = File('${folder.path}/notes.txt')..writeAsStringSync('no');
+    phone.device.picked = [(path: wrong.path, name: 'notes.txt')];
     await phone.tap(find.byTooltip('Un logo ou une image'));
-    expect(find.textContaining('choisissez un dessin SVG'), findsOneWidget);
+    expect(find.textContaining('choisissez une image, ou un dessin SVG'), findsOneWidget);
     final logo = File('${folder.path}/étoile.svg')
       ..writeAsStringSync(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 5 61 39 97 39 68 60 79 95 50 73 21 95 32 60 3 39 39 39Z"/></svg>',

@@ -9,6 +9,10 @@
 **Impression ratée ?**
 - Dans le menu, choisissez le dessin qui ressemble à votre pièce : décollée, fils, trous, couches décalées… L'app dit quoi essayer, dans l'ordre, et change le réglage ou ouvre le bon test d'un geste.
 
+**Plus solide**
+- Une coupure du réseau pendant un envoi ne l'arrête plus : il reprend tout seul, et l'ordre d'imprimer n'est jamais donné deux fois. Vérifié en coupant le réseau à des moments tirés au hasard, pour les trois façons de se connecter.
+- Certains supports dépendaient de ce qui avait été découpé avant, comme sur le PC tant qu'on ne le ferme pas. Chaque découpe repart maintenant de zéro.
+
 ## 0.14.0
 
 **Une photo ou un logo devient une pièce**

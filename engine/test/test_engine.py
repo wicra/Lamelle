@@ -4425,6 +4425,7 @@ class Purge(unittest.TestCase):
     def two_colours(self):
         """A cube with a white block inside, two colours at each layer."""
         engine("filaments.set", slots=[self.BLACK, self.WHITE])
+        engine("flush.set", automatic=True)
         item = engine("shape.add", shape="cube", size=40)["objects"][0]
         engine("shape.add", shape="cube", size=12, object=item["id"], type="part", at=[128, 128, 6])
         part = engine("scene")["objects"][0]["volumes"][-1]["id"]
@@ -5105,6 +5106,40 @@ class Calibration(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("ELEGOO_SLICER"), "ELEGOO_SLICER is not set")
+class Afresh(unittest.TestCase):
+    """What was sliced before changes nothing: the desktop keeps some distances of its first supports until it is closed."""
+
+    SCRIPT = """
+import hashlib, re, sys
+from engine import Engine
+e = Engine(*sys.argv[1:5])
+for kind in sys.argv[5:]:
+    e("clear")
+    e("shape.add", shape="sphere", size=40)
+    for key, value in {"enable_support": True, "support_type": kind}.items():
+        e("config.set", type="print", values={key: value}, answers=[True] * 3)
+    e("slice")
+    e("gcode.save", path=sys.argv[4] + "/afresh.gcode")
+moves = [line.split(";")[0] for line in open(sys.argv[4] + "/afresh.gcode") if re.match("G[0-9]", line)]
+print(">>", len(moves), hashlib.md5("".join(moves).encode()).hexdigest())
+e.close()
+"""
+
+    def last_of(self, name, *kinds):
+        folders = [f"{work}/afresh-{name}-{kind}" for kind in ("data", "temp")]
+        for folder in folders:
+            os.makedirs(folder, exist_ok=True)
+        done = subprocess.run([sys.executable, "-c", self.SCRIPT, LIBRARY, RESOURCES, *folders, *kinds],
+                              capture_output=True, text=True, cwd=pathlib.Path(__file__).parent, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        return re.search(r"^>> (.*)$", done.stdout, re.M)[1]
+
+    def test_supports_after_others(self):
+        alone = self.last_of("alone", "tree(auto)")
+        self.assertGreater(int(alone.split()[0]), 1000)
+        self.assertEqual(self.last_of("after", "normal(auto)", "tree(auto)"), alone)
+
+
 class SameAsDesktop(unittest.TestCase):
     """The moves must be the ones of the official ElegooSlicer, for the same model at the same place."""
 
