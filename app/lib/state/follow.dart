@@ -96,6 +96,7 @@ class PrintFollow extends ChangeNotifier {
 
   /// The file of a print to follow is on its way: [begin] comes next. False when the phone may not show it.
   Future<bool> prepare(SavedPrinter chosen, [PrinterStatus? now]) async {
+    if (_disposed) return false;
     _leave();
     printer = chosen;
     _alarm = PrintAlarm();

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -79,16 +80,23 @@ class _PicturePageState extends State<PicturePage> {
               ],
             );
           }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: size.height * .34,
-                child: _Seen(model: m),
-              ),
-              Expanded(child: settings),
-              button,
-            ],
+          return LayoutBuilder(
+            builder: (context, box) {
+              // On a small phone, the keyboard leaves no place for the picture: first what is typed.
+              final seen = math.min(size.height * .34, box.maxHeight - 240);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (seen > 70)
+                    SizedBox(
+                      height: seen,
+                      child: _Seen(model: m),
+                    ),
+                  Expanded(key: const ValueKey('settings'), child: settings),
+                  button,
+                ],
+              );
+            },
           );
         },
       ),
