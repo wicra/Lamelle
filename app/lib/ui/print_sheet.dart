@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../engine/models.dart';
 import '../printer/link.dart';
 import '../state/printers.dart';
+import '../state/spools.dart';
 import '../state/studio.dart';
 import 'gcode_bar.dart';
 import 'monitor_page.dart';
@@ -29,6 +30,9 @@ class StartPlan {
   /// What the changer holds. None without a changer, or when it does not tell.
   List<Tray> places = const [];
 
+  /// Whether the printer goes on with a spool of the same filament when one ends.
+  bool _refill = false;
+
   /// Place of each filament.
   Map<int, int> trays = const {};
 
@@ -38,12 +42,21 @@ class StartPlan {
 
   void read(Changer changer) {
     places = changer.trays.every((t) => t.isEmpty) ? const [] : changer.trays;
+    _refill = changer.refill ?? false;
     trays = places.isNotEmpty
         ? matchTrays({for (final f in filaments) f.slot: (type: f.type, rgb: f.color.toARGB32() & 0xFFFFFF)}, places)
         : {
             if (filaments.length > 1)
               for (final (i, f) in filaments.indexed) f.slot: i % 4,
           };
+  }
+
+  /// The place that takes over from this one when its spool ends, if any.
+  int? next(int place) {
+    if (!_refill || place < 0) return null;
+    final own = places[place];
+    final i = places.indexWhere((t) => t != own && !t.isEmpty && t.type == own.type && t.color.toUpperCase() == own.color.toUpperCase());
+    return i < 0 || trays.containsValue(i) ? null : i;
   }
 
   /// The filament that no place holds, if so.
@@ -59,7 +72,7 @@ class StartPlan {
 
 /// The place of each filament, and how the print starts.
 class StartForm extends StatelessWidget {
-  const StartForm({super.key, required this.plan, required this.options, required this.onChanged, this.side = false});
+  const StartForm({super.key, required this.plan, required this.options, required this.onChanged, this.side = false, this.printer, this.course});
 
   final StartPlan plan;
 
@@ -72,6 +85,10 @@ class StartForm extends StatelessWidget {
   /// Whether the side of the plate is asked too: it is known for what is sliced here.
   final bool side;
 
+  /// Where it goes, and what it takes from the spools; null when that is not known.
+  final SavedPrinter? printer;
+  final PrintCourse? course;
+
   void _set(VoidCallback change) {
     change();
     onChanged!();
@@ -82,6 +99,7 @@ class StartForm extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       ..._places(context),
+      ..._needs(context),
       if (side && options.contains(PrintOption.side)) ...[
         const SizedBox(height: 10),
         Text('Face du plateau', style: context.texts.titleSmall),
@@ -120,6 +138,29 @@ class StartForm extends StatelessWidget {
       ),
     ],
   );
+
+  /// Whether the spools are enough.
+  List<Widget> _needs(BuildContext context) {
+    final printer = this.printer, course = this.course;
+    if (printer == null || course == null) return const [];
+    final book = context.readStudio.spools;
+    return [
+      ListenableBuilder(
+        listenable: book,
+        builder: (context, _) => Column(
+          children: [
+            for (final need in book.needs(printer, course, plan.places))
+              SpoolNeedLine(
+                need: need,
+                layers: course.layers,
+                next: plan.next(need.place),
+                onNote: onChanged == null ? null : () => askSpool(context, printer, need.place, plan.places.elementAtOrNull(need.place)),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
 
   /// Which place of the changer each filament comes from.
   List<Widget> _places(BuildContext context) {
@@ -305,16 +346,18 @@ class _PrintSheetState extends State<PrintSheet> {
     });
     final printer = _printers[_printer];
     _studio.sending = true;
+    final course = _course;
     try {
       await sendToPrinter(
         _link!,
         File(_studio.result!.path),
-        printerFileName(_studio.result!.name),
+        course.file,
         start: start ? _plan.options : null,
         progress: (part) {
           if (mounted) setState(() => _progress = part);
         },
       );
+      if (start) unawaited(_studio.spools.begin(printer, course, _plan.places));
       if (!mounted) return;
       unawaited(_studio.setPref('lastPrinter', printer.key));
       if (start) unawaited(_studio.setPref('film', _plan.film));
@@ -346,6 +389,9 @@ class _PrintSheetState extends State<PrintSheet> {
       _studio.sending = false;
     }
   }
+
+  /// What the print takes from the places that are chosen.
+  PrintCourse get _course => PrintCourse.of(_studio.result!, printerFileName(_studio.result!.name), _plan.options);
 
   /// Why the print cannot start now, if so.
   String? get _obstacle {
@@ -433,7 +479,14 @@ class _PrintSheetState extends State<PrintSheet> {
             onChanged: _sending ? null : (value) => setState(() => _agreed = value ?? false),
           ),
         ],
-        if (_status != null) StartForm(plan: _plan, options: _link!.options, onChanged: _sending ? null : () => setState(() {})),
+        if (_status != null)
+          StartForm(
+            plan: _plan,
+            options: _link!.options,
+            printer: _printers[_printer],
+            course: _plan.missing == null ? _course : null,
+            onChanged: _sending ? null : () => setState(() {}),
+          ),
         if (_error ?? (obstacle?.isEmpty ?? true ? null : obstacle) case final String text)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),

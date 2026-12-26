@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../printer/link.dart';
 import '../state/printers.dart';
 import '../state/session.dart';
+import '../state/spools.dart';
 import 'camera_view.dart';
 import 'control_panel.dart';
 import 'printer_files.dart';
@@ -106,7 +107,7 @@ class _Follow extends StatelessWidget {
 
   Future<void> _stop(BuildContext context) async {
     final sure = await confirm(context, 'L’impression en cours sera perdue.', title: 'Arrêter l’impression ?', yes: 'Arrêter', no: 'Continuer');
-    if (sure ?? false) await session.act(session.link.stop);
+    if (sure ?? false) await session.stop(session.link.stop);
   }
 
   @override
@@ -126,12 +127,13 @@ class _Follow extends StatelessWidget {
           ],
           _Gauge(status: s),
           const SizedBox(height: 20),
+          if (paused) _Paused(session: session),
           if (s.active) ...[
             Row(
               children: [
                 Expanded(
                   child: FilledButton.tonalIcon(
-                    onPressed: free ? () => session.act(paused ? link.resume : link.pause) : null,
+                    onPressed: free ? (paused ? session.resume : session.pause) : null,
                     icon: Icon(paused ? Icons.play_arrow : Icons.pause),
                     label: FitText(paused ? 'Reprendre' : 'Pause'),
                   ),
@@ -175,6 +177,33 @@ class _Follow extends StatelessWidget {
         ],
       ],
     );
+  }
+}
+
+/// Why it waits, as far as anybody knows, and what the rest of the print takes.
+class _Paused extends StatelessWidget {
+  const _Paused({required this.session});
+
+  final PrinterSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = session.status!, book = context.readStudio.spools, course = book.running(session.printer, s);
+    final needs = [
+      for (final place in course?.uses.keys ?? const <int>[])
+        if (book.toCome(session.printer, place, s) case final double grams when grams >= 1)
+          '${formatNumber(grams, 0)}\u00A0g${place == onlySpool ? '' : ' en ${placeName(place)}'}',
+    ];
+    final text = [
+      if (session.relapsed)
+        'Elle s’est remise en pause aussitôt : le problème est toujours là. Avant de reprendre, vérifiez la bobine et le fil : sans filament, la buse avance à vide et laisse un trou dans la pièce.'
+      else if (!s.tellsWhy && s.problems.isEmpty)
+        'Si cette pause ne vient pas de vous, regardez l’écran de l’imprimante : lui seul dit pourquoi. C’est souvent une bobine vide, ou un fil coincé.',
+      if (needs.isNotEmpty) 'Il reste ${needs.join(' et ')} à imprimer.',
+    ].join(' ');
+    return text.isEmpty
+        ? const SizedBox.shrink()
+        : Advice(text: text, lines: null, kind: session.relapsed ? AdviceKind.warning : AdviceKind.note, margin: const EdgeInsets.only(bottom: 16));
   }
 }
 

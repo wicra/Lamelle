@@ -647,6 +647,7 @@ class HomeAssistantPrinter implements PrinterLink, HeatControl, FanControl, File
       },
       speed: _speeds.contains(_value('print_speed')) ? PrintSpeed.values[_speeds.indexOf(_value('print_speed')!)] : null,
       camera: _value('chamber_camera') != null,
+      tellsWhy: false,
     );
   }
 

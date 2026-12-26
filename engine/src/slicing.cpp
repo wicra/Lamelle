@@ -2,6 +2,7 @@
 #include "util.hpp"
 
 #include <cstring>
+#include <numeric>
 #include <sstream>
 
 #include <boost/algorithm/string.hpp>
@@ -70,6 +71,42 @@ std::string message_of(const SlicingErrors &problems, const Print &print)
 // In the name of a G-code, for the plate it comes from: it can be named after it was sliced.
 constexpr const char *PLATE_MARK = "@plate@";
 
+constexpr size_t COURSE_STEPS = 100; // enough to say when a spool ends
+
+// The grams of each filament that are used once each step is over: step i is over when ceil((i + 1) * layers / steps) layers are.
+// The answer is the time that each step ends, in seconds.
+json tell_course(json &filaments, const GCodeProcessorResult &gcode)
+{
+    auto   prints = [](const GCodeProcessorResult::MoveVertex &move) { return move.type == EMoveType::Extrude && move.delta_extruder > 0.f; };
+    size_t layers = 0;
+    for (const auto &move : gcode.moves)
+        if (prints(move)) layers = std::max<size_t>(layers, move.layer_id + 1);
+    const size_t                          steps = std::min(layers, COURSE_STEPS);
+    std::vector<double>                   times(steps, 0.);
+    std::map<size_t, std::vector<double>> used;
+    for (const auto &move : gcode.moves) {
+        if (steps == 0) break;
+        const size_t step = std::min<size_t>(move.layer_id, layers - 1) * steps / layers;
+        times[step] += move.time[0];
+        if (!prints(move)) continue;
+        std::vector<double> &course = used[move.extruder_id];
+        course.resize(steps, 0.);
+        course[step] += move.delta_extruder;
+    }
+    std::partial_sum(times.begin(), times.end(), times.begin());
+    for (json &filament : filaments) {
+        std::vector<double> &course = used[filament["slot"].get<size_t>()];
+        if (course.empty()) course.assign(steps, 1.); // only purged
+        std::partial_sum(course.begin(), course.end(), course.begin());
+        json grams = json::array(); // what no move tells, such as the purge of the printer, is shared among all
+        for (double length : course) grams.push_back(std::round(length / course.back() * filament["grams"].get<double>() * 10.) / 10.);
+        filament["course"] = grams;
+    }
+    json ends = json::array();
+    for (double time : times) ends.push_back(std::round(time));
+    return ends;
+}
+
 // Which profile a value comes from does not change what is printed.
 bool only_a_name(const std::string &key) { return key == "inherits_group" || key == "different_settings_to_system" || key == "wipe_tower_x" || key == "wipe_tower_y" || boost::ends_with(key, "_settings_id"); }
 } // namespace
@@ -107,6 +144,7 @@ json Engine::summarize(const SliceResult &result, const ConfigBase &config, json
         meters += length;
         cost += weight * price * 0.001;
     }
+    const json course = tell_course(filaments, gcode);
     for (const auto &warning : gcode.warnings) {
         const std::string text = warning_text(warning);
         if (const int level = level_of(warning, gcode, closed); level >= 0 && !text.empty()) warnings.push_back({{"level", level}, {"text", text}});
@@ -123,6 +161,7 @@ json Engine::summarize(const SliceResult &result, const ConfigBase &config, json
     return {{"time", stats.modes[0].time},
             {"prepareTime", stats.modes[0].prepare_time},
             {"filaments", filaments},
+            {"course", course},
             {"grams", grams},
             {"meters", meters},
             {"cost", cost},

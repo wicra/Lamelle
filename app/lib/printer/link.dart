@@ -49,6 +49,7 @@ class PrinterStatus {
     this.light,
     this.speed,
     this.camera = false,
+    this.tellsWhy = true,
   });
 
   final PrinterState state;
@@ -58,6 +59,9 @@ class PrinterStatus {
 
   /// What is wrong and what to do about it, for the user.
   final List<String> problems;
+
+  /// Whether [problems] says why it stopped by itself. False where only its own screen does.
+  final bool tellsWhy;
 
   /// 0 to 100.
   final double? progress;

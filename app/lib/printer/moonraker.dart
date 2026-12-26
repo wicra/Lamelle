@@ -56,6 +56,7 @@ class Moonraker implements PrinterLink, HeatControl, FanControl, MotionControl, 
     final place = part('toolhead')['position'], homed = part('toolhead')['homed_axes'];
     final fan = number(part('fan')['speed']);
     return PrinterStatus(
+      tellsWhy: false,
       state: switch (stats['state']) {
         'standby' || 'complete' || 'cancelled' => PrinterState.idle,
         'printing' => PrinterState.printing,

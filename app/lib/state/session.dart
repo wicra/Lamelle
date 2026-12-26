@@ -27,6 +27,13 @@ class PrinterSession extends ChangeNotifier {
   /// Something was asked, and it did not take it yet.
   bool acting = false;
 
+  /// It went on, and stopped again at once: what stopped it is still there.
+  bool relapsed = false;
+
+  /// The layer it was asked to go on from, then whether it did.
+  int? _from;
+  bool _went = false;
+
   Timer? _timer;
   Future<void>? _asking;
   int _rounds = 0;
@@ -47,12 +54,47 @@ class PrinterSession extends ChangeNotifier {
 
   Future<void> refresh() => _asking ??= _ask().whenComplete(() => _asking = null);
 
+  void _relapse(PrinterStatus news) {
+    final from = _from, layer = news.layer ?? 0;
+    if (from == null) return;
+    if (news.state == PrinterState.printing && layer <= from + 1) {
+      _went = true;
+    } else if (_went || !news.active) {
+      relapsed = news.state == PrinterState.paused && layer <= from + 1;
+      _from = null;
+      _went = false;
+    }
+  }
+
+  /// Goes on with the print.
+  Future<bool> resume() {
+    relapsed = _went = false;
+    _from = status?.layer ?? 0;
+    return act(link.resume);
+  }
+
+  /// Waits: this time, because the user wants it.
+  Future<bool> pause() {
+    relapsed = _went = false;
+    _from = null;
+    return act(link.pause);
+  }
+
+  /// Ends the print, one way or another: what it did not use is still on the spools.
+  Future<bool> stop(Future<void> Function() how, {bool first = false}) async {
+    final before = status;
+    if (!await act(how, first: first)) return false;
+    await _studio.spools.stopped(printer, before);
+    return true;
+  }
+
   Future<void> _ask() async {
     try {
       final news = await link.status();
       if (_disposed) return;
       status = news;
       error = null;
+      _relapse(news);
       _studio.watch.tell(printer, news);
     } on PrinterException catch (e) {
       if (_disposed) return;

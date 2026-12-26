@@ -62,7 +62,7 @@ class ControlPanel extends StatelessWidget {
                   yes: 'Tout couper',
                   no: 'Annuler',
                 );
-                if (sure ?? false) await session.act(emergency.stopAtOnce, first: true);
+                if (sure ?? false) await session.stop(emergency.stopAtOnce, first: true);
               },
               icon: const Icon(Icons.dangerous_outlined),
               label: const FitText('Arrêt d’urgence'),
@@ -403,28 +403,44 @@ class _Spools extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final changer = session.changer, link = session.link;
+    final changer = session.changer, link = session.link, book = context.readStudio.spools;
     return ControlCard(
       title: 'Bobines',
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final (i, tray) in changer.trays.indexed)
-              Expanded(
-                child: SpoolPlace(
-                  index: i,
-                  tray: tray,
-                  selected: changer.loaded == i,
-                  note: changer.loaded == i ? 'dans la buse' : null,
-                  onTap: link is SpoolControl
-                      ? () => openSheet<void>(context, _SpoolSheet(session: session, control: link as SpoolControl, place: i), height: .8)
-                      : null,
+        ListenableBuilder(
+          listenable: book,
+          builder: (context, _) => Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (i, tray) in changer.trays.indexed)
+                Expanded(
+                  child: SpoolPlace(
+                    index: i,
+                    tray: tray,
+                    selected: changer.loaded == i,
+                    note: changer.loaded == i ? 'dans la buse' : null,
+                    left: book.left(session.printer, i, tray, session.status),
+                    onTap: link is SpoolControl
+                        ? () => openSheet<void>(context, _SpoolSheet(session: session, control: link as SpoolControl, place: i), height: .8)
+                        : tray.isEmpty
+                        ? null
+                        : () => askSpool(context, session.printer, i, tray, session.status),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
+        // Without this, nothing says that a place can be touched.
+        if (link is! SpoolControl)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+            child: Text(
+              'Touchez une bobine pour noter ce qu’il en reste.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant),
+            ),
+          ),
         if ((changer.refill, link) case (final bool refill, final SpoolControl control))
           SwitchListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 6),
@@ -494,6 +510,24 @@ class _SpoolSheetState extends State<_SpoolSheet> {
           ),
           const SizedBox(height: 16),
           if (!tray.isEmpty) ...[
+            ListenableBuilder(
+              listenable: context.readStudio.spools,
+              builder: (context, _) {
+                final left = context.readStudio.spools.left(session.printer, place, tray, session.status);
+                return Row(
+                  children: [
+                    Icon(Icons.scale_outlined, size: 20, color: context.colors.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(left == null ? 'Quantité non notée' : 'Reste ${formatSpool(left)}')),
+                    TextButton(
+                      onPressed: () => askSpool(context, session.printer, place, tray, session.status),
+                      child: Text(left == null ? 'Noter le reste' : 'Corriger'),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 10),
             FilledButton.tonalIcon(
               onPressed: free ? () => _ask(() => loaded ? widget.control.unload(place) : widget.control.load(place)) : null,
               icon: Icon(loaded ? Icons.eject_outlined : Icons.vertical_align_bottom),

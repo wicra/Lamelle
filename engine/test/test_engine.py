@@ -1685,6 +1685,12 @@ class Slicing(unittest.TestCase):
         self.assertGreater(result["grams"], 5)
         self.assertTrue(result["name"].endswith(".gcode"))
         self.assertEqual(engine.progress()[0], -1)
+        used = result["filaments"][0]["course"]  # of 150 layers, in 100 steps
+        self.assertEqual((len(used), len(result["course"])), (100, 100))
+        self.assertAlmostEqual(used[-1], result["grams"], delta=0.06)
+        self.assertAlmostEqual(result["course"][-1], result["time"], delta=2)
+        self.assertEqual((used, result["course"]), (sorted(used), sorted(result["course"])))
+        self.assertAlmostEqual(used[49] / used[-1], 0.5, delta=0.06)  # a cube: as much at each layer
         engine("preview.show", on=True)
         info = engine("preview.info")
         self.assertEqual(len(info["layers"]), 150)
@@ -2436,6 +2442,9 @@ class Layers(unittest.TestCase):
         self.assertEqual(result["filamentChanges"], 1)
         shares = sorted(f["grams"] for f in result["filaments"])
         self.assertGreater(shares[0], 0.2 * shares[1])
+        first, second = (next(f for f in result["filaments"] if f["slot"] == slot) for slot in (0, 1))
+        self.assertGreater(first["course"][60] / first["grams"], 0.9)  # the second one takes over at 20 mm of 30
+        self.assertLess(second["course"][60] / second["grams"], 0.4)  # only the tower
 
     def test_custom_code(self):
         engine("model.add", path=str(CUBE))

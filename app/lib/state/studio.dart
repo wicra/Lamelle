@@ -20,6 +20,7 @@ import 'measure.dart';
 import 'plates.dart';
 import 'printers.dart';
 import 'settings.dart';
+import 'spools.dart';
 import 'troubles.dart';
 import 'updates.dart';
 import 'watch.dart';
@@ -147,6 +148,9 @@ class Studio extends ChangeNotifier {
 
   /// What the printer of the user is doing.
   late final PrinterWatch watch = PrinterWatch(this);
+
+  /// What is left on its spools.
+  late final SpoolBook spools = SpoolBook(this);
 
   /// The other plates of the project.
   late final Plates plates = Plates(this);

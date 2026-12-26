@@ -556,9 +556,13 @@ class FilamentUse {
       cost = _double(j['cost']),
       model = _double(j['model']),
       support = _double(j['support']),
-      wasted = _double(j['tower']) + _double(j['flushed']);
+      wasted = _double(j['tower']) + _double(j['flushed']),
+      course = _doubles(j['course']);
   final int slot;
   final double grams, meters, cost, model, support, wasted;
+
+  /// The grams used once each step is over. The layers are shared evenly between the steps.
+  final List<double> course;
 }
 
 /// What a G-code made elsewhere says of itself. Some say nothing: empty texts, and 0.
@@ -598,6 +602,7 @@ class SliceResult {
       path = j['path'] as String,
       origin = j['file'] == null ? null : Origin(j['file'] as Json),
       filaments = _list(j['filaments'], FilamentUse.new),
+      course = _doubles(j['course']),
       warnings = [for (final w in j['warnings'] as List) (level: w['level'] as int, text: w['text'] as String, remedy: w['remedy'] as String? ?? '')];
 
   final Duration time, prepareTime;
@@ -608,6 +613,9 @@ class SliceResult {
   /// Of a file that was opened. Null: it was sliced here.
   final Origin? origin;
   final List<FilamentUse> filaments;
+
+  /// The seconds at which each step of [FilamentUse.course] ends.
+  final List<double> course;
 
   /// The remedy names what the app can do about it: "supports", or nothing.
   final List<({int level, String text, String remedy})> warnings;

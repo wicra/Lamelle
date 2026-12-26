@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slicer_mobile/printer/link.dart';
 import 'package:slicer_mobile/state/printers.dart';
 
 import '../fake_centauri.dart';
@@ -320,6 +321,22 @@ void main() {
     expect(find.textContaining('contient du PETG'), findsOne);
     await phone.tap('A2');
     expect(find.textContaining('contient du'), findsNothing);
+
+    // Is there enough on the spool?
+    final needed = studio.result!.grams.round();
+    expect(find.text('Il faut $needed\u00A0g en A2.'), findsOne);
+    await phone.tap('Noter le reste');
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Enregistrer')).enabled, isFalse);
+    await phone.tap('1 kg, neuve');
+    await phone.shoot('73-spool');
+    await phone.tap('Enregistrer');
+    expect(find.text('En A2 : environ 1000\u00A0g, il en faut $needed\u00A0g.'), findsOne);
+    await phone.tap('Corriger');
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '2');
+    await phone.wait();
+    await phone.tap('Enregistrer');
+    expect(find.textContaining('La bobine sera vide vers la couche '), findsOne);
+    expect(find.textContaining('L’imprimante attendra que vous la changiez.'), findsOne);
     await phone.tap(find.byType(CheckboxListTile));
     await phone.shoot('73-ready');
     await phone.show(find.text('Envoyer et imprimer'));
@@ -335,6 +352,54 @@ void main() {
     });
     await phone.until(() => find.text('3 %').evaluate().isNotEmpty);
     await phone.shoot('74-monitor');
+
+    // The spool ends, and Home Assistant does not say it.
+    final layers = studio.result!.layers;
+    home.change({
+      'sensor.filename': '${home.calls.lastWhere((c) => c['service'] == 'start_print')['service_data']['filename']}',
+      'sensor.total_layers': '$layers',
+      'sensor.current_layer': '${layers ~/ 2}',
+      'sensor.print_status': 'paused',
+      'button.resume_print': 'unknown',
+    });
+    await phone.until(() => find.textContaining('Si cette pause ne vient pas de vous').evaluate().isNotEmpty);
+    final printer = studio.savedPrinters.single, status = studio.watch.status!;
+    final rest = studio.spools.toCome(printer, 1, status)!;
+    expect(rest, inInclusiveRange(needed * .3, needed * .7));
+    expect(find.textContaining('Il reste ${rest.round()}\u00A0g en A2 à imprimer.'), findsOne);
+    await phone.shoot('75-paused');
+    await phone.tap('Contrôle');
+    await phone.until(() => find.text('A2').evaluate().isNotEmpty);
+    await phone.tap('A2');
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '500');
+    await phone.wait();
+    await phone.tap('Enregistrer');
+    expect(find.text('≈ 500 g'), findsOne);
+    await phone.shoot('76-spools');
+    await phone.tap('Suivi');
+    // It goes on, and stops at once.
+    await phone.show(find.text('Reprendre'));
+    await tester.tap(find.text('Reprendre'));
+    await phone.until(() => home.calls.any((c) => '${c['service_data']}'.contains(FakeHomeAssistant.entity('button.resume_print'))));
+    home.change({'sensor.print_status': 'printing'});
+    await phone.until(() => find.text('Pause').evaluate().isNotEmpty);
+    await phone.wait(2500);
+    home.change({'sensor.print_status': 'paused'});
+    await phone.until(() => find.textContaining('remise en pause aussitôt').evaluate().isNotEmpty);
+    await phone.shoot('77-relapse');
+    // What a print that is stopped did not use stays on the spool.
+    await phone.show(find.text('Arrêter'));
+    await phone.tap('Arrêter');
+    await tester.tap(find.widgetWithText(TextButton, 'Arrêter'));
+    await phone.until(() => home.calls.any((c) => '${c['service_data']}'.contains(FakeHomeAssistant.entity('button.stop_print'))));
+    home.change({'sensor.current_status': 'idle', 'sensor.print_status': 'idle'});
+    await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
+    expect(studio.spools.left(printer, 1, const Tray(name: 'PLA Silk', type: 'PLA', color: '#FFFFFF')), closeTo(500, .1));
+    expect(
+      studio.spools.left(printer, 1, const Tray(name: 'PLA', type: 'PLA', color: '#101010')),
+      isNull,
+      reason: 'another spool',
+    );
     await phone.back();
 
     await phone.tap(Icons.more_vert);

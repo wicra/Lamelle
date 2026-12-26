@@ -8,6 +8,7 @@ import '../engine/models.dart';
 import '../printer/control.dart';
 import '../printer/link.dart';
 import '../state/session.dart';
+import '../state/spools.dart';
 import '../state/studio.dart';
 import 'print_sheet.dart';
 import 'printer_widgets.dart';
@@ -285,6 +286,15 @@ class _FileSheetState extends State<_FileSheet> {
     if (_plan.places.isEmpty && widget.session.changer.trays.isNotEmpty) _plan.read(widget.session.changer);
   }
 
+  /// What it takes from a spool, when the file and the choices tell which one.
+  PrintCourse? get _course => PrintCourse.ofFile(
+    widget.file.name,
+    grams: widget.file.grams,
+    layers: widget.file.layers,
+    time: widget.file.time,
+    place: _plan.places.isEmpty ? onlySpool : _plan.tray ?? (_plan.trays.length == 1 ? _plan.trays.values.single : null),
+  );
+
   Future<void> _print() async {
     final session = widget.session, link = session.link;
     final done = await session.act(() async {
@@ -293,6 +303,7 @@ class _FileSheetState extends State<_FileSheet> {
       await link.start(widget.file.name, _plan.options);
     });
     if (!done) return;
+    if (_course case final PrintCourse course) unawaited(_studio.spools.begin(session.printer, course, _plan.places));
     unawaited(_studio.setPref('film', _plan.film));
     _studio.notify('Impression lancée.');
     if (mounted) Navigator.pop(context, _Outcome.started);
@@ -349,7 +360,14 @@ class _FileSheetState extends State<_FileSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          StartForm(plan: _plan, options: session.link.options, side: true, onChanged: free ? () => setState(() {}) : null),
+          StartForm(
+            plan: _plan,
+            options: session.link.options,
+            side: true,
+            printer: session.printer,
+            course: _course,
+            onChanged: free ? () => setState(() {}) : null,
+          ),
           if (obstacle != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),

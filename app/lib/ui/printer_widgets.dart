@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../printer/control.dart';
 import '../printer/link.dart';
+import '../state/printers.dart';
 import '../state/session.dart';
+import '../state/spools.dart';
 import 'widgets.dart';
 
 String stateName(PrinterState state) => switch (state) {
@@ -220,9 +222,122 @@ class _Heat extends StatelessWidget {
   }
 }
 
+/// "environ 320 g": nobody weighs a spool to the gram.
+String formatSpool(double grams) => 'environ ${formatNumber(grams, 0)}\u00A0g';
+
+/// Asks how much is left on a spool, and keeps it.
+Future<void> askSpool(BuildContext context, SavedPrinter printer, int place, Tray? tray, [PrinterStatus? status]) async {
+  final book = context.readStudio.spools, now = book.left(printer, place, tray, status);
+  final grams = await showDialog<double>(
+    context: context,
+    builder: (context) => _SpoolDialog(place: place, now: now),
+  );
+  if (grams != null) await book.note(printer, place, tray, grams < 0 ? null : grams, status);
+}
+
+/// Answers the grams, or less than 0 to stop counting.
+class _SpoolDialog extends StatefulWidget {
+  const _SpoolDialog({required this.place, required this.now});
+
+  final int place;
+  final double? now;
+
+  @override
+  State<_SpoolDialog> createState() => _SpoolDialogState();
+}
+
+class _SpoolDialogState extends State<_SpoolDialog> {
+  late final _text = TextEditingController(text: widget.now == null ? '' : formatNumber(widget.now!, 0));
+
+  double? get _grams => switch (double.tryParse(_text.text.trim().replaceFirst(',', '.'))) {
+    final double grams when grams.isFinite && grams >= 0 && grams <= 20000 => grams,
+    _ => null,
+  };
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.place == onlySpool ? 'Que reste-t-il sur la bobine ?' : 'Que reste-t-il en ${placeName(widget.place)} ?'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _text,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Filament', suffixText: 'g'),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) {
+              if (_grams case final double grams) Navigator.pop(context, grams);
+            },
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final grams in const [1000, 750, 500, 250])
+                ActionChip(label: Text(grams == 1000 ? '1 kg, neuve' : '$grams g'), onPressed: () => setState(() => _text.text = '$grams')),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text('Pour le savoir, pesez la bobine et retirez le poids d’une bobine vide. Chaque impression lancée d’ici est ensuite décomptée.'),
+        ],
+      ),
+    ),
+    actions: [
+      if (widget.now != null) TextButton(onPressed: () => Navigator.pop(context, -1.0), child: const Text('Ne plus compter')),
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+      TextButton(onPressed: _grams == null ? null : () => Navigator.pop(context, _grams), child: const Text('Enregistrer')),
+    ],
+  );
+}
+
+/// What a print takes from a spool, beside what is on it.
+class SpoolNeedLine extends StatelessWidget {
+  const SpoolNeedLine({super.key, required this.need, required this.layers, this.next, this.onNote});
+
+  final SpoolNeed need;
+
+  /// Of the print.
+  final int layers;
+
+  /// The place the printer goes on with by itself when this one is empty.
+  final int? next;
+
+  /// Null while nothing can be changed.
+  final VoidCallback? onNote;
+
+  String get _text {
+    final needed = '${formatNumber(need.grams, 0)}\u00A0g', left = need.left, end = need.end;
+    final place = need.place == onlySpool ? 'Sur la bobine' : 'En ${placeName(need.place)}';
+    if (left == null) return 'Il faut $needed${need.place == onlySpool ? '' : ' en ${placeName(need.place)}'}.';
+    if (end == null) return '$place : ${formatSpool(left)}, il en faut $needed.';
+    final when = [if (layers > 1) 'vers la couche ${end.layer} sur $layers', if (end.after != null) 'après ${formatDuration(end.after!)}'].join(', ');
+    return '$place : ${formatSpool(left)}, et il en faut $needed. La bobine sera vide${when.isEmpty ? ' avant la fin' : ' $when'}. '
+        '${next == null ? 'L’imprimante attendra que vous la changiez.' : 'L’imprimante continuera avec ${placeName(next!)}.'}';
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Text(_text, style: TextStyle(fontSize: 13.5, color: need.short && next == null ? context.colors.error : context.colors.onSurfaceVariant)),
+      ),
+      TextButton(onPressed: onNote, child: Text(need.left == null ? 'Noter le reste' : 'Corriger')),
+    ],
+  );
+}
+
 /// A place of the filament changer, and what it holds.
 class SpoolPlace extends StatelessWidget {
-  const SpoolPlace({super.key, required this.index, required this.tray, this.selected = false, this.onTap, this.note});
+  const SpoolPlace({super.key, required this.index, required this.tray, this.selected = false, this.onTap, this.note, this.left});
 
   final int index;
 
@@ -231,6 +346,9 @@ class SpoolPlace extends StatelessWidget {
   final bool selected;
   final VoidCallback? onTap;
   final String? note;
+
+  /// The grams on the spool; null when nobody told.
+  final double? left;
 
   String get _held {
     final held = tray;
@@ -258,6 +376,11 @@ class SpoolPlace extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: context.texts.bodySmall?.copyWith(fontWeight: selected ? FontWeight.w700 : null),
             ),
+            if (left != null)
+              FitText(
+                '≈ ${formatNumber(left!, 0)} g',
+                style: TextStyle(fontSize: 12, color: left! <= 0 ? context.colors.error : context.colors.onSurfaceVariant),
+              ),
             if (note != null)
               FitText(
                 note!,
