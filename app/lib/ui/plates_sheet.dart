@@ -156,48 +156,53 @@ class _PlatesSheetState extends State<PlatesSheet> with _Pictures {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 8, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Plateaux', style: context.texts.titleLarge),
-                    Text(
-                      filled.isNotEmpty && waiting == 0
-                          ? '${formatDuration(time)} · ${formatNumber(grams, grams < 10 ? 1 : 0)} g en tout'
-                          : 'Un plateau par impression, tous dans le même projet.',
-                      style: TextStyle(color: context.colors.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              if (plates.several)
-                TextButton.icon(
-                  onPressed: studio.slicing ? null : plates.arrange,
-                  icon: const Icon(Icons.grid_view, size: 18),
-                  label: const Text('Tout répartir'),
-                ),
-            ],
-          ),
-        ),
-        if (_deleted case final String name)
-          Advice(
-            text: '« $name » est supprimé.',
-            kind: AdviceKind.note,
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            action: 'Annuler',
-            onAction: () async {
-              setState(() => _deleted = null);
-              await studio.undo();
-            },
-          ),
         Flexible(
           child: CustomScrollView(
             shrinkWrap: true,
             slivers: [
+              // The title goes up with the plates: the keyboard, when one is renamed, leaves little room.
+              SliverList.list(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 8, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Plateaux', style: context.texts.titleLarge),
+                              Text(
+                                filled.isNotEmpty && waiting == 0
+                                    ? '${formatDuration(time)} · ${formatNumber(grams, grams < 10 ? 1 : 0)} g en tout'
+                                    : 'Un plateau par impression, tous dans le même projet.',
+                                style: TextStyle(color: context.colors.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (plates.several)
+                          TextButton.icon(
+                            onPressed: studio.slicing ? null : plates.arrange,
+                            icon: const Icon(Icons.grid_view, size: 18),
+                            label: const Text('Tout répartir'),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (_deleted case final String name)
+                    Advice(
+                      text: '« $name » est supprimé.',
+                      kind: AdviceKind.note,
+                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      action: 'Annuler',
+                      onAction: () async {
+                        setState(() => _deleted = null);
+                        await studio.undo();
+                      },
+                    ),
+                ],
+              ),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
                 sliver: SliverGrid.list(
