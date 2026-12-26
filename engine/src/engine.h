@@ -54,6 +54,9 @@ typedef struct sc_window {
    without waiting for a picture that is being drawn: the thread that calls is the one of the interface. */
 SC_API int  sc_view_window(sc_engine *engine, void *native_window, int width, int height);
 SC_API void sc_view_resize(sc_engine *engine, int width, int height);
+/* Leaves the GPU alone until it is called again with 0, which the iPhone wants of an app that nobody sees. When it returns, nothing is
+   being drawn any more. What needs a picture meanwhile waits. */
+SC_API void sc_view_pause(sc_engine *engine, int on);
 /* Draws the view and copies it as RGBA, first row on top. For platforms without a native window. */
 SC_API int sc_view_read(sc_engine *engine, int width, int height, uint8_t *rgba);
 /* Increases each time something visible changed. */

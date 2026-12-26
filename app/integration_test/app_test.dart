@@ -14,7 +14,7 @@ void main() {
 
   testWidgets('slices on the phone', (tester) async {
     late Studio studio;
-    await tester.pumpWidget(app.SlicerApp(start: () async => studio = await app.startStudio(AndroidDevice())));
+    await tester.pumpWidget(app.SlicerApp(start: () async => studio = await app.startStudio(PhoneDevice())));
     Future<void> until(bool Function() ready, String what) async {
       final end = DateTime.now().add(const Duration(minutes: 3));
       while (!ready()) {

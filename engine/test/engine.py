@@ -25,6 +25,7 @@ class Engine:
         lib.sc_give_way.argtypes = [ctypes.c_void_p]
         d, p, i = ctypes.c_double, ctypes.c_void_p, ctypes.c_int
         lib.sc_view_resize.argtypes = [p, i, i]
+        lib.sc_view_pause.argtypes = [p, i]
         lib.sc_view_read.argtypes = [p, i, i, ctypes.c_char_p]
         lib.sc_view_revision.argtypes = [p]
         lib.sc_view_revision.restype = ctypes.c_int64
@@ -78,6 +79,9 @@ class Engine:
         if file:
             write_png(file, width, height, pixels.raw)
         return pixels.raw
+
+    def pause(self, on):
+        self.lib.sc_view_pause(self.handle, int(on))
 
     def pick(self, x, y):
         out = (ctypes.c_double * 10)()

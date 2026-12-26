@@ -39,7 +39,7 @@ private object Kept {
     val worker: ExecutorService = Executors.newSingleThreadExecutor()
 }
 
-/** What `AndroidDevice` (lib/platform.dart) asks from the phone. */
+/** What `PhoneDevice` (lib/platform.dart) asks from the phone. */
 class MainActivity : FlutterActivity() {
     private lateinit var channel: MethodChannel
     private val files get() = Kept.files ?: ModelFiles(applicationContext).also { Kept.files = it }
@@ -70,7 +70,7 @@ class MainActivity : FlutterActivity() {
 
     private fun handle(engine: FlutterEngine, call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "folders" -> result.success(mapOf("data" to filesDir.path, "cache" to cacheDir.path))
+            "folders" -> result.success(mapOf("library" to "libslicer_engine.so", "data" to filesDir.path, "cache" to cacheDir.path))
             "pick" -> {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)

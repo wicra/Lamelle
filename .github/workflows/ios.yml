@@ -1,11 +1,14 @@
-# Builds the engine for the iPhone on a Mac of GitHub. By hand only, for now: gh workflow run ios.yml
+# Builds the engine and the app for the iPhone on a Mac of GitHub, and tries them on a simulated one. By hand only, for now.
 name: iOS
 on:
   workflow_dispatch:
+    inputs:
+      engine: { type: boolean, default: true, description: Builds the engine too }
 env:
   WORK: /Users/runner/engine-work
 jobs:
   engine:
+    if: inputs.engine
     runs-on: macos-15
     timeout-minutes: 120
     strategy:
@@ -57,3 +60,58 @@ jobs:
         with:
           path: ${{ env.WORK }}/prefix
           key: ios-deps-${{ matrix.sdk }}-${{ hashFiles('engine/scripts/*-deps.sh') }}
+      - name: Sources
+        run: engine/scripts/fetch-engine.sh "$WORK/elegooslicer"
+      - name: Engine
+        run: |
+          cmake -S engine -B "$WORK/engine" -G Ninja $TOOLCHAIN -DCMAKE_BUILD_TYPE=Release -DELEGOO_DIR="$WORK/elegooslicer" \
+                -DCMAKE_PREFIX_PATH="$WORK/prefix" -DCMAKE_FIND_ROOT_PATH="$WORK/prefix"
+          ninja -k 0 -C "$WORK/engine" slicer_engine > build.log 2>&1 || { grep -aE 'error|ndefined|referenced from' build.log | head -120; tail -5 build.log; exit 1; }
+          ccache -s | head -8
+          strip -x "$WORK/engine/slicer_engine.framework/slicer_engine"
+          mkdir out && tar -C "$WORK/engine" -cf out/slicer_engine.tar slicer_engine.framework
+          ls -la out "$WORK/engine/slicer_engine.framework"
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ios-ccache-${{ matrix.sdk }}-${{ github.run_id }}-engine
+      - uses: actions/upload-artifact@v4
+        with: { name: 'engine-${{ matrix.sdk }}', path: out/slicer_engine.tar, if-no-files-found: error, retention-days: 3 }
+
+  # Printer profiles and translations: the same as for Android.
+  resources:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: packed/resources.zip
+          key: engine-resources-${{ hashFiles('engine/scripts/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq gettext zip
+          engine/scripts/fetch-engine.sh "$RUNNER_TEMP/elegooslicer"
+          mkdir -p packed && engine/scripts/pack-resources.sh "$RUNNER_TEMP/elegooslicer" "$PWD/packed/resources"
+      - uses: actions/upload-artifact@v4
+        with: { name: engine-resources, path: packed/resources.zip, if-no-files-found: error, retention-days: 3 }
+
+  # Without the engine first: whether what is written for the iPhone compiles does not depend on it.
+  app:
+    needs: resources
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run: { working-directory: app }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: engine-resources, path: app/assets/engine }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: 3.50.4, cache: true }
+      - run: flutter pub get
+      - run: |
+          mkdir -p ios/engine/iphonesimulator/slicer_engine.framework
+          flutter build ios --simulator --debug --verbose > build.log 2>&1 || { grep -aE 'error:|warning: .*Runner|FAILED|Error' build.log | sort -u | head -60; tail -20 build.log; exit 1; }
+          ls -la build/ios/iphonesimulator/Runner.app build/ios/iphonesimulator/Runner.app/Frameworks

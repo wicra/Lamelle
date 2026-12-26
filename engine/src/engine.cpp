@@ -265,6 +265,7 @@ int sc_view_window(sc_engine *handle, void *native_window, int width, int height
     return guarded([&] { return handle->engine->view.attach_window(native_window, width, height) ? 1 : 0; }, 0);
 }
 void sc_view_resize(sc_engine *handle, int width, int height) { handle->engine->view.resize(width, height); }
+void sc_view_pause(sc_engine *handle, int on) { handle->engine->view.pause(on != 0); }
 int  sc_view_read(sc_engine *handle, int width, int height, uint8_t *rgba)
 {
     return guarded([&] { return handle->engine->view.read(width, height, rgba) ? 1 : 0; }, 0);

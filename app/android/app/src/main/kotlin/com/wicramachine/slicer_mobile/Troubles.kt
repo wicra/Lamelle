@@ -18,7 +18,7 @@ object Troubles {
         val chip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
         return mapOf(
             "phone" to "${Build.MANUFACTURER} ${Build.MODEL}",
-            "android" to "${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})",
+            "system" to "Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})",
             "chip" to chip,
             "memory" to (memory.totalMem shr 20).toInt(),
             "stops" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) stops(manager) else emptyList<Any>(),

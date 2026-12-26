@@ -20,7 +20,7 @@ import 'ui/widgets.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   registerEngineLicenses();
-  runApp(SlicerApp(start: () => startStudio(Platform.isAndroid ? AndroidDevice() : DesktopDevice())));
+  runApp(SlicerApp(start: () => startStudio(Platform.isAndroid || Platform.isIOS ? PhoneDevice() : DesktopDevice())));
 }
 
 /// Changes with each update of the printer profiles: they are then unpacked again.

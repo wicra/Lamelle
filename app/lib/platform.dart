@@ -71,8 +71,9 @@ abstract interface class Device {
   Future<bool> installLater(String? path);
 }
 
-class AndroidDevice implements Device {
-  AndroidDevice() {
+/// Android (MainActivity.kt) and the iPhone (Phone.swift).
+class PhoneDevice implements Device {
+  PhoneDevice() {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'opened') _opened.add(_file(call.arguments));
       if (call.method == 'recalled') _recalled.add(null);
@@ -91,7 +92,7 @@ class AndroidDevice implements Device {
   @override
   Future<Folders> folders() async {
     final map = (await _channel.invokeMapMethod<String, String>('folders'))!;
-    return Folders(library: 'libslicer_engine.so', data: map['data']!, cache: map['cache']!);
+    return Folders(library: map['library']!, data: map['data']!, cache: map['cache']!);
   }
 
   @override
@@ -234,7 +235,7 @@ class DesktopDevice implements Device {
   @override
   Future<Map<String, dynamic>> troubles() async => {
     'phone': 'PC',
-    'android': Platform.operatingSystemVersion,
+    'system': Platform.operatingSystemVersion,
     'chip': '',
     'memory': 0,
     'stops': const <Object>[],

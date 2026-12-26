@@ -71,7 +71,7 @@ class Troubles {
     String ms(String key) => '${(speed[key] as num).toStringAsFixed(1)} ms';
     final text = StringBuffer()
       ..writeln('Lamelle ${const String.fromEnvironment('APP_VERSION', defaultValue: 'de développement')}')
-      ..writeln('Téléphone : ${told['phone']}, Android ${told['android']}, ${told['chip']}, ${told['memory']} Mo, ${Platform.numberOfProcessors} cœurs')
+      ..writeln('Téléphone : ${told['phone']}, ${told['system']}, ${told['chip']}, ${told['memory']} Mo, ${Platform.numberOfProcessors} cœurs')
       ..writeln('Dessin : ${speed['gpu']}, ${speed['width']} × ${speed['height']}')
       ..writeln('  ${speed['pictures']} images, dont ${speed['light']} allégées à ${speed['segments']} segments au plus')
       ..writeln(

@@ -1185,6 +1185,26 @@ class View(unittest.TestCase):
         engine("view.look", direction="iso")
         time.sleep(0.35)
 
+    def test_nothing_is_drawn_while_the_app_is_hidden(self):
+        """What needs a picture waits for the user to come back."""
+        self.addCleanup(lambda: engine.pause(False))
+        self.addCleanup(lambda: engine.lib.sc_view_window(engine.handle, None, 0, 0))
+        engine.lib.sc_view_window(engine.handle, 1, 300, 500)
+        engine("shape.add", shape="cube", size=30)
+        for _ in range(20):
+            engine("view.look", direction="top")  # it is drawing
+            engine.pause(True)
+            drawn, taken = engine("view.speed")["pictures"], []
+            other = threading.Thread(target=lambda: taken.append(engine.picture(200, 200)))
+            other.start()
+            time.sleep(0.03)
+            self.assertEqual((engine("view.speed")["pictures"], taken), (drawn, []))
+            engine.pause(False)
+            other.join(20)
+            self.assertEqual(len(taken), 1)
+        engine.pause(True)
+        engine.pause(True)
+
     def test_the_preview_brings_what_is_printed_close(self):
         """Not the line that cleans the nozzle at the edge of the plate."""
         reset()

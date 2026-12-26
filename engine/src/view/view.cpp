@@ -66,11 +66,11 @@ void View::run()
     Clock::time_point ready{};         // for the next picture: some time stays for the rest of the phone
     Clock::time_point still{};         // when what does not move any more is drawn whole
     bool              partial = false; // the window does not show everything
-    const auto        busy    = [this] { return m_quit || !m_jobs.empty(); };
+    const auto        busy    = [this] { return m_quit || m_paused || !m_jobs.empty(); };
 
     std::unique_lock<std::mutex> lock(m_queue_mutex);
     while (true) {
-        while (!m_jobs.empty()) {
+        while (!m_jobs.empty() && !m_paused) {
             Job job = std::move(m_jobs.front());
             m_jobs.pop_front();
             lock.unlock();
@@ -80,6 +80,14 @@ void View::run()
             lock.lock();
         }
         if (m_quit) break;
+        if (m_paused) {
+            m_resting = true;
+            m_rests_now.notify_all();
+            m_wake.wait(lock, [this] { return m_quit || !m_paused; });
+            m_resting = false;
+            m_dirty   = true;
+            continue;
+        }
         if (!renderer || !renderer->has_window()) {
             m_wake.wait(lock, busy);
             continue;
@@ -131,6 +139,14 @@ void View::post(Job job)
         m_jobs.push_back(std::move(job));
     }
     m_wake.notify_all();
+}
+
+void View::pause(bool on)
+{
+    std::unique_lock<std::mutex> lock(m_queue_mutex);
+    m_paused = on;
+    m_wake.notify_all();
+    if (on) m_rests_now.wait(lock, [this] { return m_resting || m_quit || !m_paused; });
 }
 
 void View::on_gl(const Job &job)

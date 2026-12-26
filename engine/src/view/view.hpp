@@ -100,6 +100,8 @@ public:
     // Called by the main thread of the app: does not wait for the drawing. Null takes the window back.
     bool    attach_window(void *native_window, int width, int height);
     void    resize(int width, int height);
+    // Nothing is drawn from the return of pause(true) to pause(false).
+    void    pause(bool on);
     // segments: of the layers, at most. 0: all of them.
     bool    read(int width, int height, uint8_t *rgba);
     void    set_read_segments(size_t segments) { m_read_segments = segments; }
@@ -224,9 +226,9 @@ private:
 
     std::thread             m_thread;
     std::mutex              m_queue_mutex;
-    std::condition_variable m_wake;
+    std::condition_variable m_wake, m_rests_now;
     std::deque<Job>         m_jobs;
-    bool                    m_quit  = false;
+    bool                    m_quit = false, m_paused = false, m_resting = false;
     bool                    m_dirty = false;
     std::atomic<int64_t>    m_revision{0};
     std::atomic<size_t>     m_read_segments{0};

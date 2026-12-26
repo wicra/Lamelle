@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -334,7 +335,11 @@ class _PlateViewState extends State<PlateView> with SingleTickerProviderStateMix
         child: SizedBox.fromSize(
           size: _size,
           child: _texture != null
-              ? Texture(textureId: _texture!, filterQuality: FilterQuality.low)
+              // The iPhone gives the rows of the picture from the bottom.
+              ? Transform.scale(
+                  scaleY: Platform.isIOS ? -1 : 1,
+                  child: Texture(textureId: _texture!, filterQuality: FilterQuality.low),
+                )
               : RawImage(image: _image, fit: BoxFit.fill, filterQuality: FilterQuality.low),
         ),
       );
