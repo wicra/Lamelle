@@ -31,10 +31,18 @@ L'app liste alors les imprimantes que Home Assistant connaît.
 | Lumière, vitesse | ✅ | ✅ si l'intégration les propose |
 | Chauffer, ventiler | ✅ | ✅ |
 | Fichiers de l'imprimante : relancer, supprimer | ✅ | ✅ |
-| Images des fichiers, historique, vidéos | ✅ | ➖ |
-| Déplacer la tête, charger une bobine, mesurer le plateau | ✅ | ➖ |
-| Problème de l'imprimante et quoi faire | ✅ | ✅, sauf la raison d'une pause : l'intégration ne la donne pas |
+| Problème de l'imprimante et quoi faire | ✅ | ✅ ; la raison d'une pause : étendue |
 | Sonner quand l'impression finit ou s'arrête, app fermée | ✅ | ✅ |
+| Images des fichiers, historique, vidéos | ✅ | étendue |
+| Déplacer la tête, charger une bobine, mesurer le plateau, arrêt d'urgence | ✅ | étendue |
+| Tester le Canvas | ✅, page ouverte | étendue, même app fermée |
+| Vérifier les bobines avant d'imprimer | ➖ | étendue |
+| Filmer, choisir la face du plateau au lancement | ✅ | étendue |
+| Décompter les bobines | ce qui est lancé d'ici | étendue : tout ce qui est imprimé |
+| Fichiers de plus de 100 Mo | ✅ | étendue |
+
+**Étendue** : avec une version de l'intégration qui n'est pas encore diffusée. L'app demande à votre Home Assistant ce qu'il sait faire, et
+ne montre que cela : rien à régler le jour où vous l'aurez.
 
 ## Sécurité
 
@@ -53,4 +61,4 @@ L'app liste alors les imprimantes que Home Assistant connaît.
 | « Aucune imprimante Elegoo dans ce Home Assistant… » | Installer l'intégration Elegoo Printer, puis y ajouter l'imprimante. |
 | « Home Assistant refuse cette clé. » | La copier en entier. Home Assistant ne la montre qu'une fois : en cas de doute, en créer une autre. |
 | « Home Assistant a bloqué cet appareil après trop d'essais. » | Retirer l'adresse du fichier `ip_bans.yaml` de Home Assistant, puis le relancer. |
-| L'envoi d'un très gros fichier échoue | Un intermédiaire (Cloudflare, proxy) limite souvent la taille à 100 Mo. Envoyer ce fichier depuis la maison. |
+| L'envoi d'un très gros fichier échoue | Un intermédiaire (Cloudflare, proxy) limite souvent la taille à 100 Mo. Envoyer ce fichier depuis la maison ; la version étendue de l'intégration le reçoit en morceaux. |

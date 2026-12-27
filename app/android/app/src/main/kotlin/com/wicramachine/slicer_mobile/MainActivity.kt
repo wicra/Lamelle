@@ -128,7 +128,7 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "alert" -> {
-                FollowService.alert(applicationContext, call.argument<String>("title")!!, call.argument<String>("text")!!)
+                FollowService.alert(applicationContext, call.argument<String>("title")!!, call.argument<String>("text")!!, call.argument<String>("about")!!)
                 result.success(null)
             }
             "browse" -> {

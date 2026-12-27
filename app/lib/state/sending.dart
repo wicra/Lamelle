@@ -19,15 +19,14 @@ extension Sending on Studio {
     required void Function(int at, double? part) progress,
   }) async {
     sending = true;
-    final free = follow.printer == null || follow.follows(printer);
-    final followed = start != null && alert && free && await follow.prepare(printer);
+    final followed = start != null && alert && await follow.prepare(printer);
     var told = -1;
     void tell(int at, double? part) {
       progress(at, part);
       final percent = ((at + (part ?? 1)) / files.length * 100).floor();
       if (percent == told) return;
       told = percent;
-      unawaited(followed ? follow.sending(percent) : device.working('Envoi à l’imprimante', percent));
+      unawaited(followed ? follow.sending(printer, percent) : device.working('Envoi à l’imprimante', percent));
     }
 
     // Shown when the user is elsewhere.
@@ -43,7 +42,7 @@ extension Sending on Studio {
           ? '${files.length} fichiers envoyés à l’imprimante'
           : 'Fichier envoyé à l’imprimante';
     } catch (_) {
-      if (followed) unawaited(follow.end());
+      if (followed) unawaited(follow.end(printer));
       rethrow;
     } finally {
       sending = false;

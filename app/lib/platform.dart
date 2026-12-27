@@ -47,7 +47,8 @@ abstract interface class Device {
   Future<void> unfollow();
 
   /// Calls the user.
-  Future<void> alert(String title, String text);
+  /// Takes the place of the one before [about] the same thing.
+  Future<void> alert(String title, String text, {String about = ''});
 
   /// The user touched one of these.
   Stream<void> get recalled;
@@ -141,7 +142,7 @@ class PhoneDevice implements Device {
   Future<void> unfollow() => _channel.invokeMethod('unfollow');
 
   @override
-  Future<void> alert(String title, String text) => _channel.invokeMethod('alert', {'title': title, 'text': text});
+  Future<void> alert(String title, String text, {String about = ''}) => _channel.invokeMethod('alert', {'title': title, 'text': text, 'about': about});
 
   @override
   Stream<void> get recalled => _recalled.stream;
@@ -239,7 +240,7 @@ class DesktopDevice implements Device {
   Future<void> unfollow() async {}
 
   @override
-  Future<void> alert(String title, String text) async {}
+  Future<void> alert(String title, String text, {String about = ''}) async {}
 
   @override
   Stream<void> get recalled => const Stream.empty();

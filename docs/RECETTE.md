@@ -23,6 +23,8 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 | 9 | Regarder les couches | Couche par couche, par type de ligne, vitesse, débit… | 🤖 📱 |
 | 10 | Envoyer à l'imprimante | La bonne bobine pour chaque filament, puis « lancée » | 🤖 👤 |
 | 11 | Suivre | Couche, temps restant, caméra, pause, arrêt | 🤖 👤 |
+| 11 bis | « Tester le Canvas » | Chaque bobine essayée, la raison et quoi faire pour celle qui bloque ; la buse refroidit | 🤖 👤 |
+| 11 ter | Deux imprimantes qui impriment | Toutes deux en direct dans la liste, une seule notification pour les deux | 🤖 |
 | 12 | Fermer l'app pendant une impression | Le téléphone sonne à la pause, à l'erreur et à la fin ; toucher l'alerte ouvre la page de l'imprimante | 🤖 📱 👤 |
 | 13 | Fermer et rouvrir l'app | Tout est à sa place | 🤖 📱 |
 
@@ -56,7 +58,7 @@ Ce que l'app doit savoir faire, et comment on le vérifie.
 | Où | Quoi | Nombre |
 |---|---|---|
 | `engine/test/test_engine.py` | Chaque fonction du moteur, et la comparaison du G-code avec ElegooSlicer | 284 |
-| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 303 |
+| `app/test/` | Les écrans, avec le vrai moteur, une imprimante et un Home Assistant simulés | 315 |
 | `app/integration_test/` | L'app installée sur un téléphone Android simulé : parcours, impression suivie app fermée, mise à jour, grosse pièce | 4 parcours |
 
 Avant une version, deux programmes agissent au hasard pendant des heures : `engine/test/monkey.py` appelle toutes les fonctions du moteur, vérifie

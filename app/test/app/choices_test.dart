@@ -361,11 +361,11 @@ void main() {
     // Lost for a moment: the notification says it, and keeps what was known.
     await printer.close();
     await phone.until(() => device.followed.last.contains('Ne répond pas en ce moment. Dernière nouvelle : 50\u00A0%'));
-    expect(follow.printer, isNotNull);
+    expect(follow.printers, isNotEmpty);
     expect(device.alerts, isEmpty);
 
     // For too long: the user is told, once.
-    await phone.until(() => follow.printer == null);
+    await phone.until(() => follow.printers.isEmpty);
     expect(device.alerts.single, startsWith('L’imprimante ne répond plus\nNeptune : '));
     await phone.wait(600);
     expect(device.alerts, hasLength(1));

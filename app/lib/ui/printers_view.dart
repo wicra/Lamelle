@@ -6,14 +6,49 @@ import 'package:material_ui/material_ui.dart';
 import '../printer/centauri2.dart';
 import '../printer/home_assistant.dart';
 import '../printer/link.dart';
+import '../state/glance.dart';
 import '../state/printers.dart';
 import '../state/studio.dart';
 import 'monitor_page.dart';
+import 'printer_widgets.dart';
 import 'widgets.dart';
 
-/// The printers of the user.
-class PrintersPage extends StatelessWidget {
+/// The printers of the user, and what each is doing.
+class PrintersPage extends StatefulWidget {
   const PrintersPage({super.key});
+
+  @override
+  State<PrintersPage> createState() => _PrintersPageState();
+}
+
+class _PrintersPageState extends State<PrintersPage> with WidgetsBindingObserver {
+  late final PrintersGlance _glance = PrintersGlance(context.readStudio);
+
+  @override
+  void initState() {
+    super.initState();
+    _glance;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _glance.sleep();
+    if (state == AppLifecycleState.resumed && (ModalRoute.of(context)?.isCurrent ?? false)) _glance.wake();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _glance.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(Widget page) async {
+    _glance.sleep();
+    await openPage<void>(context, page);
+    if (mounted) _glance.wake();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +57,7 @@ class PrintersPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const FitText('Mes imprimantes', alignment: Alignment.centerLeft)),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => openPage<void>(context, const AddPrinterPage()),
+        onPressed: () => _open(const AddPrinterPage()),
         icon: const Icon(Icons.add),
         label: const Text('Ajouter'),
       ),
@@ -34,30 +69,107 @@ class PrintersPage extends StatelessWidget {
                   child: Text('Ajoutez votre imprimante pour lancer et suivre vos impressions depuis le téléphone.', textAlign: TextAlign.center),
                 ),
               )
-            : ListView(
-                children: [
-                  for (final (i, p) in list.indexed)
-                    ListTile(
-                      leading: const Icon(Icons.print_outlined),
-                      title: Text(p.name),
-                      subtitle: Text('${p.kind.label} · ${p.place}'),
-                      onTap: () => openPage<void>(context, MonitorPage(printer: p)),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (choice) async {
-                          if (choice == 'edit') {
-                            await openPage<void>(context, AddPrinterPage(index: i));
-                          } else if (await confirm(context, 'Oublier « ${p.name} » ?', yes: 'Oublier') ?? false) {
-                            await studio.savePrinters([...list]..removeAt(i));
-                          }
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'edit', child: Text('Modifier')),
-                          PopupMenuItem(value: 'delete', child: Text('Oublier')),
-                        ],
+            : ListenableBuilder(
+                listenable: Listenable.merge([_glance, studio.follow]),
+                builder: (context, _) => ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                  children: [
+                    for (final (i, p) in list.indexed)
+                      _PrinterCard(
+                        printer: p,
+                        status: _glance.of(p),
+                        heard: _glance.heard(p),
+                        followed: studio.follow.follows(p),
+                        onOpen: () => _open(MonitorPage(printer: p)),
+                        menu: PopupMenuButton<String>(
+                          onSelected: (choice) async {
+                            if (choice == 'edit') {
+                              await _open(AddPrinterPage(index: i));
+                            } else if (await confirm(context, 'Oublier « ${p.name} » ?', yes: 'Oublier') ?? false) {
+                              await studio.follow.end(p);
+                              await studio.savePrinters([...list]..removeAt(i));
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'edit', child: Text('Modifier')),
+                            PopupMenuItem(value: 'delete', child: Text('Oublier')),
+                          ],
+                        ),
                       ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _PrinterCard extends StatelessWidget {
+  const _PrinterCard({required this.printer, required this.status, required this.heard, required this.followed, required this.onOpen, required this.menu});
+
+  final SavedPrinter printer;
+  final PrinterStatus? status;
+  final bool heard, followed;
+  final VoidCallback onOpen;
+  final Widget menu;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = status, live = s == null ? null : describePrint(s), wrong = s?.problems.firstOrNull, quiet = context.colors.onSurfaceVariant;
+    final (color, text) = switch (s) {
+      null when !heard => (quiet, 'Connexion…'),
+      null => (quiet, 'Ne répond pas pour le moment'),
+      _ when wrong != null || s.state == PrinterState.error => (context.colors.error, live ?? stateName(s.state)),
+      _ when s.state == PrinterState.idle => (context.colors.tertiary, stateName(s.state)),
+      _ => (context.colors.primary, live ?? stateName(s.state)),
+    };
+    return Card.filled(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      color: context.colors.surfaceContainer,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 4, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(printer.name, style: context.texts.titleMedium!.copyWith(fontWeight: FontWeight.w700)),
+                  ),
+                  if (followed)
+                    Tooltip(
+                      message: 'Vous serez prévenu de la fin ou d’un arrêt',
+                      child: Icon(Icons.notifications_active, size: 20, color: context.colors.primary),
                     ),
+                  menu,
                 ],
               ),
+              Row(
+                children: [
+                  Icon(Icons.circle, size: 10, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(text)),
+                  const SizedBox(width: 12),
+                ],
+              ),
+              if (s != null && s.active)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 10, 12, 2),
+                  child: LinearProgressIndicator(value: (s.progress ?? 0) / 100, minHeight: 6, borderRadius: BorderRadius.circular(3)),
+                ),
+              if (wrong != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 6, 12, 0),
+                  child: Text(wrong, style: TextStyle(color: context.colors.error)),
+                ),
+              const SizedBox(height: 4),
+              Text('${printer.kind.label} · ${printer.place}', style: TextStyle(fontSize: 12.5, color: quiet)),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -3,10 +3,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slicer_mobile/state/printers.dart';
+import 'package:slicer_mobile/ui/print_sheet.dart';
 import 'package:slicer_mobile/ui/widgets.dart';
 
 import '../fake_centauri.dart';
 import '../fake_home_assistant.dart';
+import '../fake_klipper.dart';
 import '../support.dart';
 
 /// Those that one seldom touches: each does what it says, once the user agreed.
@@ -254,6 +256,64 @@ void main() {
     await phone.until(() => find.textContaining('cube').evaluate().isEmpty);
     expect(printer.past.map((p) => p['task_name']), isNot(contains('cube.gcode')));
     await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('several printers at a glance, and all their prints followed', (tester) async {
+    final home = FakeHomeAssistant()..modernize();
+    final neptune = FakeKlipper()
+      ..state = 'printing'
+      ..progress = .42
+      ..file = 'a.gcode';
+    await home.open();
+    await neptune.open();
+    addTearDown(home.close);
+    final phone = await Phone.ready(tester, folder);
+    final studio = phone.studio, device = phone.device;
+    final salon = SavedPrinter(kind: PrinterKind.homeAssistant, name: 'Salon', host: home.url, code: 'long', serial: 'entry1', longLived: true);
+    final klipper = SavedPrinter(kind: PrinterKind.klipper, name: 'Neptune', host: neptune.host);
+    await studio.savePrinters([salon, klipper, const SavedPrinter(kind: PrinterKind.klipper, name: 'Garage', host: '127.0.0.1:1')]);
+    await phone.tap(Icons.more_vert);
+    await phone.tap('Mes imprimantes');
+    await phone.until(
+      () =>
+          find.text('Prête').evaluate().isNotEmpty &&
+          find.textContaining('42\u00A0%').evaluate().isNotEmpty &&
+          find.text('Ne répond pas pour le moment').evaluate().isNotEmpty,
+    );
+    home.change({'sensor.current_status': 'printing', 'sensor.print_status': 'printing', 'sensor.percent_complete': '10'});
+    await phone.until(() => find.textContaining('10\u00A0%').evaluate().isNotEmpty);
+
+    // Both are followed, in one notification.
+    await studio.followPrint(klipper);
+    await studio.followPrint(salon);
+    await phone.until(() => find.byIcon(Icons.notifications_active).evaluate().length == 2);
+    await phone.until(() => device.followed.isNotEmpty && device.followed.last.contains('10\u00A0%') && device.followed.last.contains('42\u00A0%'));
+    expect(device.followed.last, startsWith('2 impressions suivies · Neptune : '));
+    expect(studio.prefs['followed'], [klipper.key, salon.key]);
+    await phone.shoot('144-several-printers');
+
+    // One ends: the user is told which, and the other goes on.
+    neptune
+      ..state = 'complete'
+      ..progress = 1;
+    await phone.until(() => device.alerts.isNotEmpty);
+    expect(device.alerts.single, contains('Neptune : '));
+    expect((studio.follow.follows(klipper), studio.follow.follows(salon)), (false, true));
+    await phone.until(() => device.followed.last.startsWith('Salon · '));
+    expect(studio.prefs['followed'], [salon.key]);
+
+    // Its page, and back to all of them.
+    await phone.tap('Salon');
+    await phone.until(() => find.text('Contrôle').evaluate().isNotEmpty);
+    await phone.back();
+    await phone.until(() => find.textContaining('10\u00A0%').evaluate().isNotEmpty);
+    await phone.tap(find.byType(PopupMenuButton<String>).first);
+    await phone.tap('Oublier');
+    await phone.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Oublier')));
+    await phone.until(() => studio.savedPrinters.length == 2);
+    expect(studio.follow.printers, isEmpty);
+    await phone.stop();
+    await neptune.close();
   }, skip: noEngine != false);
 
   testWidgets('one printer among two, and one that refuses', (tester) async {

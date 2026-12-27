@@ -93,10 +93,6 @@ extension StartedPrints on Studio {
 
   /// Follows a print, and says so when the phone does not let it.
   Future<void> followPrint(SavedPrinter printer, [PrinterStatus? now]) async {
-    final other = follow.printer;
-    if (other != null && !follow.follows(printer)) {
-      notify('Le téléphone suit une impression à la fois : vous ne serez plus prévenu pour ${other.name}.');
-    }
     if (!await follow.begin(printer, now)) {
       notify('Les notifications de $appName sont coupées dans les réglages du téléphone : vous ne serez pas prévenu.', error: true);
     }

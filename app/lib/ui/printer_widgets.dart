@@ -22,7 +22,7 @@ String? describePrint(PrinterStatus s) {
   return [
     if (s.state == PrinterState.paused) 'En pause',
     if (s.progress != null) '${s.progress!.floor()}\u00A0%',
-    if (s.remaining != null && s.state == PrinterState.printing) 'encore ${formatDuration(s.remaining!)}',
+    if (s.remaining != null && s.remaining! > Duration.zero && s.state == PrinterState.printing) 'encore ${formatDuration(s.remaining!)}',
   ].join(' · ');
 }
 

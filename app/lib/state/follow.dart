@@ -67,159 +67,222 @@ class PrintAlarm {
       (s.layer != null && s.totalLayers != null && s.totalLayers! > 0 && s.layer! >= s.totalLayers!);
 }
 
-/// Follows a print until its end, app hidden or phone locked, behind a notification: the phone calls the user when the print waits,
-/// stops or ends. The screens that already talk to the printer tell what they hear: it accepts few connections.
+/// A print that is followed, and what was last said about it.
+class _Followed {
+  _Followed(this.printer);
+
+  final SavedPrinter printer;
+  final alarm = PrintAlarm();
+  PrinterLink? link;
+
+  /// When it last said something, and since when it is followed.
+  DateTime heard = DateTime.now();
+  final since = DateTime.now();
+
+  /// In the notification.
+  String text = 'L’impression commence…';
+  int? percent;
+  bool silent = false, asking = false;
+
+  void hangUp() {
+    final old = link;
+    link = null;
+    unawaited(old?.close());
+  }
+}
+
+/// Follows prints until their end, app hidden or phone locked, behind a notification: the phone calls the user when one waits,
+/// stops or ends. The screens that already talk to a printer tell what they hear: it accepts few connections.
 class PrintFollow extends ChangeNotifier {
   PrintFollow(this._studio, {this.pace = const Duration(seconds: 45), this.silence = const Duration(hours: 1)});
 
   final Studio _studio;
 
-  /// How often the printer is asked, when no screen does.
+  /// How often a printer is asked, when no screen does.
   final Duration pace;
 
   /// How long a printer may say nothing before the phone gives up.
   final Duration silence;
 
-  /// The one followed; null for none.
-  SavedPrinter? printer;
+  /// By [SavedPrinter.key], the one chosen last at the end.
+  final _all = <String, _Followed>{};
 
-  /// The page of this printer is on the screen.
-  bool looking = false;
+  /// Those that are followed.
+  List<SavedPrinter> get printers => [for (final one in _all.values) one.printer];
 
-  PrintAlarm _alarm = PrintAlarm();
-  PrinterLink? _link;
+  /// The printer whose page is on the screen.
+  SavedPrinter? looking;
+
   Timer? _timer;
-  DateTime _heard = DateTime.now(), _since = DateTime.now();
-  ({String text, int? percent})? _shown;
-  bool _asking = false, _disposed = false;
+  bool _disposed = false;
 
   static const _patience = Duration(minutes: 20);
 
-  bool follows(SavedPrinter other) => printer?.key == other.key;
+  bool follows(SavedPrinter other) => _all.containsKey(other.key);
 
   /// The file of a print to follow is on its way: [begin] comes next. False when the phone may not show it.
   Future<bool> prepare(SavedPrinter chosen, [PrinterStatus? now]) async {
     if (_disposed) return false;
-    _leave();
-    printer = chosen;
-    _alarm = PrintAlarm();
-    _heard = _since = DateTime.now();
+    _all.remove(chosen.key)?.hangUp();
+    final one = _all[chosen.key] = _Followed(chosen);
+    if (now != null) _describe(one, now);
     notifyListeners();
-    if (!await _show(now)) {
-      await end();
+    if (!await _show()) {
+      await end(chosen);
       return false;
     }
     return true;
   }
 
-  Future<void> sending(int percent) async {
-    if (printer case final SavedPrinter p) await _studio.device.follow(p.name, 'Envoi du fichier · $percent\u00A0%', percent);
+  Future<void> sending(SavedPrinter to, int percent) async {
+    if (_all[to.key] case final _Followed one) {
+      one
+        ..text = 'Envoi du fichier · $percent\u00A0%'
+        ..percent = percent;
+      await _show();
+    }
   }
 
   /// Follows the print that starts now, or that is on its way. False when the phone may not show it.
   Future<bool> begin(SavedPrinter chosen, [PrinterStatus? now]) async {
     if (!await prepare(chosen, now) || _disposed) return false;
-    _timer = Timer.periodic(pace, (_) => _ask());
+    _timer ??= Timer.periodic(pace, (_) => _all.values.toList().forEach(_ask));
     if (now != null) hear(chosen, now);
-    await _studio.setPref(_kept, printer?.key);
+    await _keep();
     return true;
   }
 
-  Future<void> end() async {
-    if (printer == null) return;
-    _leave();
-    printer = null;
-    notifyListeners();
-    await _studio.setPref(_kept, null);
-    await _studio.device.unfollow();
+  Future<void> end(SavedPrinter chosen) async {
+    final one = _all.remove(chosen.key);
+    if (one == null) return;
+    one.hangUp();
+    if (_all.isEmpty) {
+      _timer?.cancel();
+      _timer = null;
+    }
+    if (!_disposed) notifyListeners();
+    await _keep(but: chosen);
+    _all.isEmpty ? await _studio.device.unfollow() : await _show();
   }
 
-  /// In the preferences: which one was followed, for the case where the phone stops the app.
+  /// In the preferences: which ones were followed, for the case where the phone stops the app.
   static const _kept = 'followed';
+  Set<String> get _before => switch (_studio.prefs[_kept]) {
+    final String one => {one}, // the versions that followed one at a time
+    final List<dynamic> several => {...several.whereType<String>()},
+    _ => const {},
+  };
+  Future<void> _keep({SavedPrinter? but}) async {
+    final all = {..._before.where((key) => _studio.savedPrinters.any((p) => p.key == key)), ..._all.keys}..remove(but?.key);
+    await _studio.setPref(_kept, all.isEmpty ? null : all.toList());
+  }
+
+  /// The phone had stopped the app: asks the printers that were followed, but for the one that the plate asks already.
+  Future<void> recall() async {
+    for (final printer in _studio.savedPrinters) {
+      if (follows(printer) || !_before.contains(printer.key) || printer.key == _studio.linkedPrinter?.key) continue;
+      final link = printer.connect();
+      try {
+        hear(printer, await link.status());
+      } on PrinterException {
+        // Its page tells later.
+      } finally {
+        await link.close();
+      }
+    }
+  }
 
   /// See [PrintAlarm.expect].
-  void expect(SavedPrinter from) {
-    if (follows(from)) _alarm.expect();
-  }
+  void expect(SavedPrinter from) => _all[from.key]?.alarm.expect();
 
   /// What a screen just learnt.
   void hear(SavedPrinter from, PrinterStatus news) {
     if (_disposed) return;
-    if (printer == null && _studio.prefs[_kept] == from.key) {
+    final one = _all[from.key];
+    if (one == null) {
       // The phone had stopped the app; the print may still be on its way.
-      unawaited(news.active ? begin(from, news) : _studio.setPref(_kept, null));
+      if (_before.contains(from.key)) unawaited(news.active ? begin(from, news) : _keep(but: from));
       return;
     }
-    if (!follows(from)) return;
-    _heard = DateTime.now();
-    final told = _alarm.hear(news), late = !_alarm.begun && _heard.difference(_since) > _patience;
-    if (told != null) _call(told);
-    _alarm.over || late ? unawaited(end()) : unawaited(_show(news));
+    one
+      ..heard = DateTime.now()
+      ..silent = false;
+    final told = one.alarm.hear(news), late = !one.alarm.begun && one.heard.difference(one.since) > _patience;
+    if (told != null) _call(one, told);
+    if (one.alarm.over || late) {
+      unawaited(end(from));
+    } else {
+      _describe(one, news);
+      unawaited(_show());
+    }
   }
 
-  void _call(PrintNews news) {
+  void _call(_Followed one, PrintNews news) {
     const away = {AppLifecycleState.hidden, AppLifecycleState.paused, AppLifecycleState.detached};
-    if (looking && !away.contains(WidgetsBinding.instance.lifecycleState)) return; // it is before their eyes
-    unawaited(_studio.device.alert(news.title, '${printer!.name} : ${news.text}'));
+    if (looking?.key == one.printer.key && !away.contains(WidgetsBinding.instance.lifecycleState)) return; // it is before their eyes
+    unawaited(_studio.device.alert(news.title, '${one.printer.name} : ${news.text}', about: one.printer.key));
+  }
+
+  void _describe(_Followed one, PrinterStatus s) {
+    final percent = s.active ? s.progress?.floor() : null;
+    one
+      ..percent = percent
+      ..text = !s.active
+          ? 'L’impression commence…'
+          : [
+              if (s.state == PrinterState.paused) 'En pause' else ?s.activity,
+              if (percent != null) '$percent\u00A0%',
+              if (s.state == PrinterState.printing && s.remaining != null) 'fin ${formatEnd(s.remaining!)}',
+            ].join(' · ');
   }
 
   /// In the notification that stays. The phone lets the app sleep when this is not said now and then.
-  Future<bool> _show(PrinterStatus? s) {
-    final percent = s != null && s.active ? s.progress?.floor() : null;
-    final text = s == null || !s.active
-        ? 'L’impression commence…'
-        : [
-            if (s.state == PrinterState.paused) 'En pause' else ?s.activity,
-            if (percent != null) '$percent\u00A0%',
-            if (s.state == PrinterState.printing && s.remaining != null) 'fin ${formatEnd(s.remaining!)}',
-          ].join(' · ');
-    _shown = (text: text, percent: percent);
-    return _studio.device.follow(printer!.name, text, percent);
+  Future<bool> _show() {
+    String words(_Followed one) => one.silent ? 'Ne répond pas en ce moment. Dernière nouvelle : ${one.text}' : one.text;
+    if (_all.values.singleOrNull case final _Followed one) return _studio.device.follow(one.printer.name, words(one), one.percent);
+    // The bar is the one of the print that has the longest way to go.
+    final known = [for (final one in _all.values) ?one.percent]..sort();
+    return _studio.device.follow(
+      '${_all.length} impressions suivies',
+      [for (final one in _all.values) '${one.printer.name} : ${words(one)}'].join('\n'),
+      known.firstOrNull,
+    );
   }
 
-  Future<void> _ask() async {
-    final asked = printer;
-    if (asked == null || _asking) return;
-    final since = DateTime.now().difference(_heard);
+  Future<void> _ask(_Followed one) async {
+    if (one.asking) return;
+    final quiet = DateTime.now().difference(one.heard);
     // A screen talks to it: one connection is enough.
-    if (since < pace * .8) return _hangUp();
-    _asking = true;
+    if (quiet < pace * .8) return one.hangUp();
+    one.asking = true;
+    bool still() => !_disposed && identical(_all[one.printer.key], one);
     try {
-      final news = await (_link ??= asked.connect()).status();
-      if (follows(asked)) hear(asked, news);
+      final news = await (one.link ??= one.printer.connect()).status();
+      if (still()) hear(one.printer, news);
     } catch (e) {
       if (e is! PrinterException) debugPrint('Print not followed: $e');
-      _hangUp();
-      if (!follows(asked) || _disposed) return;
-      if (since > silence) {
-        _call((title: 'L’imprimante ne répond plus', text: 'Son impression n’est plus suivie.'));
-        await end();
-      } else if (since > pace * 3) {
-        await _studio.device.follow(printer!.name, 'Ne répond pas en ce moment. Dernière nouvelle : ${_shown?.text}', _shown?.percent);
+      one.hangUp();
+      if (!still()) return;
+      if (quiet > silence) {
+        _call(one, (title: 'L’imprimante ne répond plus', text: 'Son impression n’est plus suivie.'));
+        await end(one.printer);
       } else {
-        await _studio.device.follow(printer!.name, _shown?.text ?? '', _shown?.percent);
+        one.silent = quiet > pace * 3;
+        await _show();
       }
     } finally {
-      _asking = false;
+      one.asking = false;
+      if (!still()) one.hangUp();
     }
-  }
-
-  void _hangUp() {
-    final link = _link;
-    _link = null;
-    unawaited(link?.close());
-  }
-
-  void _leave() {
-    _timer?.cancel();
-    _timer = null;
-    _hangUp();
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _leave();
+    _timer?.cancel();
+    for (final one in _all.values) {
+      one.hangUp();
+    }
     super.dispose();
   }
 }

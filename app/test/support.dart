@@ -65,7 +65,7 @@ class TestDevice extends DesktopDevice {
   Future<void> unfollow() async => followed.clear();
 
   @override
-  Future<void> alert(String title, String text) async => alerts.add('$title\n$text');
+  Future<void> alert(String title, String text, {String about = ''}) async => alerts.add('$title\n$text');
 
   @override
   Stream<void> get recalled => touched.stream;

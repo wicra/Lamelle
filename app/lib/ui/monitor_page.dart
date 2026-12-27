@@ -35,7 +35,7 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _session = PrinterSession(context.readStudio, widget.printer);
-    _alarm.looking = true;
+    _alarm.looking = widget.printer;
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -53,7 +53,7 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _session.dispose();
-    _alarm.looking = false;
+    _alarm.looking = null;
     super.dispose();
   }
 
@@ -74,7 +74,7 @@ class _MonitorPageState extends State<MonitorPage> with WidgetsBindingObserver {
                 isSelected: on,
                 icon: const Icon(Icons.notifications_none),
                 selectedIcon: Icon(Icons.notifications_active, color: context.colors.primary),
-                onPressed: () => on ? _alarm.end() : context.readStudio.followPrint(widget.printer, _session.status),
+                onPressed: () => on ? _alarm.end(widget.printer) : context.readStudio.followPrint(widget.printer, _session.status),
               );
             },
           ),

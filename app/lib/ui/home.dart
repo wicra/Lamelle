@@ -67,8 +67,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
 
   /// The user touched what the phone said about a print.
   late final _recalled = _studio.device.recalled.listen((_) {
-    final printer = _studio.follow.printer ?? _studio.linkedPrinter;
-    if (mounted && printer != null && !_studio.follow.looking) openPage<void>(context, MonitorPage(printer: printer));
+    final follow = _studio.follow, several = follow.printers.length > 1;
+    if (!mounted || follow.looking != null) return;
+    if (several) return unawaited(openPage<void>(context, const PrintersPage()));
+    final printer = follow.printers.firstOrNull ?? _studio.linkedPrinter;
+    if (printer != null) openPage<void>(context, MonitorPage(printer: printer));
   });
 
   /// The settings stay open beside the plate on wide screens.
@@ -267,6 +270,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver impleme
     _recalled;
     WidgetsBinding.instance.addObserver(this);
     _watch(true);
+    unawaited(_studio.follow.recall());
     _studio.intake.questions = this;
     if (_studio.offerLink) {
       _studio.offerLink = false;

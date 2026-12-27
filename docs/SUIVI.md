@@ -13,7 +13,8 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 | 0.13.0 | 26 décembre 2026 | Le téléphone sonne quand une impression finit ou s'arrête, app fermée comprise. Ce qu'il reste sur les bobines, et si ça suffira. |
 | 0.14.0 | 26 décembre 2026 | Photos et logos en pièces à imprimer, vue assemblée, fichiers DRC, Home Assistant avec une clé, logo animé. Dépôt public. |
 | 0.15.0 | 26 décembre 2026 | Moins de déchets entre deux couleurs, aide « Impression ratée », annuler une seule pièce (Klipper), envois qui survivent aux coupures. |
-| 0.16.0 | 26 décembre 2026 | « Découvrir » : des cartes animées qui se lancent pour de vrai, et un guide pas à pas pour imprimer en plusieurs couleurs. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
+| 0.16.0 | 26 décembre 2026 | « Découvrir » : des cartes animées qui se lancent pour de vrai, et un guide pas à pas pour imprimer en plusieurs couleurs. |
+| 0.17.0 | 28 décembre 2026 | « Tester le Canvas », toute l'imprimante à distance par Home Assistant, gros fichiers en morceaux, plusieurs imprimantes suivies à la fois. Voir [`CHANGELOG.md`](../CHANGELOG.md). |
 
 ## Ce qui reste
 
@@ -22,7 +23,7 @@ But : préparer, envoyer et suivre ses impressions depuis le téléphone, sans o
 | Essais au hasard du moteur et de l'app | en place, à relancer avant chaque version : [`RECETTE.md`](RECETTE.md) |
 | Performances | mesurées face au PC : [`PERFORMANCES.md`](PERFORMANCES.md). Reste à mesurer sur un vrai téléphone. |
 | Version iPhone | L’app prépare et découpe une pièce sur un iPhone simulé, vue 3D comprise ([`ios.yml`](../.github/workflows/ios.yml)). Reste à l’essayer sur un vrai iPhone ; pour l’y installer, il faut un compte Apple. |
-| Suivre plusieurs imprimantes à la fois | à étudier |
+| Version étendue de l'intégration Home Assistant | Prête et testée avec une imprimante simulée. Reste à essayer chaque commande sur une vraie Centauri 2, puis à la proposer à son auteur. |
 
 ## Décisions
 

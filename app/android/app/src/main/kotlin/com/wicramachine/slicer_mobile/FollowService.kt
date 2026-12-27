@@ -81,9 +81,10 @@ class FollowService : Service() {
             awake?.takeIf { it.isHeld }?.release()
         }
 
-        fun alert(context: Context, title: String, text: String) {
+        fun alert(context: Context, title: String, text: String, about: String) {
             WorkService.clear(context)
             manager(context).notify(
+                about,
                 ALERT,
                 builder(context, ALERTS, title, text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build(),
             )
@@ -109,7 +110,9 @@ class FollowService : Service() {
 
         private fun progress(context: Context, title: String, text: String, percent: Int?): Notification {
             manager(context)
-            return builder(context, PRINT, title, text).setProgress(100, percent ?: 0, percent == null).setOngoing(true).setOnlyAlertOnce(true).build()
+            val news = builder(context, PRINT, title, text)
+            if ('\n' in text) news.setStyle(Notification.BigTextStyle().bigText(text)) // several prints, a line each
+            return news.setProgress(100, percent ?: 0, percent == null).setOngoing(true).setOnlyAlertOnce(true).build()
         }
     }
 }

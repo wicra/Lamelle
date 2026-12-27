@@ -1,5 +1,26 @@
 # Nouveautés
 
+## 0.17.0
+
+**Tester le Canvas**
+- Dans « Contrôle », un bouton amène chaque filament jusqu'à la buse, puis le retire, et réessaie une fois celui qui ne passe pas. Vous savez avant d'imprimer si toutes les couleurs passent, et quoi faire pour celle qui bloque.
+
+**Toute l'imprimante par Home Assistant**
+- Avec la version étendue de l'intégration Elegoo Printer, la page « Contrôle » fait à distance ce qu'elle fait en Wi-Fi : prise d'origine et déplacements, charger et retirer une bobine, dire ce qu'elle contient, mesures, arrêt d'urgence.
+- L'historique arrive aussi, avec les grammes pris sur chaque bobine et les vidéos, ainsi que les images des fichiers et la raison d'une pause.
+- Au lancement : filmer, choisir la face du plateau, et « Vérifier les bobines avant », qui n'imprime rien si une couleur ne passe pas.
+- Home Assistant décompte lui-même les bobines, d'où que l'impression soit lancée. Le poids noté dans l'app est noté chez lui.
+- Un gros fichier part compressé et en morceaux : plus de limite à 100 Mo, et une coupure ne fait recommencer qu'un morceau.
+- Avec l'intégration d'origine, rien ne change : l'app ne montre que ce que la vôtre permet.
+
+**Plusieurs imprimantes**
+- « Mes imprimantes » dit en direct ce que fait chacune.
+- Le téléphone suit toutes leurs impressions à la fois, et vous dit laquelle a besoin de vous.
+
+**Corrigé**
+- Une couleur restée coincée dans la tête est expliquée comme telle, avec quoi faire. L'app parlait à tort d'une bobine à recharger.
+- Klipper : une connexion coupée au tout début d'un envoi pouvait arrêter l'envoi sans explication.
+
 ## 0.16.0
 
 **Découvrir**

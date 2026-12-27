@@ -62,13 +62,14 @@ diffèrent les commentaires de date et de version.
 |---|---|---|
 | Envoyer en Wi-Fi, choisir la bobine de chaque filament | Centauri 2, Centauri Carbon 2, et toute imprimante Klipper avec Moonraker. | ✅ |
 | Page « Appareil » | Caméra, lumière, vitesse, chauffe, ventilateurs, déplacements, bobines, mesures, fichiers, historique et vidéos. | ✅ |
+| *N'existe pas* | **« Tester le Canvas »** : chaque filament va jusqu'à la buse et revient, avant une longue impression en couleurs. | ➕ |
 | Imprimer de loin | Le PC passe par le cloud d'ELEGOO et un compte. Lamelle passe par **votre Home Assistant** : rien ne sort de chez vous. | ➕ |
 | Envoyer tous les plateaux d'un coup | « Tout envoyer », dans la liste des plateaux. | ✅ |
 | Savoir qu'une impression finit ou s'arrête | Le téléphone sonne, app fermée et écran éteint compris, en Wi-Fi comme par Home Assistant. | ➕ |
 | Ce qu'il reste sur une bobine | Noté une fois, décompté à chaque impression lancée d'ici. Avant de lancer, l'app dit si ça suffit et, sinon, à quelle couche la bobine finira. | ➕ |
 | Annuler une seule pièce pendant l'impression | Sur les imprimantes Klipper, en touchant la pièce sur le plan du plateau. La Centauri 2 ne le permet pas, ni du PC ni d'ici. | ✅ |
 | Une impression ratée | Choisir le dessin du défaut : l'app dit quoi essayer et le règle, ou ouvre le bon test. | ➕ |
-| Plusieurs imprimantes | Pareil. | ✅ |
+| Plusieurs imprimantes | Toutes d'un coup d'œil, et leurs impressions suivies ensemble. | ✅ |
 | Serveurs OctoPrint, Duet, Repetier… | Pas prévus : les Elegoo ne les utilisent pas. | ➖ |
 
 ## Choix différents, voulus
