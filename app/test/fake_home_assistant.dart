@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 typedef Json = Map<String, dynamic>;
 
@@ -41,6 +42,48 @@ class FakeHomeAssistant {
 
   /// Whether it knows another printer of the same kind.
   bool two = false;
+
+  /// Whether its integration is the one that does all that the screen of the printer does.
+  bool modern = false;
+
+  /// A file as it came, piece after piece, and how many times the network cuts before it answers for one.
+  final pieces = <int>[];
+  var _packed = BytesBuilder();
+  int cuts = 0;
+
+  /// Those of the modern one, that the others do not have.
+  static const _more = {
+    'sensor.fault': 'none',
+    'sensor.stage': 'idle',
+    'sensor.canvas_test': 'not_tested',
+    'sensor.free_space': '4.2',
+    'sensor.current_x': '128.0',
+    'sensor.current_y': '128.0',
+    'sensor.current_z': '5.0',
+    'number.spool_remaining_a1': '640.0',
+    'number.spool_remaining_a2': 'unknown',
+    'number.spool_remaining_a3': 'unknown',
+    'number.spool_remaining_a4': '12.0',
+    'switch.canvas_auto_refill': 'off',
+    'button.home_all': 'unknown',
+    'button.level_bed': 'unknown',
+    'button.calibrate_vibration': 'unknown',
+    'button.calibrate_heating': 'unknown',
+    'button.self_check': 'unknown',
+    'button.emergency_stop': 'unknown',
+    'button.test_canvas': 'unknown',
+  };
+  static const _actions = ['upload_gcode', 'start_print', 'cleanup_files'];
+  static const _moreActions = ['load_filament', 'unload_filament', 'set_tray_filament', 'move_axis', 'delete_file', 'make_timelapse'];
+
+  void modernize() {
+    modern = true;
+    values.addAll(_more);
+    attributes.addAll({
+      'sensor.fault': {'codes': <int>[]},
+      'sensor.free_space': {'unit_of_measurement': 'GB'},
+    });
+  }
 
   /// What the integration answers to `start_print`.
   Json startReply = {'success': true, 'message': 'Print started'};
@@ -167,6 +210,17 @@ class FakeHomeAssistant {
     return {'success': true, 'dry_run': false, 'deleted': found, 'would_delete': <String>[], 'skipped': skipped};
   }
 
+  /// What it answers to an action of the modern integration, when it is not that all went well.
+  final moreReplies = <String, Json>{};
+  Json _announced = const {};
+
+  Json _unpack() {
+    final whole = gzip.decode(_packed.takeBytes()), name = _announced['filename'] as String;
+    if (whole.length != _announced['size']) return {'success': false, 'error': 'Uploaded file not available'};
+    files['pieces-1'] = (name: name, size: whole.length);
+    return {'success': true, 'message': 'Uploaded', 'filename': name};
+  }
+
   static void _send(WebSocket socket, Object message) => socket.add(jsonEncode(message));
 
   Future<void> _answer(HttpRequest request) async {
@@ -182,6 +236,27 @@ class FakeHomeAssistant {
     if (path == '/api/camera_proxy_stream/${entity('camera.chamber_camera')}') {
       if (!{'Bearer access', 'Bearer long'}.contains(request.headers.value('authorization'))) return reply({}, 401);
       return showPictures(request.response);
+    }
+    if (path == '/signed/picture.png' || path == '/signed/film.mp4') {
+      if (request.uri.queryParameters['authSig'] != 'mine') return reply({}, 401);
+      final body = [for (var i = 0; i < 5000; i++) i & 255];
+      request.response
+        ..contentLength = body.length
+        ..add(body);
+      return request.response.close();
+    }
+    if (path == '/api/elegoo_printer/upload/pieces-1') {
+      if (!{'Bearer access', 'Bearer long'}.contains(request.headers.value('authorization'))) return reply({}, 401);
+      final body = await request.expand((b) => b).toList(), at = int.parse(request.uri.queryParameters['at']!);
+      // Come again: its answer was lost.
+      final known = at + body.length <= _packed.length;
+      if (!known && at != _packed.length) return reply({}, 409);
+      if (!known) {
+        pieces.add(body.length);
+        _packed.add(body);
+      }
+      if (cuts-- > 0) return (await request.response.detachSocket(writeHeaders: false)).destroy();
+      return reply({});
     }
     if (path == '/api/websocket') return _talk(await WebSocketTransformer.upgrade(request));
     if (path == '/api/file_upload') {
@@ -269,6 +344,70 @@ class FakeHomeAssistant {
             {'id': 'd1', 'name': 'Centauri 2', 'name_by_user': null},
             {'id': 'd2', 'name': 'Centauri 2 bis', 'name_by_user': 'Grenier'},
           ]);
+        case 'get_services':
+          result({
+            'light': {'turn_on': <String, dynamic>{}},
+            'elegoo_printer': {
+              for (final name in [..._actions, if (modern) ..._moreActions]) name: <String, dynamic>{},
+            },
+          });
+        case 'elegoo_printer/remote' when modern:
+          result({
+            'printers': <Json>[],
+            'offers': ['files', 'upload', 'timelapse'],
+          });
+        case 'elegoo_printer/upload' when modern:
+          _packed = BytesBuilder();
+          _announced = message;
+          result({'id': 'pieces-1'});
+        case 'elegoo_printer/files' when modern:
+          result({
+            'files': [
+              for (final name in attributes['select.print_file']!['options'] as List)
+                {
+                  'name': name,
+                  'size': 4200000,
+                  'seconds': 11040,
+                  'grams': 45.2,
+                  'layers': 320,
+                  'filaments': [
+                    {'t': 0, 'color': '#000000', 'name': 'PLA'},
+                    {'t': 2, 'color': '#D2C5A3', 'name': 'PETG'},
+                  ],
+                  'weights': name == 'vase.gcode' ? [30.2, 0, 15] : <double>[],
+                  'picture': name == 'vase.gcode' ? '/signed/picture.png?authSig=mine' : null,
+                },
+            ],
+          });
+        case 'elegoo_printer/prints' when modern:
+          result({
+            'prints': [
+              {
+                'task_id': 'a',
+                'name': 'vase',
+                'file': 'vase.gcode',
+                'result': 'complete',
+                'minutes': 184,
+                'timelapse': 'ready',
+                'used': [
+                  {'tool': 0, 'tray': 0, 'grams': 30.2, 'color': '#000000', 'name': 'PLA'},
+                  {'tool': 2, 'tray': 3, 'grams': 15, 'color': null, 'name': null},
+                ],
+                'picture': '/signed/picture.png?authSig=mine',
+              },
+              {'task_id': 'b', 'name': 'cube', 'result': 'stopped', 'minutes': 0, 'timelapse': 'pictures', 'picture': null},
+            ],
+          });
+        case 'media_source/resolve_media' when modern:
+          if (message['media_content_id'] != 'media-source://elegoo_printer/entry1/a') {
+            return _send(socket, {
+              'id': id,
+              'type': 'result',
+              'success': false,
+              'error': {'code': 'resolve_media_failed', 'message': 'No video'},
+            });
+          }
+          result({'url': '/signed/film.mp4?authSig=mine', 'mime_type': 'video/mp4'});
         case 'subscribe_entities':
           result(null);
           final wanted = (message['entity_ids'] as List).cast<String>();
@@ -316,7 +455,15 @@ class FakeHomeAssistant {
                 'select.print_speed': '${data['option']}',
             });
           }
+          if (message['domain'] == 'switch') {
+            result({'context': <String, dynamic>{}});
+            return change({'switch.canvas_auto_refill': message['service'] == 'turn_on' ? 'on' : 'off'});
+          }
           final response = switch (message['service']) {
+            final String name when _moreActions.contains(name) && !modern => {'success': false, 'error': 'Unknown'},
+            final String name when moreReplies.containsKey(name) => moreReplies[name]!,
+            final String name when _moreActions.contains(name) => {'success': true},
+            'upload_gcode' when data['file'] == 'pieces-1' => _unpack(),
             'upload_gcode' when files.containsKey(data['file']) => {'success': true, 'message': 'Uploaded', 'filename': files[data['file']]!.name},
             'start_print' => startReply,
             'cleanup_files' => _clean(data),

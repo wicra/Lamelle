@@ -42,6 +42,9 @@ class StartPlan {
   int? tray;
   bool level, film, smooth, empty = false;
 
+  /// Whether each filament is taken to the nozzle first.
+  bool check = false;
+
   /// Whether the phone calls the user when the print ends or waits. Null where it cannot, see [StartedPrints.wantsAlert].
   bool? alert;
 
@@ -72,7 +75,7 @@ class StartPlan {
     return null;
   }
 
-  PrintOptions get options => PrintOptions(levelBed: level, film: film, smoothPlate: smooth, trays: trays, tray: tray);
+  PrintOptions get options => PrintOptions(levelBed: level, film: film, smoothPlate: smooth, checkTrays: check, trays: trays, tray: tray);
 }
 
 extension StartedPrints on Studio {
@@ -152,6 +155,16 @@ class StartForm extends StatelessWidget {
           subtitle: plan.level ? null : const Text('À refaire si la première couche accroche mal, ou après avoir changé de plateau.'),
           value: plan.level,
           onChanged: onChanged == null ? null : (value) => _set(() => plan.level = value),
+        ),
+      if (options.contains(PrintOption.checkTrays) && plan.places.isNotEmpty)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Vérifier les bobines avant'),
+          subtitle: plan.check
+              ? const Text('Chaque filament va d’abord jusqu’à la buse, environ une minute chacun. S’il en manque un, rien n’est imprimé.')
+              : null,
+          value: plan.check,
+          onChanged: onChanged == null ? null : (value) => _set(() => plan.check = value),
         ),
       if (options.contains(PrintOption.film))
         SwitchListTile(

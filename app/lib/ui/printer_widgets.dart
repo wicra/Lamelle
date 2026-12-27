@@ -136,7 +136,7 @@ class HeatTiles extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = session.status!;
-    final free = session.link is HeatControl && s.state != PrinterState.busy && s.state != PrinterState.error;
+    final free = session.link.ability<HeatControl>() != null && s.state != PrinterState.busy && s.state != PrinterState.error;
     return Row(
       children: [
         Expanded(
@@ -228,16 +228,25 @@ Future<void> askSpool(BuildContext context, SavedPrinter printer, int place, Tra
   final book = context.readStudio.spools, now = book.left(printer, place, tray, status);
   final grams = await showDialog<double>(
     context: context,
-    builder: (context) => _SpoolDialog(place: place, now: now),
+    builder: (context) => _SpoolDialog(place: place, now: now, counted: tray?.counted ?? false),
   );
-  if (grams != null) await book.note(printer, place, tray, grams < 0 ? null : grams, status);
+  if (grams == null || !context.mounted) return;
+  final studio = context.readStudio;
+  try {
+    await book.note(printer, place, tray, grams < 0 ? null : grams, status);
+  } on PrinterException catch (e) {
+    studio.notify(e.message, error: true);
+  }
 }
 
 /// Answers the grams, or less than 0 to stop counting.
 class _SpoolDialog extends StatefulWidget {
-  const _SpoolDialog({required this.place, required this.now});
+  const _SpoolDialog({required this.place, required this.now, required this.counted});
 
   final int place;
+
+  /// Whether Home Assistant counts it, and not this phone.
+  final bool counted;
   final double? now;
 
   @override
@@ -286,11 +295,14 @@ class _SpoolDialogState extends State<_SpoolDialog> {
           ],
         ),
         const SizedBox(height: 10),
-        const Text('Pour le savoir, pesez la bobine et retirez le poids d’une bobine vide. Chaque impression lancée d’ici est ensuite décomptée.'),
+        Text(
+          'Pour le savoir, pesez la bobine et retirez le poids d’une bobine vide. '
+          '${widget.counted ? 'Home Assistant décompte ensuite chaque impression, d’où qu’elle soit lancée.' : 'Chaque impression lancée d’ici est ensuite décomptée.'}',
+        ),
       ],
     ),
     actions: [
-      if (widget.now != null) TextButton(onPressed: () => closePage(context, -1.0), child: const Text('Ne plus compter')),
+      if (widget.now != null && !widget.counted) TextButton(onPressed: () => closePage(context, -1.0), child: const Text('Ne plus compter')),
       TextButton(onPressed: () => closePage(context), child: const Text('Annuler')),
       TextButton(onPressed: _grams == null ? null : () => closePage(context, _grams), child: const Text('Enregistrer')),
     ],

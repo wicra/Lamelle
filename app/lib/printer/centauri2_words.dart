@@ -1,6 +1,8 @@
 /// What the Centauri 2 says with numbers, as its own page tells it (`resources/web/elegoolink` of ElegooSlicer).
 library;
 
+import 'control.dart';
+
 /// What is wrong, by number of `exception_status`.
 const _problems = {
   101: 'Le plateau ne chauffe pas. Éteignez l’imprimante, puis vérifiez le plateau et ses câbles.',
@@ -62,13 +64,13 @@ const _problems = {
   1241: 'Le chargement du filament a échoué. Vérifiez que la bobine tourne librement, puis recommencez.',
   1242: _unloadFailed,
   1243: _extrusionFailed,
-  1251: _extrusionFailed,
+  1251: _unloadFailed,
   1252: _unloadFailed,
   1261: _frontCover,
   1262: _cutterHandle,
   1263: _extrusionFailed,
   1264: _extrusionFailed,
-  1265: _extrusionFailed,
+  1265: 'Le filament est resté coincé à l’entrée de la tête. Retirez-le à la main, coupez le bout bien droit, puis recommencez.',
   1266: 'Du filament est resté dans la tête ou dans le tube. Retirez-le avant de reprendre.',
   1267: 'Aucun filament n’arrive à la tête : il a pu casser dans le tube. Vérifiez avant de reprendre.',
   1300: 'Le fichier de cette impression n’est plus lisible.',
@@ -83,7 +85,7 @@ const _frontCover = 'Le capot de la tête est détaché. Remettez-le bien en pla
 const _cutterHandle = 'Le levier du coupe-filament ne revient pas : lui ou la lame est coincé.';
 const _cutFailed = 'Le filament n’a pas été coupé. Vérifiez que la butée du coupe-filament est en place.';
 const _spoolEnded = 'Une bobine du Canvas est terminée. Mettez-en une au même emplacement, puis reprenez l’impression.';
-const _unloadFailed = 'Le filament ne ressort pas de la tête. Retirez-le à la main, puis recommencez.';
+const _unloadFailed = 'La couleur précédente n’est pas ressortie de la tête. Essayez « Retirer de la buse », sinon tirez-la à la main, puis reprenez.';
 const _extrusionFailed = 'Rien ne sort de la buse. Vérifiez la bobine et le tube, et que la buse n’est pas bouchée.';
 
 /// Elegoo's servers: nothing that matters to a printer reached from here.
@@ -93,6 +95,15 @@ List<String> problemsOf(Iterable<int> codes) => {
   for (final code in codes)
     if (!_cloud.contains(code)) _problems[code] ?? 'L’imprimante signale un problème (code $code). Regardez son écran.',
 }.toList();
+
+/// Why a place did not feed, by the same numbers. Null when they say nothing is wrong.
+TrayTrial? trialOf(Iterable<int> codes) => switch (codes.where((c) => !_cloud.contains(c)).firstOrNull) {
+  null => null,
+  1203 || 1204 || 1212 || 1241 || 1267 => TrayTrial.notFed,
+  1205 || 1206 || 1207 || 1243 || 1263 || 1264 || 1265 => TrayTrial.notTaken,
+  1208 || 1209 || 1220 || 1242 || 1251 || 1252 || 1266 => TrayTrial.notOut,
+  _ => TrayTrial.fault,
+};
 
 /// What it does, by its detailed state. Those that say no more than the state itself are left out.
 const _details = {
@@ -178,6 +189,15 @@ const _refusals = {
 };
 
 String refusalOf(Object? code) => _refusals[code] ?? 'L’imprimante a refusé la demande (code $code).';
+
+/// Their names, by type.
+Map<String, List<String>> get spoolNames {
+  final names = <String, List<String>>{};
+  for (final MapEntry(key: name, value: (type, _, _, _)) in spoolKinds.entries) {
+    (names[type] ??= []).add(name);
+  }
+  return names;
+}
 
 /// The filaments that its Canvas knows: type, number, coolest and hottest temperature.
 const spoolKinds = <String, (String, String, int, int)>{

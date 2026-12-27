@@ -74,7 +74,7 @@ class PartsSheet extends StatelessWidget {
       yes: 'Annuler la pièce',
       no: 'Continuer',
     );
-    if (sure ?? false) await session.act(() => (session.link as PartControl).leaveOut(part));
+    if (sure ?? false) await session.act(() => session.link.ability<PartControl>()!.leaveOut(part));
   }
 
   @override

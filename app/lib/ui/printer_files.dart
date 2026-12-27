@@ -28,9 +28,9 @@ class PrinterFilesView extends StatefulWidget {
 
 class _PrinterFilesViewState extends State<PrinterFilesView> with AutomaticKeepAliveClientMixin {
   late final PrinterSession _session = widget.session;
-  late final _control = _session.link as FileControl;
+  late final _control = _session.link.ability<FileControl>()!;
   late final _pictures = _Pictures(_control);
-  HistoryControl? get _memory => _session.link is HistoryControl ? _session.link as HistoryControl : null;
+  HistoryControl? get _memory => _session.link.ability<HistoryControl>();
 
   bool _past = false, _loading = false, _busy = false;
   List<PrinterFile>? _files;
@@ -289,13 +289,18 @@ class _FileSheetState extends State<_FileSheet> {
   }
 
   /// What it takes from a spool, when the file and the choices tell which one.
-  PrintCourse? get _course => PrintCourse.ofFile(
-    widget.file.name,
-    grams: widget.file.grams,
-    layers: widget.file.layers,
-    time: widget.file.time,
-    place: _plan.places.isEmpty ? onlySpool : _plan.tray ?? (_plan.trays.length == 1 ? _plan.trays.values.single : null),
-  );
+  PrintCourse? get _course {
+    final file = widget.file, grams = <int, double>{};
+    final only = _plan.places.isEmpty ? onlySpool : _plan.tray ?? (_plan.trays.length == 1 ? _plan.trays.values.single : null);
+    if (only != null) {
+      grams[only] = file.grams ?? 0;
+    } else if (file.weights.length == file.filaments.length) {
+      for (final (i, f) in file.filaments.indexed) {
+        if (_plan.trays[f.slot] case final int place) grams[place] = (grams[place] ?? 0) + file.weights[i];
+      }
+    }
+    return PrintCourse.ofFile(file.name, grams, layers: file.layers, time: file.time);
+  }
 
   Future<void> _print() async {
     final session = widget.session, link = session.link;
@@ -416,9 +421,34 @@ class _PastTile extends StatelessWidget {
       PrintOutcome.unknown => const Icon(Icons.help_outline),
     },
     title: Text(_short(print.file), maxLines: 2, overflow: TextOverflow.ellipsis),
-    subtitle: Text([_outcomeName(print.outcome), if (print.spent != null) formatDuration(print.spent!)].join(' · ')),
+    subtitle: _PastWords(print: print),
     trailing: print.film == FilmState.pictures || print.film == FilmState.ready ? const Icon(Icons.movie_outlined, semanticLabel: 'Avec une vidéo') : null,
     onTap: onTap,
+  );
+}
+
+/// How it ended, and what it took from each spool.
+class _PastWords extends StatelessWidget {
+  const _PastWords({required this.print});
+
+  final PastPrint print;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: 10,
+    children: [
+      Text([_outcomeName(print.outcome), if (print.spent != null) formatDuration(print.spent!)].join(' · ')),
+      for (final use in print.uses)
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FilamentDot(size: 12, color: use.color.isEmpty ? context.colors.surfaceContainerHigh : parseColor(use.color)),
+            const SizedBox(width: 4),
+            Text('${use.place == null ? '' : '${placeName(use.place!)} '}${formatNumber(use.grams)}\u00A0g'),
+          ],
+        ),
+    ],
   );
 }
 
@@ -496,9 +526,9 @@ class _PastSheetState extends State<_PastSheet> {
                   overflow: TextOverflow.ellipsis,
                   style: context.texts.titleMedium!.copyWith(fontWeight: FontWeight.w700),
                 ),
-                Text(
-                  [_outcomeName(print.outcome), if (print.spent != null) formatDuration(print.spent!)].join(' · '),
+                DefaultTextStyle.merge(
                   style: TextStyle(color: context.colors.onSurfaceVariant),
+                  child: _PastWords(print: print),
                 ),
               ],
             ),
@@ -520,7 +550,7 @@ class _PastSheetState extends State<_PastSheet> {
               padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
               child: LinearProgressIndicator(value: _part, minHeight: 7, borderRadius: BorderRadius.circular(4)),
             ),
-          if (print.outcome != PrintOutcome.running)
+          if (print.outcome != PrintOutcome.running && widget.control.forgets)
             line(Icons.playlist_remove, 'Retirer de l’historique', () async {
               if (await widget.session.act(() => widget.control.forget(print)) && context.mounted) closePage(context, _Outcome.deleted);
             }),

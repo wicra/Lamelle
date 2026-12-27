@@ -6,6 +6,7 @@ import 'package:slicer_mobile/state/printers.dart';
 import 'package:slicer_mobile/ui/widgets.dart';
 
 import '../fake_centauri.dart';
+import '../fake_home_assistant.dart';
 import '../support.dart';
 
 /// Those that one seldom touches: each does what it says, once the user agreed.
@@ -89,6 +90,25 @@ void main() {
     expect(printer.trays[1]['filament_type'], 'PLA');
     expect(printer.trays[1]['filament_color'], isNot('#FFFFFF'));
 
+    // Every spool to the nozzle, and why one does not come.
+    printer.trays[0]['status'] = printer.trays[1]['status'] = 1;
+    printer.jams.addAll({0: 1, 1: 2});
+    printer.heat['extruder'] = 0;
+    await phone.scrollTo('Tester toutes les bobines', within: page());
+    await phone.tap('Tester toutes les bobines');
+    await phone.until(() => find.text('en route vers la buse…').evaluate().isNotEmpty);
+    expect(find.textContaining('Gardez cette page ouverte'), findsOneWidget);
+    await phone.until(
+      () => find.text('Tester de nouveau').evaluate().isNotEmpty && find.textContaining('tout n’est pas passé').evaluate().isNotEmpty,
+      seconds: 90,
+    );
+    expect(find.textContaining('au deuxième essai'), findsOneWidget);
+    expect(find.textContaining('n’arrive pas à la tête'), findsOneWidget);
+    await phone.shoot('139-trial');
+    await phone.until(() => printer.heat['extruder'] == 0);
+    printer.wrong = [];
+    await phone.until(() => find.text('Mesurer le plateau').evaluate().isNotEmpty || find.text('Prête').evaluate().isNotEmpty);
+
     await phone.scrollTo('Mesurer le plateau', within: page());
     await phone.tap('Mesurer le plateau');
     await phone.tap('Il est vide, commencer');
@@ -102,6 +122,86 @@ void main() {
     await phone.tap('Arrêt d’urgence');
     await phone.tap('Tout couper');
     await phone.until(() => printer.asked(1007).isNotEmpty);
+    await phone.stop();
+  }, skip: noEngine != false);
+
+  testWidgets('all of it through Home Assistant', (tester) async {
+    final home = FakeHomeAssistant()..modernize();
+    await home.open();
+    addTearDown(home.close);
+    final phone = await Phone.ready(tester, folder);
+    await phone.studio.savePrinters([
+      SavedPrinter(kind: PrinterKind.homeAssistant, name: 'Salon', host: home.url, code: 'long', serial: 'entry1', longLived: true),
+    ]);
+    Iterable<Map<String, dynamic>> called(String service) =>
+        home.calls.where((c) => c['service'] == service).map((c) => (c['service_data'] as Map).cast<String, dynamic>());
+    bool pressed(String button) => called('press').any((data) => data['entity_id'] == FakeHomeAssistant.entity(button));
+
+    await phone.tap(Icons.more_vert);
+    await phone.tap('Mes imprimantes');
+    await phone.tap('Salon');
+    await phone.until(() => find.text('Prête').evaluate().isNotEmpty);
+    await phone.tap('Contrôle');
+    await phone.scrollTo(find.byTooltip('Prise d’origine'), within: page());
+    await phone.tap(find.byTooltip('Prise d’origine'));
+    await phone.tap('Il est vide');
+    await phone.until(() => pressed('button.home_all'));
+    await phone.scrollTo(find.byTooltip('Vers la gauche'), within: page());
+    await phone.tap(find.byTooltip('Vers la gauche'));
+    await phone.until(() => called('move_axis').isNotEmpty);
+
+    // Home Assistant counts the spools: what is told here is told there.
+    await phone.scrollTo('A2', within: page());
+    await phone.tap('A2');
+    await phone.tap('Noter le reste');
+    expect(find.textContaining('Home Assistant décompte'), findsOneWidget);
+    await phone.tap('500 g');
+    await phone.tap('Enregistrer');
+    await phone.until(() => home.values['number.spool_remaining_a2'] == '500.0');
+    await phone.show(find.textContaining('Reste environ 500'));
+    await phone.shoot('140-counted');
+    await phone.tap('Corriger');
+    expect(find.text('Ne plus compter'), findsNothing);
+    await phone.tap('Annuler');
+    await phone.back();
+
+    // It tries the spools by itself.
+    await phone.scrollTo('Tester toutes les bobines', within: page());
+    await phone.tap('Tester toutes les bobines');
+    await phone.until(() => pressed('button.test_canvas'));
+    home.change(
+      {'sensor.canvas_test': 'running'},
+      also: {
+        'sensor.canvas_test': {'a1': 'ok', 'a2': 'loading', 'a3': 'empty', 'a4': 'waiting'},
+      },
+    );
+    await phone.until(() => find.text('en route vers la buse…').evaluate().isNotEmpty);
+    expect(find.textContaining('Gardez cette page ouverte'), findsNothing);
+    home.change(
+      {'sensor.canvas_test': 'passed'},
+      also: {
+        'sensor.canvas_test': {'a1': 'ok', 'a2': 'ok', 'a3': 'empty', 'a4': 'ok'},
+      },
+    );
+    await phone.until(() => find.textContaining('toutes les bobines sont passées').evaluate().isNotEmpty);
+    await phone.shoot('141-trial-passed');
+
+    await phone.tap('Fichiers');
+    await phone.until(() => find.textContaining('vase').evaluate().isNotEmpty);
+    await phone.tap(find.textContaining('vase').first);
+    await phone.until(() => find.text('Vérifier les bobines avant').evaluate().isNotEmpty);
+    await phone.show(find.text('Vérifier les bobines avant'));
+    await phone.tap('Vérifier les bobines avant');
+    await phone.shoot('142-again');
+    await phone.back();
+    await phone.tap('Historique');
+    await phone.until(() => find.textContaining('30,2').evaluate().isNotEmpty);
+    await phone.shoot('143-past');
+    await phone.tap(find.textContaining('vase').first);
+    expect(find.text('Retirer de l’historique'), findsNothing);
+    await phone.tap('Enregistrer la vidéo');
+    await phone.until(() => phone.device.shared.isNotEmpty);
+    expect(phone.device.shared.last.$2, hasLength(5000));
     await phone.stop();
   }, skip: noEngine != false);
 

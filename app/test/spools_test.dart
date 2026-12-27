@@ -36,10 +36,10 @@ void main() {
   });
 
   test('a file of the printer only tells how much it takes', () {
-    final file = PrintCourse.ofFile('vase.gcode', grams: 40, layers: 100, time: const Duration(hours: 2), place: 2)!;
+    final file = PrintCourse.ofFile('vase.gcode', const {2: 40}, layers: 100, time: const Duration(hours: 2))!;
     expect(file.usedAt(2, 25), 10);
     expect(file.endOf(2, 30), (layer: 75, after: const Duration(minutes: 90)));
-    expect(PrintCourse.ofFile('vase.gcode', layers: 100, place: 2), isNull);
-    expect(PrintCourse.ofFile('vase.gcode', grams: 40), isNull, reason: 'nobody knows from where');
+    expect(PrintCourse.ofFile('vase.gcode', const {2: 0}, layers: 100), isNull);
+    expect(PrintCourse.ofFile('vase.gcode', const {}), isNull, reason: 'nobody knows from where');
   });
 }

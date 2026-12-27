@@ -201,7 +201,7 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
     final homed = (json['toolhead'] is Map ? part('toolhead') : part('tool_head'))['homed_axes'];
     final chamber = json['ztemperature_sensor'] is Map ? part('ztemperature_sensor') : part('chamber');
     final light = number(part('led')['status']), speed = number(motion['speed_mode'])?.toInt();
-    final file = print['filename'], wrong = machine['exception_status'];
+    final file = print['filename'], told = machine['exception_status'], wrong = told is List ? told.whereType<int>().toList() : const <int>[];
     return PrinterStatus(
       state: switch (code) {
         1 => PrinterState.idle,
@@ -210,7 +210,8 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
         _ => PrinterState.busy,
       },
       activity: code == 1 ? null : activityOf(code, detail),
-      problems: problemsOf(wrong is List ? wrong.whereType<int>() : const []),
+      problems: problemsOf(wrong),
+      codes: wrong,
       progress: number(machine['progress']),
       file: file is String && file.isNotEmpty ? file : null,
       layer: number(print['current_layer'])?.toInt(),
@@ -282,7 +283,7 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
   Future<Changer> changer() async => readChanger(await _request(_canvas));
 
   @override
-  Set<PrintOption> get options => PrintOption.values.toSet();
+  Set<PrintOption> get options => const {PrintOption.levelBed, PrintOption.film, PrintOption.side};
 
   @override
   Future<void> start(String name, PrintOptions options) async {
@@ -371,18 +372,6 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
   Future<void> unload(int tray) => _order(_unload, {'canvas_id': 0, 'tray_id': tray});
   @override
   Future<void> setRefill(bool on) => _request(_refill, {'auto_refill': on});
-
-  @override
-  Map<String, List<String>> get filaments {
-    final names = <String, List<String>>{};
-    for (final MapEntry(key: name, value: (type, _, _, _)) in spoolKinds.entries) {
-      (names[type] ??= []).add(name);
-    }
-    return names;
-  }
-
-  @override
-  List<String> get colors => spoolColors;
 
   @override
   Future<void> describe(int tray, String filament, String color) {
@@ -507,6 +496,8 @@ class Centauri2 implements PrinterLink, HeatControl, FanControl, MotionControl, 
     ];
   }
 
+  @override
+  bool get forgets => true;
   @override
   Future<void> forget(PastPrint print) => _request(_forget, {
     'list': [print.id],

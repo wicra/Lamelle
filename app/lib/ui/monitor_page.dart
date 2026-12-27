@@ -181,7 +181,7 @@ class _Follow extends StatelessWidget {
                 ),
               ],
             ),
-            if (link is PartControl && s.parts.length > 1) ...[const SizedBox(height: 12), PartsButton(session: session)],
+            if (link.ability<PartControl>() != null && s.parts.length > 1) ...[const SizedBox(height: 12), PartsButton(session: session)],
             const SizedBox(height: 20),
           ],
           HeatTiles(

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../printer/control.dart';
 import '../printer/link.dart';
 import 'printers.dart';
 import 'studio.dart';
@@ -29,14 +30,16 @@ class PrintCourse {
     return PrintCourse(file: file, layers: math.max(1, result.layers), uses: uses, times: result.course);
   }
 
-  /// A file of the printer, that only tells how much it takes in all: as if each layer took as much. Null when it does not say from where.
-  static PrintCourse? ofFile(String file, {double? grams, int? layers, Duration? time, int? place}) => grams == null || grams <= 0 || place == null
+  /// A file of the printer, that only tells how much it takes in all from each place: as if each layer took as much. Null when it does
+  /// not say from where.
+  static PrintCourse? ofFile(String file, Map<int, double> grams, {int? layers, Duration? time}) => grams.values.every((g) => g <= 0)
       ? null
       : PrintCourse(
           file: file,
           layers: math.max(1, layers ?? 1),
           uses: {
-            place: [grams],
+            for (final MapEntry(key: place, :value) in grams.entries)
+              if (value > 0) place: [value],
           },
           times: [if (time != null) time.inSeconds.toDouble()],
         );
@@ -160,8 +163,19 @@ class SpoolBook extends ChangeNotifier {
     return course == null ? null : course.total(place) - course.usedAt(place, status!.layer ?? 0);
   }
 
+  /// What the user just told of a spool that is counted elsewhere, until that place says it too.
+  final _told = <String, ({double? was, double grams})>{};
+
+  double? _counted(SavedPrinter printer, int place, Tray tray, PrinterStatus? status) {
+    final told = _told['${printer.key} $place'];
+    final grams = told != null && told.was == tray.grams ? told.grams : tray.grams;
+    // It takes a print off once it is over.
+    return grams == null ? null : math.max(0, grams - (running(printer, status)?.usedAt(place, status!.layer ?? 0) ?? 0));
+  }
+
   /// What is on a spool now. Null when nobody knows.
   double? left(SavedPrinter printer, int place, Tray? tray, [PrinterStatus? status]) {
+    if (tray != null && tray.counted) return _counted(printer, place, tray, status);
     final noted = _noted(printer, place, tray);
     if (noted == null) return null;
     final rest = toCome(printer, place, status);
@@ -170,10 +184,26 @@ class SpoolBook extends ChangeNotifier {
   }
 
   /// What the user tells about a spool: how much is on it now, or null to stop counting.
-  Future<void> note(SavedPrinter printer, int place, Tray? tray, double? grams, [PrinterStatus? status]) => _write(_notes, printer, {
-    ...?_read(_notes, printer),
-    '$place': grams == null ? null : {'grams': grams - (toCome(printer, place, status) ?? 0), 'what': _identity(tray)},
-  });
+  Future<void> note(SavedPrinter printer, int place, Tray? tray, double? grams, [PrinterStatus? status]) async {
+    if (tray != null && tray.counted && grams != null) return _tell(printer, place, tray, grams, status);
+    await _write(_notes, printer, {
+      ...?_read(_notes, printer),
+      '$place': grams == null ? null : {'grams': grams - (toCome(printer, place, status) ?? 0), 'what': _identity(tray)},
+    });
+  }
+
+  /// To the place that counts it.
+  Future<void> _tell(SavedPrinter printer, int place, Tray tray, double grams, PrinterStatus? status) async {
+    final whole = grams + (running(printer, status)?.usedAt(place, status!.layer ?? 0) ?? 0), link = printer.connect();
+    try {
+      await link.status(); // it then knows what it can do
+      await link.ability<SpoolScale>()?.setGrams(place, whole);
+    } finally {
+      await link.close();
+    }
+    _told['${printer.key} $place'] = (was: tray.grams, grams: whole);
+    notifyListeners();
+  }
 
   /// What this print takes from each place, beside what is there.
   List<SpoolNeed> needs(SavedPrinter printer, PrintCourse course, List<Tray> trays) => [
@@ -188,6 +218,7 @@ class SpoolBook extends ChangeNotifier {
   Future<void> begin(SavedPrinter printer, PrintCourse course, List<Tray> trays) async {
     final notes = {...?_read(_notes, printer)};
     for (final place in course.uses.keys) {
+      if (trayAt(trays, place)?.counted ?? false) continue;
       final there = left(printer, place, trayAt(trays, place));
       notes['$place'] = there == null ? null : {'grams': there - course.total(place), 'what': _identity(trayAt(trays, place))};
     }

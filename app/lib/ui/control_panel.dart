@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/models.dart';
+import '../printer/centauri2_words.dart';
 import '../printer/control.dart';
 import '../printer/link.dart';
 import '../state/session.dart';
@@ -37,12 +38,13 @@ class ControlPanel extends StatelessWidget {
             onTap: (nozzle) => openHeat(context, session, nozzle: nozzle),
           ),
           const SizedBox(height: 14),
-          if (link case final HeatControl heat when idle || s.active) _Preheat(session: session, heat: heat),
-          if (link case final FanControl fans when s.fans.isNotEmpty && s.state != PrinterState.error) _Fans(session: session, control: fans),
-          if (link case final MotionControl motion when idle) _Motion(session: session, control: motion),
+          if (link.ability<HeatControl>() case final heat? when idle || s.active) _Preheat(session: session, heat: heat),
+          if (link.ability<FanControl>() case final fans? when s.fans.isNotEmpty && s.state != PrinterState.error) _Fans(session: session, control: fans),
+          if (link.ability<MotionControl>() case final motion? when idle) _Motion(session: session, control: motion),
           if (session.changer.trays.isNotEmpty) _Spools(session: session),
-          if (link case final CheckControl checks when idle) _Checks(session: session, control: checks),
-          if (!idle && (link is MotionControl || link is CheckControl))
+          if (session.changer.trays.isNotEmpty && link.ability<SpoolControl>() != null) _Trial(session: session),
+          if (link.ability<CheckControl>() case final checks? when idle) _Checks(session: session, control: checks),
+          if (!idle && (link.ability<MotionControl>() != null || link.ability<CheckControl>() != null))
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
               child: Text(
@@ -50,7 +52,7 @@ class ControlPanel extends StatelessWidget {
                 style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant),
               ),
             ),
-          if (link case final EmergencyControl emergency)
+          if (link.ability<EmergencyControl>() case final emergency?)
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(foregroundColor: context.colors.error, minimumSize: const Size(0, 50)),
               // Even while something else is on its way.
@@ -126,7 +128,7 @@ class _HeatSheet extends StatefulWidget {
 }
 
 class _HeatSheetState extends State<_HeatSheet> {
-  late final _heat = widget.session.link as HeatControl;
+  late final _heat = widget.session.link.ability<HeatControl>()!;
   late final double _most = (widget.nozzle ? _heat.maxNozzle : _heat.maxBed).toDouble();
   late double _value = _target > 0 ? _target : _usual('PLA').toDouble();
 
@@ -407,7 +409,7 @@ class _Spools extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final changer = session.changer, link = session.link, book = context.readStudio.spools;
+    final changer = session.changer, control = session.link.ability<SpoolControl>(), book = context.readStudio.spools;
     return ControlCard(
       title: 'Bobines',
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
@@ -425,8 +427,8 @@ class _Spools extends StatelessWidget {
                     selected: changer.loaded == i,
                     note: changer.loaded == i ? 'dans la buse' : null,
                     left: book.left(session.printer, i, tray, session.status),
-                    onTap: link is SpoolControl
-                        ? () => openSheet<void>(context, _SpoolSheet(session: session, control: link as SpoolControl, place: i), height: .8)
+                    onTap: control != null
+                        ? () => openSheet<void>(context, _SpoolSheet(session: session, control: control, place: i), height: .8)
                         : tray.isEmpty
                         ? null
                         : () => askSpool(context, session.printer, i, tray, session.status),
@@ -436,7 +438,7 @@ class _Spools extends StatelessWidget {
           ),
         ),
         // Without this, nothing says that a place can be touched.
-        if (link is! SpoolControl)
+        if (control == null)
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
             child: Text(
@@ -445,7 +447,7 @@ class _Spools extends StatelessWidget {
               style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant),
             ),
           ),
-        if ((changer.refill, link) case (final bool refill, final SpoolControl control))
+        if ((changer.refill, control) case (final bool refill, final SpoolControl control))
           SwitchListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 6),
             title: const Text('Enchaîner les bobines identiques'),
@@ -472,10 +474,10 @@ class _SpoolSheet extends StatefulWidget {
 
 class _SpoolSheetState extends State<_SpoolSheet> {
   Tray get _tray => widget.session.changer.trays[widget.place];
-  late final Map<String, List<String>> _filaments = widget.control.filaments;
+  late final Map<String, List<String>> _filaments = spoolNames;
   late String _type = _filaments.containsKey(_tray.type) ? _tray.type : _filaments.keys.first;
   late String _name = _filaments[_type]!.contains(_tray.name) ? _tray.name : _filaments[_type]!.first;
-  late Color _color = trayColor(_tray) ?? parseColor(widget.control.colors.first);
+  late Color _color = trayColor(_tray) ?? parseColor(spoolColors.first);
 
   void _ask(Future<void> Function() action) {
     closePage(context);
@@ -581,7 +583,7 @@ class _SpoolSheetState extends State<_SpoolSheet> {
           const SizedBox(height: 4),
           Wrap(
             children: [
-              for (final swatch in {if (trayColor(tray) case final Color own) formatColor(own), ...widget.control.colors})
+              for (final swatch in {if (trayColor(tray) case final Color own) formatColor(own), ...spoolColors})
                 DotButton(
                   color: parseColor(swatch),
                   name: 'Couleur $swatch',
@@ -600,6 +602,105 @@ class _SpoolSheetState extends State<_SpoolSheet> {
       );
     },
   );
+}
+
+// ---- Whether every spool feeds
+
+/// Tries every place of the changer, before a print of several hours finds out that one of them does not feed.
+class _Trial extends StatelessWidget {
+  const _Trial({required this.session});
+
+  final PrinterSession session;
+
+  static (IconData, String) _words(TrayTrial trial) => switch (trial) {
+    TrayTrial.waiting => (Icons.more_horiz, 'attend son tour'),
+    TrayTrial.loading => (Icons.sync, 'en route vers la buse…'),
+    TrayTrial.good => (Icons.check_circle_outline, 'passe bien'),
+    TrayTrial.secondTry => (Icons.check_circle_outline, 'passe, mais au deuxième essai : regardez si la bobine tourne librement'),
+    TrayTrial.empty => (Icons.remove, 'vide'),
+    TrayTrial.skipped => (Icons.help_outline, 'pas essayé : le précédent a bloqué l’imprimante'),
+    TrayTrial.notFed => (
+      Icons.error_outline,
+      'n’arrive pas à la tête. Retirez le filament, coupez le bout bien droit, puis remettez-le jusqu’à ce que le Canvas le prenne',
+    ),
+    TrayTrial.notTaken => (
+      Icons.error_outline,
+      'arrive à la tête, mais elle ne le prend pas. Coupez le bout bien droit ; si cela recommence, la buse est peut-être bouchée',
+    ),
+    TrayTrial.notOut => (Icons.error_outline, 'ne ressort pas de la tête. Tirez le filament à la main, puis coupez le bout'),
+    TrayTrial.fault => (Icons.error_outline, 'n’a pas pu être essayé : l’imprimante a signalé un autre problème'),
+    TrayTrial.silent => (Icons.error_outline, 'pas de réponse de l’imprimante'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final trial = session.trial, running = trial?.running ?? false, quiet = context.colors.onSurfaceVariant;
+    final idle = session.status?.state == PrinterState.idle;
+    return ControlCard(
+      title: 'Tester le Canvas',
+      children: [
+        Text(
+          running
+              ? 'Un filament après l’autre va jusqu’à la buse, puis en ressort.${session.trialNeedsPhone ? ' Gardez cette page ouverte.' : ''}'
+              : trial == null
+              ? 'Chaque filament va jusqu’à la buse, puis en ressort, environ une minute chacun. Vous savez avant d’imprimer si toutes les couleurs passent.'
+              : trial.passed
+              ? 'Au dernier test, toutes les bobines sont passées.'
+              : 'Au dernier test, tout n’est pas passé :',
+          style: TextStyle(color: quiet),
+        ),
+        const SizedBox(height: 8),
+        for (final MapEntry(key: place, value: result) in (trial?.trays ?? const <int, TrayTrial>{}).entries)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FilamentDot(
+                  size: 24,
+                  label: 'A${place + 1}',
+                  color: trayColor(session.changer.trays.elementAtOrNull(place)) ?? context.colors.surfaceContainerHigh,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Padding(padding: const EdgeInsets.only(top: 2), child: Text(_words(result).$2)),
+                ),
+                const SizedBox(width: 8),
+                if (result == TrayTrial.loading)
+                  const Padding(
+                    padding: EdgeInsets.all(3),
+                    child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                  )
+                else
+                  Icon(
+                    _words(result).$1,
+                    color: result.passed
+                        ? context.colors.tertiary
+                        : result.failed
+                        ? context.colors.error
+                        : quiet,
+                  ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 6),
+        FilledButton.tonalIcon(
+          onPressed: idle && !running && !session.acting ? session.tryChanger : null,
+          icon: const Icon(Icons.playlist_add_check),
+          label: FitText(trial == null ? 'Tester toutes les bobines' : 'Tester de nouveau'),
+        ),
+        if (!idle && !running)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Possible quand l’imprimante est prête.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: quiet),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 // ---- What it measures by itself

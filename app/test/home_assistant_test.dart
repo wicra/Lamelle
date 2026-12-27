@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slicer_mobile/printer/control.dart';
@@ -262,6 +264,174 @@ void main() {
     s = await link.status();
     expect((s.activity, s.chamber), ('Chauffe', null));
     expect(s.problems.single, contains('plus de filament'));
+  });
+
+  group('with an integration that does all that the screen does', () {
+    setUp(() => fake.modernize());
+    Iterable<Json> called(String service) => fake.calls.where((c) => c['service'] == service).map((c) => c['service_data'] as Json);
+
+    test('says so, and an older one says that it does not', () async {
+      await link.status();
+      expect(link.ability<MotionControl>(), isNotNull);
+      expect(link.ability<SpoolControl>(), isNotNull);
+      expect(link.ability<HistoryControl>()!.forgets, isFalse);
+      expect(link.options, contains(PrintOption.checkTrays));
+      final old = FakeHomeAssistant();
+      await old.open();
+      final other = HomeAssistantPrinter(
+        server: HomeAssistant(Uri.parse(old.url), const HomeAssistantAccess(token: 'long', longLived: true)),
+        entry: 'entry1',
+      );
+      await other.status();
+      for (final missing in [
+        other.ability<MotionControl>(),
+        other.ability<SpoolControl>(),
+        other.ability<SpoolScale>(),
+        other.ability<TrialControl>(),
+        other.ability<CheckControl>(),
+        other.ability<EmergencyControl>(),
+        other.ability<HistoryControl>(),
+      ]) {
+        expect(missing, isNull);
+      }
+      expect(other.ability<HeatControl>(), isNotNull);
+      expect(other.options, isNot(contains(PrintOption.checkTrays)));
+      await other.close();
+      await old.close();
+    });
+
+    test('tells why the printer waits, and what it is at', () async {
+      fake.change({'sensor.current_status': 'printing', 'sensor.print_status': 'printing', 'sensor.stage': 'purging_filament'});
+      var status = await link.status();
+      expect(status.activity, 'Purge du filament précédent');
+      expect(status.problems, isEmpty);
+      expect(status.tellsWhy, isTrue);
+      expect(status.position, {MotionAxis.x: 128, MotionAxis.y: 128, MotionAxis.z: 5});
+      fake.change(
+        {'sensor.print_status': 'paused', 'sensor.stage': 'paused', 'sensor.fault': 'filament_not_unloading'},
+        also: {
+          'sensor.fault': {
+            'codes': [1251],
+          },
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      status = await link.status();
+      expect(status.state, PrinterState.paused);
+      expect(status.codes, [1251]);
+      expect(status.problems.single, contains('n’est pas ressortie de la tête'));
+    });
+
+    test('moves, loads and describes, or explains why not', () async {
+      await link.home();
+      await link.move(MotionAxis.z, -2.5);
+      expect(called('move_axis').single, {'entry_id': 'entry1', 'axis': 'z', 'distance': -2.5});
+      await link.load(3);
+      await link.unload(3);
+      expect([called('load_filament').single['tray'], called('unload_filament').single['tray']], [3, 3]);
+      await link.describe(1, 'PLA-CF', '#af7832');
+      expect(called('set_tray_filament').single, {'entry_id': 'entry1', 'tray': 1, 'filament': 'PLA-CF', 'color': '#AF7832'});
+      await link.setRefill(true);
+      expect((await link.changer()).refill, isTrue);
+      await link.check(PrinterCheck.vibration);
+      await link.stopAtOnce();
+      expect(called('press').map((data) => data['entity_id']), [
+        FakeHomeAssistant.entity('button.home_all'),
+        FakeHomeAssistant.entity('button.calibrate_vibration'),
+        FakeHomeAssistant.entity('button.emergency_stop'),
+      ]);
+
+      Future<String> refusal(Json reply) async {
+        fake.moreReplies['move_axis'] = reply;
+        try {
+          await link.move(MotionAxis.x, 1);
+        } on PrinterException catch (e) {
+          return e.message;
+        }
+        return '';
+      }
+
+      expect(await refusal({'success': false, 'error': 'Home the axes first: the printer does not know where x is'}), contains('Prise d’origine'));
+      expect(await refusal({'success': false, 'error': 'The printer refused (error_code 1010)', 'error_code': 1010}), 'L’imprimante n’imprime pas.');
+    });
+
+    test('counts the spools, and tries them', () async {
+      var changer = await link.changer();
+      expect(changer.trays.map((t) => t.grams), [640, null, null, 12]);
+      expect(changer.trays.every((t) => t.counted), isTrue);
+      expect(changer.trial, isNull);
+      await link.setGrams(1, 512.5);
+      expect((await link.changer()).trays[1].grams, 512.5);
+      await link.tryChanger();
+      fake.change(
+        {'sensor.canvas_test': 'running'},
+        also: {
+          'sensor.canvas_test': {'a1': 'second_try', 'a2': 'loading', 'a3': 'empty', 'a4': 'waiting'},
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      changer = await link.changer();
+      expect(changer.trial!.running, isTrue);
+      expect(changer.trial!.trays.values, [TrayTrial.secondTry, TrayTrial.loading, TrayTrial.empty, TrayTrial.waiting]);
+      fake.change(
+        {'sensor.canvas_test': 'failed'},
+        also: {
+          'sensor.canvas_test': {'a2': 'filament_not_unloading', 'a4': 'motor_error'},
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      changer = await link.changer();
+      expect(changer.trial!.trays.values, [TrayTrial.secondTry, TrayTrial.notOut, TrayTrial.empty, TrayTrial.fault]);
+      expect(changer.trial!.passed, isFalse);
+    });
+
+    test('tells its files and its past, with pictures and videos', () async {
+      final files = await link.files(), vase = files.first;
+      expect((vase.name, vase.grams, vase.layers, vase.time), ('vase.gcode', 45.2, 320, const Duration(seconds: 11040)));
+      expect(vase.weights, [30.2, 15]);
+      expect(await link.picture(vase), hasLength(5000));
+      expect(await link.picture(files.last), isNull);
+      expect(await link.freeSpace(), 4200000000);
+      await link.delete(vase);
+      expect(called('delete_file').single['filename'], 'vase.gcode');
+
+      final [past, cube] = await link.history();
+      expect((past.outcome, past.film, past.spent), (PrintOutcome.done, FilmState.ready, const Duration(minutes: 184)));
+      expect(past.uses, [(place: 0, grams: 30.2, color: '#000000'), (place: 3, grams: 15.0, color: '')]);
+      expect((cube.file, cube.outcome, cube.film, cube.spent), ('cube.gcode', PrintOutcome.stopped, FilmState.pictures, null));
+      await link.makeFilm(cube);
+      expect(called('make_timelapse').single['task_id'], 'b');
+      final film = File('${folder.path}/film.mp4'), parts = <double?>[];
+      await link.fetchFilm(past, film, parts.add);
+      expect(film.lengthSync(), 5000);
+      expect(parts.last, 1);
+      await expectLater(link.fetchFilm(cube, film, parts.add), throwsA(isA<PrinterException>()));
+    });
+
+    test('sends a file of any size in pieces, and a cut only costs one', () async {
+      // Does not shrink, so that it takes several pieces.
+      final random = Random(1), bytes = Uint8List.fromList([for (var i = 0; i < 5 * 1024 * 1024; i++) random.nextInt(256)]);
+      final file = File('${folder.path}/big.gcode')..writeAsBytesSync(bytes);
+      fake.cuts = 2;
+      final parts = <double?>[];
+      await link.upload(file, 'big.gcode', parts.add);
+      expect(fake.files['pieces-1'], (name: 'big.gcode', size: bytes.length));
+      expect(fake.pieces.length, 3);
+      expect(parts.whereType<double>().last, 1);
+      expect(called('upload_gcode').single['file'], 'pieces-1');
+      await link.start('big.gcode', const PrintOptions(levelBed: false, film: true, checkTrays: true, trays: {0: 1}));
+      expect(called('start_print').single, {
+        'entry_id': 'entry1',
+        'filename': 'big.gcode',
+        'bed_leveling': false,
+        'check_trays': true,
+        'timelapse': true,
+        'plate_side': 'A',
+        'tool_map': [
+          {'t': 0, 'tray': 1},
+        ],
+      });
+    });
   });
 
   test('lists the files, prints one again, and deletes only what was asked', () async {

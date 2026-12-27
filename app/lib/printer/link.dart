@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'control.dart' show ChangerTrial;
+
 enum PrinterState { idle, printing, paused, busy, error }
 
 /// The four paces of the Centauri 2, from 0.
@@ -34,6 +36,7 @@ class PrinterStatus {
     required this.state,
     this.activity,
     this.problems = const [],
+    this.codes = const [],
     this.progress,
     this.file,
     this.layer,
@@ -61,6 +64,9 @@ class PrinterStatus {
 
   /// What is wrong and what to do about it, for the user.
   final List<String> problems;
+
+  /// The same by their numbers, for the printers that give some.
+  final List<int> codes;
 
   /// Whether [problems] says why it stopped by itself. False where only its own screen does.
   final bool tellsWhy;
@@ -109,9 +115,13 @@ class PrintPart {
 
 /// What a place of the filament changer holds, as the printer tells it. All is empty when nothing is there.
 class Tray {
-  const Tray({this.name = '', this.type = '', this.color = ''});
+  const Tray({this.name = '', this.type = '', this.color = '', this.counted = false, this.grams});
 
   final String name, type;
+
+  /// Whether what is left of it is counted elsewhere than in this phone, and how much that is once the user told it.
+  final bool counted;
+  final double? grams;
 
   /// Such as "#2850DF".
   final String color;
@@ -130,7 +140,7 @@ class Tray {
 
 /// What feeds the printer: the places of its filament changer, in order; none without a changer.
 class Changer {
-  const Changer({this.trays = const [], this.loaded, this.refill});
+  const Changer({this.trays = const [], this.loaded, this.refill, this.trial});
 
   final List<Tray> trays;
 
@@ -139,14 +149,17 @@ class Changer {
 
   /// Whether it goes on with another spool of the same filament when one ends. Null when it does not tell.
   final bool? refill;
+
+  /// How its last trial went, when it is not this phone that leads it.
+  final ChangerTrial? trial;
 }
 
 /// What can be asked of a print, besides the place of its filaments.
-enum PrintOption { levelBed, film, side }
+enum PrintOption { levelBed, film, side, checkTrays }
 
 /// How a print starts.
 class PrintOptions {
-  const PrintOptions({this.levelBed = true, this.film = false, this.smoothPlate = false, this.trays = const {}, this.tray});
+  const PrintOptions({this.levelBed = true, this.film = false, this.smoothPlate = false, this.checkTrays = false, this.trays = const {}, this.tray});
 
   /// Whether the plate is measured before.
   final bool levelBed;
@@ -156,6 +169,9 @@ class PrintOptions {
 
   /// Which side of the plate is up: the smooth one, or the textured one.
   final bool smoothPlate;
+
+  /// Whether each filament is first taken to the nozzle, and the print left out when one does not come.
+  final bool checkTrays;
 
   /// Place of the filament changer for each filament of the G-code.
   final Map<int, int> trays;
@@ -246,7 +262,23 @@ Future<T> insist<T>(Future<T> Function() ask, {required Duration timeout, void F
 
 /// Gives [file] to a request. A network that falls silent does not say so: when nothing has left for [patience], it is over.
 Future<void> pour(File file, HttpClientRequest into, {required Duration patience, required void Function(double part) progress}) async {
+  // Said at once: a connection that is already dead tells it while the file is being looked at.
+  into.done.ignore();
   final size = await file.length();
+  var sent = 0;
+  await pourBytes(
+    file.openRead().map((piece) {
+      sent += piece.length;
+      progress(sent / size);
+      return piece;
+    }),
+    into,
+    patience: patience,
+  );
+}
+
+/// The same with what is already there.
+Future<void> pourBytes(Stream<List<int>> bytes, HttpClientRequest into, {required Duration patience}) async {
   final silence = Completer<void>();
   Timer? watch;
   void moving() {
@@ -257,17 +289,14 @@ Future<void> pour(File file, HttpClientRequest into, {required Duration patience
     });
   }
 
-  var sent = 0;
   moving();
   into.done.ignore();
   try {
     await Future.any([
       silence.future,
       into.addStream(
-        file.openRead().map((piece) {
+        bytes.map((piece) {
           moving();
-          sent += piece.length;
-          progress(sent / size);
           return piece;
         }),
       ),

@@ -4,7 +4,21 @@ import 'dart:typed_data';
 import 'link.dart';
 
 // What only some printers can do, or only when reached some way. A link implements what it knows, and the app shows the
-// controls of this alone.
+// controls of this alone: see [Abilities].
+
+/// For a link whose abilities depend on what answers at the other end. They are known once it told its status.
+abstract interface class Depending {
+  /// Whether it can really do what the interface [T] says.
+  bool can<T>();
+}
+
+extension Abilities on PrinterLink {
+  /// This link as a [T], or null when it cannot do that.
+  T? ability<T>() {
+    final Object me = this;
+    return me is T && !(me is Depending && !me.can<T>()) ? me as T : null;
+  }
+}
 
 abstract interface class HeatControl {
   /// The most that can be asked, in degrees.
@@ -41,14 +55,57 @@ abstract interface class SpoolControl {
   /// See [Changer.refill].
   Future<void> setRefill(bool on);
 
-  /// Tells what a place holds, when the printer could not read it on the spool: one of the [filaments], and its colour.
+  /// Tells what a place holds, when the printer could not read it on the spool: one of the [spoolNames], and its colour.
   Future<void> describe(int tray, String filament, String color);
+}
 
-  /// The names it knows, by type.
-  Map<String, List<String>> get filaments;
+/// For the places whose filament is counted elsewhere than in this phone: see [Tray.counted].
+abstract interface class SpoolScale {
+  /// How many grams are on the spool now.
+  Future<void> setGrams(int tray, double grams);
+}
 
-  /// The colours of its own screen, such as "#2850DF".
-  List<String> get colors;
+/// How far the trial of a place is, or how it ended.
+enum TrayTrial {
+  waiting,
+  loading,
+  good,
+  secondTry,
+  empty,
+
+  /// Another place left the printer stuck before.
+  skipped,
+
+  /// It never came to the head.
+  notFed,
+
+  /// It came, and the head did not take it.
+  notTaken,
+
+  /// It does not come back out of the head.
+  notOut,
+
+  /// Something else, that the printer tells.
+  fault,
+  silent;
+
+  bool get passed => this == good || this == secondTry;
+  bool get failed => !passed && !const {waiting, loading, empty}.contains(this);
+}
+
+/// The trial of a filament changer: each place that holds something is taken to the nozzle, one after the other.
+class ChangerTrial {
+  const ChangerTrial({required this.trays, required this.running});
+
+  final Map<int, TrayTrial> trays;
+  final bool running;
+
+  bool get passed => !running && trays.values.any((t) => t.passed) && !trays.values.any((t) => t.failed);
+}
+
+/// Tries the filament changer by itself, whatever becomes of the phone. [Changer.trial] tells how it goes.
+abstract interface class TrialControl {
+  Future<void> tryChanger();
 }
 
 /// What a printer measures by itself, to print better.
@@ -71,7 +128,7 @@ abstract interface class EmergencyControl {
 
 /// A file that a printer holds.
 class PrinterFile {
-  const PrinterFile({required this.name, this.time, this.grams, this.layers, this.bytes, this.filaments = const []});
+  const PrinterFile({required this.name, this.time, this.grams, this.layers, this.bytes, this.filaments = const [], this.weights = const [], this.picture});
 
   final String name;
 
@@ -82,6 +139,12 @@ class PrinterFile {
 
   /// The filaments of its G-code: number, type and colour such as "#2850DF". Empty when not known.
   final List<({int slot, String type, String color})> filaments;
+
+  /// The grams of each of its [filaments]; empty when not known.
+  final List<double> weights;
+
+  /// Where its picture is, when it is not asked by name.
+  final String? picture;
 }
 
 abstract interface class FileControl {
@@ -110,6 +173,8 @@ class PastPrint {
     this.film = FilmState.none,
     this.filmPath = '',
     this.filmBytes = 0,
+    this.uses = const [],
+    this.picture,
   });
 
   final String id, file;
@@ -122,11 +187,20 @@ class PastPrint {
   /// Where the pictures or the video are on the printer, and how big the video is; 0 when not known.
   final String filmPath;
   final int filmBytes;
+
+  /// The grams it took, by place of the changer (null when not known), with the colour such as "#2850DF". Empty when not known.
+  final List<({int? place, double grams, String color})> uses;
+
+  /// Where its picture is, as for a [PrinterFile].
+  final String? picture;
 }
 
 abstract interface class HistoryControl {
   /// The newest first.
   Future<List<PastPrint>> history();
+
+  /// Whether it can [forget].
+  bool get forgets;
   Future<void> forget(PastPrint print);
 
   /// Makes a video of the pictures. It takes a moment: see [PrinterStatus.activity], then [history].

@@ -217,7 +217,7 @@ void main() {
         'filament_min_temp': 210,
         'filament_max_temp': 240,
       });
-      expect(link.filaments['PETG'], ['PETG', 'PETG-CF', 'PETG-GF', 'PETG PRO', 'PETG Translucent', 'RAPID PETG']);
+      expect(spoolNames['PETG'], ['PETG', 'PETG-CF', 'PETG-GF', 'PETG PRO', 'PETG Translucent', 'RAPID PETG']);
       await link.close();
     });
 

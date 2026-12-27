@@ -21,6 +21,9 @@ class FakeCentauri {
   List<int> wrong = [];
   String register = 'ok';
   bool canvas = true, refill = false;
+
+  /// The places that do not feed, and how many times they fail.
+  final jams = <int, int>{};
   int light = 1, speed = 1;
   final heat = {'extruder': 0, 'heater_bed': 0};
   final fans = {'fan': 0, 'aux_fan': 128, 'box_fan': 255};
@@ -272,7 +275,15 @@ class FakeCentauri {
         for (final tray in trays.where((tray) => tray['status'] == 2)) {
           tray['status'] = 1;
         }
-        if (method == 2001) trays[params['tray_id'] as int]['status'] = 2;
+        final tray = params['tray_id'] as int, jam = jams[tray] ?? 0;
+        wrong = [];
+        if (method == 2001) heat['extruder'] = 220;
+        if (method == 2001 && jam > 0) {
+          jams[tray] = jam - 1;
+          wrong = [1241];
+        } else if (method == 2001) {
+          trays[tray]['status'] = 2;
+        }
       case 2003:
         trays[params['tray_id'] as int].addAll(params);
       case 2004:

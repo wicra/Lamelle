@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../printer/control.dart';
 import '../printer/link.dart';
 import 'printers.dart';
 import 'studio.dart';
+import 'trial.dart';
 
 /// The talk with a printer while its page is open: what it says, every two seconds, and what it is asked to do.
 class PrinterSession extends ChangeNotifier {
@@ -20,6 +22,36 @@ class PrinterSession extends ChangeNotifier {
   /// What it last said; null as long as it did not answer.
   PrinterStatus? status;
   Changer changer = const Changer();
+
+  /// The trial of its changer that this phone leads.
+  ChangerRun? _run;
+
+  /// How the trial of its changer goes, or how the last one went.
+  ChangerTrial? get trial => _run?.trial ?? changer.trial;
+
+  /// Whether the trial needs this page to stay open.
+  bool get trialNeedsPhone => link.ability<TrialControl>() == null;
+
+  /// Takes each place of the changer to the nozzle, to know that they all feed before a print does.
+  Future<void> tryChanger() async {
+    if (link.ability<TrialControl>() case final TrialControl control) {
+      _run = null;
+      await act(control.tryChanger);
+      return;
+    }
+    if (acting) return;
+    acting = true;
+    final run = _run = ChangerRun(link, () {
+      if (!_disposed) notifyListeners();
+    });
+    try {
+      await run.run();
+    } finally {
+      acting = false;
+      _rounds = 0;
+      if (!_disposed) unawaited(refresh());
+    }
+  }
 
   /// Why it does not answer any more.
   String? error;
@@ -110,7 +142,7 @@ class PrinterSession extends ChangeNotifier {
     }
     notifyListeners();
     // What feeds it changes less often.
-    if (error != null || _rounds++ % 4 != 0) return;
+    if (error != null || (_rounds++ % 4 != 0 && !(changer.trial?.running ?? false))) return;
     try {
       changer = await link.changer();
     } on PrinterException {
@@ -144,6 +176,7 @@ class PrinterSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _run?.leave();
     sleep();
     _studio.watch.release();
     super.dispose();
