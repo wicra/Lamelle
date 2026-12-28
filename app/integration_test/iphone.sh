@@ -14,7 +14,9 @@ log=$!
 (while sleep 1.5; do xcrun simctl io "$phone" screenshot "$out/$(date +%s).png" > /dev/null 2>&1; done) &
 eye=$!
 
-flutter test integration_test/app_test.dart -d "$phone" 2>&1 | tee "$out/test.txt" | cut -c1-300
+# Half an hour at most (a Mac has no "timeout"), so that a phone that stops answering still tells what it was doing.
+perl -e 'alarm shift; exec @ARGV' 1800 flutter test integration_test/app_test.dart -d "$phone" 2>&1 |
+  tee "$out/test.txt" | awk '{ print substr($0, 1, 300); fflush() }'
 code=$?
 
 kill $log $eye

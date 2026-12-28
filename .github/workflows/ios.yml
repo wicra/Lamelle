@@ -74,11 +74,14 @@ jobs:
           rm -f "$WORK/elegooslicer/deps_src/agg/VERSION"
       - name: Engine
         run: |
+          # The shared flavour of zlib is always built, and Boost would take it: a phone does not have it, the app would not open.
+          rm -f "$WORK"/prefix/lib/libz*.dylib
           cmake -S engine -B "$WORK/engine" -G Ninja $TOOLCHAIN -DCMAKE_BUILD_TYPE=Release -DELEGOO_DIR="$WORK/elegooslicer" \
                 -DCMAKE_PREFIX_PATH="$WORK/prefix" -DCMAKE_FIND_ROOT_PATH="$WORK/prefix"
           ninja -k 0 -C "$WORK/engine" slicer_engine > build.log 2>&1 || { grep -aE 'error|ndefined|referenced from' build.log | head -120; tail -5 build.log; exit 1; }
           ccache -s | head -8
           strip -x "$WORK/engine/slicer_engine.framework/slicer_engine"
+          if otool -L "$WORK/engine/slicer_engine.framework/slicer_engine" | tail -n +2 | grep -v 'slicer_engine\|/usr/lib/\|/System/Library/'; then exit 1; fi
           mkdir out && tar -C "$WORK/engine" -cf out/slicer_engine.tar slicer_engine.framework
           ls -la out "$WORK/engine/slicer_engine.framework"
       - if: always()
